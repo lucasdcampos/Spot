@@ -102,6 +102,9 @@ public:
     void SetRenderingSettings(RenderingSettings rendering);
     // Changes whenever the rendering settings do, so what was made from them can be made again.
     std::uint64_t GetRenderingRevision() const { return m_renderingRevision; }
+    // Applies at the next scene render, without making anything again.
+    const DisplayAdjustments& GetDisplayAdjustments() const { return m_displayAdjustments; }
+    void SetDisplayAdjustments(const DisplayAdjustments& adjustments) { m_displayAdjustments = adjustments; }
     // Changes whenever SetGameSettings() is called, so modules can apply the game's sections again.
     std::uint64_t GetGameSettingsRevision() const { return m_gameSettingsRevision; }
 
@@ -175,6 +178,7 @@ private:
     Module* FindModule(std::type_index type) const;
     std::optional<RenderingSettings> m_runtimeRendering;
     std::uint64_t m_renderingRevision = 1;
+    DisplayAdjustments m_displayAdjustments;
     std::uint64_t m_gameSettingsRevision = 1;
     std::unique_ptr<EngineConsole> m_engineConsole;
     void StartLog();

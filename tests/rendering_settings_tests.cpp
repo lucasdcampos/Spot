@@ -20,3 +20,13 @@ TEST_CASE("Runtime rendering changes preserve game input rebinds and project def
     CHECK(app.GetInputActions().IsRebound("Jump"));
     CHECK(app.GetInputActions().Find("Jump")->bindings.front().control == Spot::InputControl::Of(Spot::Key::J));
 }
+
+TEST_CASE("Display adjustments change without making the renderer again", "[ui][settings]") {
+    Spot::Application app({.graphics = {.enabled = false}});
+    const auto revision = app.GetRenderingRevision();
+    CHECK(app.GetDisplayAdjustments() == Spot::DisplayAdjustments{});
+    app.SetDisplayAdjustments({.brightness = 1.25f, .contrast = 0.9f, .bloom = 0.0f});
+    CHECK(app.GetDisplayAdjustments().brightness == 1.25f);
+    CHECK(app.GetDisplayAdjustments().bloom == 0.0f);
+    CHECK(app.GetRenderingRevision() == revision);
+}

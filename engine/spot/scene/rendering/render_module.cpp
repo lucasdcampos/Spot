@@ -46,6 +46,7 @@ void RenderModule::OnRender(RenderContext& context) {
         m_renderer = std::make_unique<SceneRenderer>(application.GetGraphicsDevice(), config);
         m_renderingRevision = application.GetRenderingRevision();
     }
+    m_renderer->SetDisplayAdjustments(application.GetDisplayAdjustments());
     m_renderer->Render(context, *scene);
 }
 

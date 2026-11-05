@@ -59,6 +59,10 @@ class UiWidget : public Component, public UiDrawListener {
 public:
     bool IsInteractable() const { return m_interactable; }
     void SetInteractable(bool interactable) { m_interactable = interactable; }
+    // Whether the arrows and Tab reach it. One that is not still takes the pointer, as a row's smaller buttons, or a
+    // list whose rows the arrows go through instead.
+    bool IsNavigable() const { return m_navigable; }
+    void SetNavigable(bool navigable) { m_navigable = navigable; }
     virtual bool IsFocusable() const { return false; }
     virtual bool WantsTextInput() const { return false; }
     UiControlState GetUiState() const { return m_interactable ? m_state : UiControlState::Disabled; }
@@ -81,6 +85,7 @@ protected:
 
 private:
     bool m_interactable = true;
+    bool m_navigable = true;
     UiControlState m_state = UiControlState::Normal;
 };
 

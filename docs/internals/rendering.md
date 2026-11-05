@@ -693,7 +693,7 @@ See [Particles](particles.md) for the code-only renderer (`ParticleRenderer`, wh
 `Renderer3D::RenderCameraDepth()` exposes an optional single-sample opaque/cutout depth pass from the
 last frame's submissions, useful when a consumer needs readable depth from a multisampled view.
 
-Games can apply per-user quality with `Application::SetRenderingSettings()` without resetting input bindings or changing project defaults. The renderer is rebuilt at the next scene render; `GetRenderingSettings()` and `GetRenderingRevision()` let custom hosts follow the same runtime configuration. The editor game view uses the public SceneRenderer path and follows these changes too.
+Games can apply per-user quality with `Application::SetRenderingSettings()` without resetting input bindings or changing project defaults. The renderer is rebuilt at the next scene render; `GetRenderingSettings()` and `GetRenderingRevision()` let custom hosts follow the same runtime configuration. The editor game view uses the public SceneRenderer path and follows these changes too. What a player adjusts of the image over any scene's look, whether it comes from a `PostProcessing` component or the settings, is `Application::SetDisplayAdjustments()`: brightness, contrast and bloom multiply what the scene asks for and rebuild nothing, so they can follow a slider.
 
 Skinned meshes use `SkinnedMeshRenderer` or `Renderer3D::DrawSkinnedMesh()` with a second
 vertex stream and per-instance joint palettes. Color, shadows, readable camera depth and

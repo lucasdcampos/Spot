@@ -12,6 +12,19 @@ namespace Spot {
 class Archive;
 struct SceneRendererConfig;
 
+// What a player adjusts of the image, over the look of whatever scene is drawn, whether it comes from a PostProcessing
+// component or the rendering settings. Changing these makes nothing again, so they can follow a slider.
+struct DisplayAdjustments {
+    // Multiplies the exposure.
+    float brightness = 1.0f;
+    // Multiplies the contrast.
+    float contrast = 1.0f;
+    // Multiplies the intensity of bloom; 0 turns it off.
+    float bloom = 1.0f;
+
+    bool operator==(const DisplayAdjustments&) const = default;
+};
+
 // The rendering section of a game's settings: the look scenes have without a PostProcessing component, and the
 // quality the application draws them at.
 struct RenderingSettings {

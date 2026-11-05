@@ -129,8 +129,11 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
     if (pixelPerfect) {
         tonemapping.dither = false;
     }
-    const BloomSettings bloom = look ? look->GetBloom() : m_bloomSettings;
-    const GradingSettings grading = look ? look->GetGrading() : m_grading;
+    tonemapping.exposure *= m_adjustments.brightness;
+    BloomSettings bloom = look ? look->GetBloom() : m_bloomSettings;
+    bloom.intensity *= m_adjustments.bloom;
+    GradingSettings grading = look ? look->GetGrading() : m_grading;
+    grading.contrast *= m_adjustments.contrast;
     // FXAA reads the finished image, so it is tonemapped into a texture first.
     const bool fxaa = !pixelPerfect && m_fxaaEnabled;
 

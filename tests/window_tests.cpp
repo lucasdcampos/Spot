@@ -135,3 +135,17 @@ TEST_CASE("Message boxes forward their title, message, icon and parent window to
     CHECK(capturedIcon == Spot::MessageBoxIcon::Error);
     CHECK(capturedWindow == window.get());
 }
+
+TEST_CASE("A window changes its mode and knows what its display can show", "[window]") {
+    const auto window = Spot::Window::Create({.title = "Spot Tests", .width = 320, .height = 240});
+    REQUIRE(window);
+    CHECK(window->GetMode() == Spot::WindowMode::Windowed);
+    const auto resolutions = window->GetDisplayResolutions();
+    for (std::size_t index = 1; index < resolutions.size(); ++index) {
+        CHECK(resolutions[index] != resolutions[index - 1]);
+    }
+    REQUIRE(window->SetMode(Spot::WindowMode::Windowed, {400, 300}));
+    CHECK(window->GetMode() == Spot::WindowMode::Windowed);
+    CHECK(window->GetWidth() == 400);
+    CHECK(window->GetHeight() == 300);
+}

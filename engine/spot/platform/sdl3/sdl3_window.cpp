@@ -159,6 +159,57 @@ void Window::Maximize() {
     SDL_MaximizeWindow(m_impl->handle);
 }
 
+WindowMode Window::GetMode() const {
+    if (!(SDL_GetWindowFlags(m_impl->handle) & SDL_WINDOW_FULLSCREEN)) {
+        return WindowMode::Windowed;
+    }
+    return SDL_GetWindowFullscreenMode(m_impl->handle) ? WindowMode::Fullscreen : WindowMode::Borderless;
+}
+
+bool Window::SetMode(WindowMode mode, DisplayResolution size) {
+    SDL_Window* handle = m_impl->handle;
+    bool applied = true;
+    if (mode == WindowMode::Windowed) {
+        applied = SDL_SetWindowFullscreen(handle, false);
+        SDL_RestoreWindow(handle);
+        if (size.width > 0 && size.height > 0) {
+            SDL_SetWindowSize(handle, size.width, size.height);
+            SDL_SetWindowPosition(handle, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+        }
+    } else if (mode == WindowMode::Borderless) {
+        applied = SDL_SetWindowFullscreenMode(handle, nullptr) && SDL_SetWindowFullscreen(handle, true);
+    } else {
+        SDL_DisplayMode closest{};
+        const SDL_DisplayID display = SDL_GetDisplayForWindow(handle);
+        applied = display &&
+                  SDL_GetClosestFullscreenDisplayMode(display, size.width, size.height, 0.0f, true, &closest) &&
+                  SDL_SetWindowFullscreenMode(handle, &closest) && SDL_SetWindowFullscreen(handle, true);
+    }
+    if (!applied) {
+        Log::GetEngineLogger().Error("Could not change the window's mode: {}", SDL_GetError());
+    }
+    return applied;
+}
+
+std::vector<DisplayResolution> Window::GetDisplayResolutions() const {
+    std::vector<DisplayResolution> resolutions;
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(SDL_GetDisplayForWindow(m_impl->handle), &count);
+    // The display lists a mode for each refresh rate, largest first.
+    for (int i = 0; modes && i < count; ++i) {
+        const DisplayResolution resolution{modes[i]->w, modes[i]->h};
+        if (resolutions.empty() || resolutions.back() != resolution) {
+            resolutions.push_back(resolution);
+        }
+    }
+    SDL_free(modes);
+    return resolutions;
+}
+
+bool Window::IsFocused() const {
+    return (SDL_GetWindowFlags(m_impl->handle) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
 void Window::Restore() {
     SDL_RestoreWindow(m_impl->handle);
 }

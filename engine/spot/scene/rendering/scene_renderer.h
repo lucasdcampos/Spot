@@ -8,6 +8,7 @@
 #include "spot/render/fxaa.h"
 #include "spot/render/render_stage.h"
 #include "spot/render/tonemapper.h"
+#include "spot/scene/rendering/rendering_settings.h"
 
 #include <cstdint>
 #include <memory>
@@ -73,6 +74,8 @@ public:
     void SetBloom(const BloomSettings& bloom) { m_bloomSettings = bloom; }
     bool IsFxaaEnabled() const { return m_fxaaEnabled; }
     void SetFxaaEnabled(bool enabled) { m_fxaaEnabled = enabled; }
+    const DisplayAdjustments& GetDisplayAdjustments() const { return m_adjustments; }
+    void SetDisplayAdjustments(const DisplayAdjustments& adjustments) { m_adjustments = adjustments; }
 
     // Draws the scene into the target, or the window when null. Runs its hooks before the scene hooks at each stage.
     void Render(RenderContext& context, Scene& scene, Texture* target = nullptr);
@@ -93,6 +96,7 @@ private:
     GradingSettings m_grading;
     BloomSettings m_bloomSettings;
     bool m_fxaaEnabled;
+    DisplayAdjustments m_adjustments;
     std::unique_ptr<Renderer3D> m_renderer3D;
     // Sprites are drawn into the HDR image with the meshes, interfaces into the target after it.
     std::unique_ptr<ParticleRenderer> m_particles;

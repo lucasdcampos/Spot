@@ -184,3 +184,40 @@ TEST_CASE("Consumed controls keep ownership through release after UI closes", "[
     CHECK_FALSE(input.IsKeyReleased(Spot::Key::Enter));
     CHECK_FALSE(input.IsGamepadButtonReleased(Spot::GamepadButton::South));
 }
+
+TEST_CASE("Arrows go past sliders across their length and what is not navigable", "[ui][input]") {
+    Spot::InputState input;
+    Spot::Scene scene;
+    auto& root = scene.CreateEntity("Canvas");
+    root.AddComponent<Spot::Canvas>();
+    auto& bottom = Button(root, "Bottom", {10, 10});
+    auto& middle = root.CreateChild("Slider");
+    auto& rect = middle.AddComponent<Spot::UiRect>();
+    rect.layout.anchorMin = rect.layout.anchorMax = rect.layout.pivot = {};
+    rect.layout.offset = {10, 110};
+    rect.layout.sizeDelta = {100, 40};
+    auto& slider = middle.AddComponent<Spot::UiSlider>();
+    auto& skipped = Button(root, "Skipped", {10, 210});
+    skipped.GetComponent<Spot::UiButton>()->SetNavigable(false);
+    auto& top = Button(root, "Top", {10, 310});
+    auto& system = scene.GetOrAddSystem<Spot::UiInputSystem>();
+    const auto send = [&](const Spot::Event& event) { return system.HandleUiEvent(event, {800, 600}, &input); };
+    send(Spot::MouseMovedEvent{{0, 0}, {}});
+    REQUIRE(system.Focus(bottom.GetId()));
+    send(Spot::KeyPressedEvent{Spot::Key::Up, false});
+    CHECK(system.GetFocusedEntity() == middle.GetId());
+    const float value = slider.GetValue();
+    send(Spot::KeyPressedEvent{Spot::Key::Up, false});
+    CHECK(slider.GetValue() == value);
+    CHECK(system.GetFocusedEntity() == top.GetId());
+    send(Spot::KeyPressedEvent{Spot::Key::Down, false});
+    CHECK(system.GetFocusedEntity() == middle.GetId());
+    send(Spot::KeyPressedEvent{Spot::Key::Right, false});
+    CHECK(slider.GetValue() > value);
+    CHECK(system.GetFocusedEntity() == middle.GetId());
+    // The pointer still reaches it, in the layout's coordinates.
+    send(Spot::MouseMovedEvent{{20, 600 - 220}, {}});
+    CHECK(system.GetPointer() == Spot::Vector2{20, 220});
+    send(Spot::MouseButtonPressedEvent{Spot::MouseButton::Left});
+    CHECK(system.GetFocusedEntity() == skipped.GetId());
+}

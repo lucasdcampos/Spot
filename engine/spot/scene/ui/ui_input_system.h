@@ -26,6 +26,8 @@ public:
     void ClearFocus();
     EntityId GetFocusedEntity() const { return m_focused; }
     EntityId GetModalCanvas() const { return m_modal; }
+    // Where the pointer is, in the coordinates of the layout's bounds; up is positive, unlike the mouse's position.
+    Vector2 GetPointer() const { return m_pointer; }
     bool WantsTextInput() const;
     static bool IsTextInputCaptured(const InputState& input);
     Signal<EntityId> OnCancel;
