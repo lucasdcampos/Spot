@@ -62,7 +62,8 @@ Blend states contain a `BlendTree`: unsorted 1D thresholds or 2D freeform direct
 positions, float/int parameter names and clips with speed multipliers. 1D weights clamp
 at endpoints. 2D weights use angular/radial gradient bands, supporting several speeds in
 one direction and an optional idle at the origin. Weights are nonnegative and normalized.
-A weighted duration keeps all clips at the same phase. Scratch poses and weights are
+A weighted duration keeps all clips at the same phase, and as the blend changes that duration the state's time scales
+with it (`Animator::KeepTreePhase()`), so its clips go on from where they are in their cycle. Scratch poses and weights are
 allocated when the rig/controller changes, and reused each frame. Controller importer
 version 2 includes the trees and tracks their clip dependencies for reload.
 
@@ -87,7 +88,8 @@ An Animator can apply up to 16 ordered override/additive layers after its base p
 Each layer has its own clip, clock, speed, weight and named bone mask. Masks can include
 descendants; later mask entries override earlier weights. Empty masks affect every bone.
 Override interpolates local TRS; additive applies bind-relative translation, rotation and
-scale to the current pose. `SetLayers()` validates the whole configuration before replacing
+scale to the current pose. A clip made for another rig is measured from that rig's rest as retargeted to this skeleton
+instead, since the two rests may lie differently, as hanging arms and a T-pose. `SetLayers()` validates the whole configuration before replacing
 it; `SetLayerWeight()` changes influence at runtime. Layer clips deliver their own guarded
 events when weighted above zero. Pose/mask storage is reused, and root motion belongs to
 the base animation. The inspector edits serialized layer settings and masks.

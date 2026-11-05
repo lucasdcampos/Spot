@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <memory>
@@ -187,6 +188,42 @@ TEST_CASE("Clips of a human rig play on one named otherwise that rests and faces
     REQUIRE(stillBody);
     Pose::Sample(*skeleton, *stillBody, 1, false, pose);
     CHECK(pose[0].translation.y == Catch::Approx(1.0f));
+}
+
+TEST_CASE("An additive clip of another rig adds only what it does, not how the rigs' rests differ",
+          "[animation][retarget][layers]") {
+    const auto skeleton = MixamoBody();
+    const auto bend = Quaternion::FromAxisAngle({1, 0, 0}, -0.5f);
+    const auto clip = [&] {
+        AnimationClip lean;
+        lean.name = "Lean";
+        lean.duration = 1;
+        lean.rig = HangingBody();
+        lean.channels = {{1,
+                          AnimationPath::Rotation,
+                          AnimationInterpolation::Linear,
+                          {0, 1},
+                          {{bend.x, bend.y, bend.z, bend.w}, {bend.x, bend.y, bend.z, bend.w}}}};
+        return std::make_shared<const AnimationClip>(std::move(lean));
+    }();
+    Scene scene;
+    auto& animator = scene.CreateEntity().AddComponent<Animator>();
+    animator.SetSkeleton(skeleton);
+    REQUIRE(animator.SetLayers(
+        std::array{AnimationLayer{.name = "Lean", .clip = clip, .mode = AnimationLayerMode::Additive}}));
+    scene.Update(0.1f);
+    const auto directionOf = [&](std::string_view from, std::string_view to) {
+        const auto model = animator.GetModelPose();
+        return Normalize(Decompose(model[*skeleton->FindBone(to)]).translation -
+                         Decompose(model[*skeleton->FindBone(from)]).translation);
+    };
+    // With nothing else playing, the T-pose stays one: the clip does not bring its hanging arms, or turn them twice.
+    const Vector3 bent = Normalize(directionOf("mixamorig:LeftArm", "mixamorig:LeftForeArm"));
+    CHECK(bent.y > -0.3f);
+    // The spine it does bend, toward +Z, where this body faces.
+    const Vector3 spine = directionOf("mixamorig:Spine", "mixamorig:Spine1");
+    CHECK(spine.z == Catch::Approx(std::sin(0.5f)).margin(1e-3f));
+    CHECK(spine.y == Catch::Approx(std::cos(0.5f)).margin(1e-3f));
 }
 
 TEST_CASE("A mesh with a skin of its own takes its palette from it", "[animation][retarget]") {

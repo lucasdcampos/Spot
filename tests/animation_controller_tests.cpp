@@ -124,3 +124,40 @@ TEST_CASE("Animator controllers change the evaluated pose through typed paramete
     scene.Update(0.25f);
     CHECK(animator.GetLocalPose()[0].translation.x == Catch::Approx(1));
 }
+
+TEST_CASE("A blend tree stays in its cycle as the blend changes how long the cycle lasts", "[animation][controller]") {
+    auto skeleton = std::make_shared<const Skeleton>(Skeleton{"Rig", {{"Root", -1, {}}}, {0}, {Matrix4{}}});
+    const auto ramp = [](float duration) {
+        return std::make_shared<const AnimationClip>(AnimationClip{
+            "Ramp",
+            duration,
+            {{0, AnimationPath::Translation, AnimationInterpolation::Linear, {0, duration}, {{}, {1, 0, 0, 0}}}}});
+    };
+    auto controller = std::make_shared<AnimatorController>();
+    controller->parameters = {{"pace", AnimatorParameterType::Float}};
+    AnimatorState state{.name = "Moving"};
+    state.blendTree.type = BlendTreeType::OneDimensional;
+    state.blendTree.parameterX = "pace";
+    state.blendTree.motions = {{ramp(2), {0, 0}}, {ramp(0.5f), {1, 0}}};
+    controller->states = {state};
+    Scene scene;
+    auto& animator = scene.CreateEntity().AddComponent<Animator>();
+    animator.SetSkeleton(skeleton);
+    REQUIRE(animator.SetController(controller));
+    // Long enough into playing that going by the time alone would land anywhere in the cycle.
+    for (int frame = 0; frame < 103; ++frame) {
+        scene.Update(0.1f);
+    }
+    float phase = animator.GetLocalPose()[0].translation.x;
+    CHECK(phase == Catch::Approx(0.15f).margin(0.001f));
+    const float step = 0.001f;
+    for (int change = 1; change <= 20; ++change) {
+        const float pace = static_cast<float>(change) / 20;
+        REQUIRE(animator.SetFloat("pace", pace));
+        scene.Update(step);
+        const float now = animator.GetLocalPose()[0].translation.x;
+        const float duration = 2 + (0.5f - 2) * pace;
+        CHECK(now - phase == Catch::Approx(step / duration).margin(0.0005f));
+        phase = now;
+    }
+}
