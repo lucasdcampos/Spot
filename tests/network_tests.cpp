@@ -272,7 +272,8 @@ TEST_CASE("A client still in an earlier start of the scene gets none of the serv
 TEST_CASE("A client saying again which scene it runs does not start over", "[network]") {
     World world;
     int ready = 0;
-    const Spot::SignalConnection connection = world.server.system->OnPeerReady.Connect([&](Spot::NetPeerId) { ++ready; });
+    const Spot::SignalConnection connection =
+        world.server.system->OnPeerReady.Connect([&](Spot::NetPeerId) { ++ready; });
     world.Join(world.client);
     world.Step(10);
     CHECK(ready == 1);
@@ -633,4 +634,39 @@ TEST_CASE("Clients count the moving objects shown past their last state, as when
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     world.Step(2);
     CHECK(statistics.lateObjects == 0);
+}
+
+TEST_CASE("Attached prefabs spawned together retain their own objects on every client", "[network]") {
+    World world;
+    world.Join(world.client);
+    world.Step(6);
+    auto* parent = world.server.scene.Instantiate(world.prefab);
+    REQUIRE(parent);
+    auto* attachment = world.server.scene.Instantiate(world.prefab, {.parent = parent});
+    REQUIRE(attachment);
+    attachment->GetComponent<Door>()->label = "attachment";
+    attachment->GetChildren().front()->GetComponent<Door>()->open = true;
+    world.Step(20);
+    const auto verify = [&](Machine& machine) {
+        auto* root = machine.system->FindEntity(parent->GetComponent<Spot::NetworkObject>()->GetNetworkId());
+        auto* child = machine.system->FindEntity(attachment->GetComponent<Spot::NetworkObject>()->GetNetworkId());
+        REQUIRE(root);
+        REQUIRE(child);
+        CHECK(child->GetParent() == root);
+        CHECK(child->GetComponent<Door>()->label == "attachment");
+        auto* lid = child->FindChild("Lid");
+        REQUIRE(lid);
+        CHECK(lid->GetComponent<Door>()->open);
+    };
+    verify(world.client);
+    Machine late;
+    world.Join(late);
+    for (int frame = 0; frame < 30; ++frame) {
+        world.Step();
+        late.scene.Update(1.0f / 60.0f);
+    }
+    verify(late);
+    parent->Destroy();
+    world.Step(10);
+    CHECK_FALSE(world.client.scene.FindEntity("Crate"));
 }

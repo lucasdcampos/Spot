@@ -184,3 +184,8 @@ shown past their last state, waiting for the next (`NetworkSystem::Statistics::l
 frame.
 
 A dedicated server needs no screen: `WindowConfig::headless` with graphics disabled, and without the audio module.
+
+Runtime prefab registration treats an independently attached prefab as another spawn, with its own prefab parts
+and a parent network id. Collecting the parent's parts stops at that prefab boundary, including when both trees
+were restored before one replication update. Scene-file registration still traverses the full hierarchy so its
+saved object ids continue to match on every machine.
