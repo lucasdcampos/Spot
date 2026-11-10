@@ -23,12 +23,15 @@ enum class NetworkRole { Server, Client };
 // it. Games send their own messages through it, and hear players join and leave.
 class NetworkSession {
 public:
-    static constexpr std::size_t ChannelCount = 4;
+    static constexpr std::size_t ChannelCount = 5;
     // The game's messages, then the channels of replication.
     static constexpr std::uint8_t MessageChannel = 0;
     static constexpr std::uint8_t ReplicationChannel = 1;
     static constexpr std::uint8_t SnapshotChannel = 2;
     static constexpr std::uint8_t UnreliableChannel = 3;
+    // Unreliable media is independent of game messages and replication, with ordering left to each media stream.
+    static constexpr std::uint8_t MediaChannel = 4;
+    static constexpr std::size_t MaxMediaBytes = 1100;
 
     // The host already listens, for a server, or connects, for a client.
     explicit NetworkSession(std::unique_ptr<NetHost> host);
@@ -58,6 +61,10 @@ public:
 
     // Handlers of the game's messages; on clients, the peer is the server's.
     NetMessageHandlers& GetMessages() { return m_messages; }
+    // A small raw media packet, copied by the transport. False for oversized/empty packets or disconnected peers.
+    bool SendMedia(NetPeerId peer, std::span<const std::byte> data);
+    // Views last only during the callback. Media never enters typed game handlers or scene replication.
+    Signal<NetPeerId, std::span<const std::byte>> OnMediaReceived;
     template <NetMessage T>
     void Send(NetPeerId peer, T message, NetDelivery delivery = NetDelivery::Reliable) {
         SendBytes(peer, Encode(message), delivery);
@@ -88,8 +95,8 @@ public:
     double GetTime() const;
     // On clients: whether the server's time has been heard yet.
     bool HasTime() const { return IsServer() || m_hasTime; }
-    // What this machine's time is read from, in seconds, instead of the real clock: for tests whose frames take no time,
-    // where states a step apart would seem to move many times as fast.
+    // What this machine's time is read from, in seconds, instead of the real clock: for tests whose frames take no
+    // time, where states a step apart would seem to move many times as fast.
     void SetClock(std::function<double()> clock) { m_clock = std::move(clock); }
 
 private:

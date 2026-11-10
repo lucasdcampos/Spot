@@ -1,5 +1,9 @@
 # Networking
 
+Sessions also offer bounded raw unreliable media through `SendMedia()` and `OnMediaReceived`, on a fifth channel
+independent of messages and replication. Packets are limited to 1,100 bytes. Applications validate and route their
+contents; the generic [voice layer](voice.md) supplies voice framing and playback without depending on sessions.
+
 Multiplayer in two parts: `net/` moves bytes between machines and knows nothing of scenes; `scene/net/` keeps a
 scene's entities in sync between a server and its clients. Neither knows players, pawns, game modes or lobbies,
 which games build on them. Where to start: [`examples/networking`](../../examples/networking/main.cpp), a server and a

@@ -24,6 +24,8 @@ add_executable(spot_tests
     asset_loader_tests.cpp
     audio_tests.cpp
     audio_scene_tests.cpp
+    voice_tests.cpp
+    media_network_tests.cpp
     cli_tests.cpp
     component_fault_tests.cpp
     component_requirement_tests.cpp
@@ -124,7 +126,7 @@ target_precompile_headers(spot_tests REUSE_FROM spot_tests_precompiled_header)
 set_source_files_properties(core_reference_tests.cpp physics_3d_tests.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # Each module header compiles on its own, in a file of its own.
-set(SPOT_MODULE_HEADERS core platform assets graphics render audio physics net animation particles scene runtime modules)
+set(SPOT_MODULE_HEADERS core platform assets graphics render audio voice physics net animation particles scene runtime modules)
 if(SPOT_SCRIPTING)
     list(APPEND SPOT_MODULE_HEADERS scripting)
 endif()

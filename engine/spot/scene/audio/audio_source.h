@@ -1,5 +1,6 @@
 #pragma once
 
+#include "spot/audio/live_audio.h"
 #include "spot/audio/playback.h"
 #include "spot/audio/sound.h"
 #include "spot/core/ids/asset_ref.h"
@@ -47,6 +48,9 @@ public:
     // Plays the sound from its start, or goes on with it when paused. Does nothing without an audio device (see
     // Audio::GetDevice()) or a sound.
     void Play();
+    // Runtime audio, heard and managed like the source's sound; it ends after the stream closes and drains.
+    // Starting it stops the previous playback. It does not change the source's asset or playOnStart.
+    void PlayLive(std::shared_ptr<LiveAudio> live, int priority = 0);
     void Stop();
     void Pause();
     bool IsPlaying() const;

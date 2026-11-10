@@ -53,6 +53,31 @@ Spot::AudioSource& AddSource(Spot::Scene& scene, Vector3 position) {
 
 } // namespace
 
+TEST_CASE("Live scene sources follow entities and stop when disabled", "[audio][live][spatial]") {
+    ManualAudio audio;
+    Spot::Scene scene;
+    AddListener(scene);
+    auto& entity = scene.CreateEntity("Speaker");
+    auto& source = entity.AddComponent<Spot::AudioSource>();
+    source.playOnStart = false;
+    source.spatialSettings = {.minDistance = 2.0f, .maxDistance = 20.0f};
+    scene.Update(0.0f);
+    auto live = std::make_shared<Spot::LiveAudio>(48000);
+    const std::vector<float> samples(12000, 0.5f);
+    REQUIRE(live->Write(samples) == samples.size());
+    source.PlayLive(live, 100);
+    REQUIRE(source.IsPlaying());
+    entity.GetTransform().SetPosition({4.0f, 0.0f, 0.0f});
+    scene.Update(0.016f);
+    CHECK(source.GetSpatialGain() == Approx(0.5f));
+    CHECK(source.GetSpatialPan() == Approx(1.0f));
+    const auto [left, right] = audio.Render();
+    CHECK(left == Approx(0.0f).margin(0.001f));
+    CHECK(right > 0.1f);
+    source.SetEnabled(false);
+    CHECK_FALSE(source.IsPlaying());
+}
+
 TEST_CASE("Spatial sounds fade with distance, as their rolloff says", "[audio][spatial]") {
     const Spot::AudioSpatialSettings inverse{.minDistance = 2.0f, .maxDistance = 20.0f};
     CHECK(inverse.GetGain(1.0f) == 1.0f);

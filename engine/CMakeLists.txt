@@ -69,6 +69,18 @@ add_library(spot_objects OBJECT
     spot/assets/material_source.cpp
     spot/audio/audio_device.h
     spot/audio/audio_device.cpp
+    spot/audio/audio_capture.h
+    spot/audio/audio_capture.cpp
+    spot/audio/audio_input.h
+    spot/audio/frame_source.h
+    spot/audio/live_audio.h
+    spot/audio/live_audio.cpp
+    spot/voice.h
+    spot/voice/voice_backend.h
+    spot/voice/voice_packet.h
+    spot/voice/voice_packet.cpp
+    spot/voice/voice_stream.h
+    spot/voice/voice_stream.cpp
     spot/audio/audio_output.h
     spot/audio/mixer.h
     spot/audio/mixer.cpp
@@ -689,6 +701,7 @@ if(SPOT_AUDIO STREQUAL "SDL3")
 
     target_sources(spot_objects PRIVATE
         spot/audio/sdl3/sdl3_audio_output.cpp
+        spot/audio/sdl3/sdl3_audio_input.cpp
     )
 else()
     message(FATAL_ERROR "Unknown SPOT_AUDIO '${SPOT_AUDIO}'")

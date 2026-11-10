@@ -32,6 +32,7 @@ library with a loop of its own ([`own_loop`](../../examples/own_loop/main.cpp)),
 | [Physics](physics.md) | Colliders, rigidbodies, the physics world and its backend |
 | [2D games](2d.md) | 2D physics, sprite atlases, animation, tilemaps and pixel-perfect cameras |
 | [Audio](audio.md) | Sounds, the audio device and the mixer |
+| [Voice](voice.md) | Pluggable capture and decoding, bounded media packets and per-speaker playback |
 | [Networking](networking.md) | Transports, connections and messages, and keeping a scene in sync between a server and its clients |
 | [Input](input.md) | Events, the input state, keys, the mouse and the cursor lock |
 | [Diagnostics](diagnostics.md) | Logging, crash reports, contained failures, the profiler and debug drawing |

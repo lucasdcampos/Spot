@@ -47,6 +47,27 @@ void AudioSource::Stop() {
     m_paused = false;
 }
 
+void AudioSource::PlayLive(std::shared_ptr<LiveAudio> live, int priority) {
+    Stop();
+    AudioDevice* device = Audio::GetDevice();
+    if (!device || !live) {
+        return;
+    }
+    AudioSystem& system = GetScene().GetOrAddSystem<Spot::AudioSystem>();
+    if (spatial) {
+        std::tie(m_gain, m_pan) = system.Spatialize(GetEntity().GetTransform().GetWorldPosition(), spatialSettings);
+    } else {
+        m_gain = 1.0f;
+        m_pan = 0.0f;
+    }
+    m_instance = device->Play(
+        std::move(live),
+        {.volume = volume * m_gain, .pan = m_pan, .pitch = pitch, .bus = Audio::FindBus(bus), .priority = priority});
+    if (system.IsPaused()) {
+        device->SetPaused(m_instance, true);
+    }
+}
+
 void AudioSource::Pause() {
     AudioDevice* device = Audio::GetDevice();
     if (!device || !device->IsPlaying(m_instance)) {
