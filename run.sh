@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the CLI and runs it in the caller's working directory:
+# Builds the CLI (and the editor for the editor command) and runs it in the caller's working directory:
 #   ./run.sh [debug|release] [no-build] <command> [options]
 #   ./run.sh new MyGame
 #   ./run.sh build
@@ -21,7 +21,6 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-cmakeTarget=spot_cli
 executableName=spot
 
 case "$(uname -s)" in
@@ -31,7 +30,11 @@ esac
 
 if [ "$build" = true ]; then
     [ -f "build/$preset/CMakeCache.txt" ] || cmake --preset "$preset"
-    cmake --build --preset "$preset-$config" --target "$cmakeTarget"
+    if [ "${1:-}" = editor ]; then
+        cmake --build --preset "$preset-$config" --target spot_cli spot_editor
+    else
+        cmake --build --preset "$preset-$config" --target spot_cli
+    fi
 fi
 
 case "$config" in

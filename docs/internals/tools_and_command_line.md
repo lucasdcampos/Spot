@@ -65,8 +65,9 @@ of an installed engine (see [Releases and installation](releases.md)).
 
 ## The command line
 
-From a checkout, `./run.ps1 cli <arguments>` or `./run.sh cli <arguments>` builds `spot` and runs it with them, in
-the current folder (`debug` and `no-build` go before `cli`).
+From a checkout, `./run.ps1 <arguments>` or `./run.sh <arguments>` builds `spot` and runs it with them, in
+the current folder (`debug` and `no-build` go before the command). The `editor` command builds `spot_editor` too,
+so it opens the editor built against the same engine as the tools. `no-build` explicitly skips both builds.
 
 ```
 spot new <name> [--path <folder>] [--template 3d|component|empty] [--code cpp|none]

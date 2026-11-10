@@ -113,6 +113,12 @@ shows an hourglass and cancels, the toolbar says "Building, then playing", and t
 the build's time. The scene plays once the module loads, or the editor says why not when the build fails or the module
 does not load. With a module loaded, Play runs it while a newer one builds, and the new one loads when the game stops.
 
+On Windows, building an executable that uses the shared engine refreshes its runtime DLLs even when it needs no
+relink. `spot_copy_runtime_dlls()` runs after `spot_shared` builds and before the executable's build steps, including
+test discovery. This keeps the editor's engine identical to the one its game modules link. `run.ps1 editor` and
+`run.sh editor` build both the CLI and the editor before launching it. A failed module load is logged as a failure;
+the reload timing is logged only after a successful load.
+
 Scene documents preserve saved entity ids when first opened, including while the game's module is still building.
 Missing components keep opaque fields, so changing those ids before their types load would leave references such
 as the player's camera pointing at missing entities. Saving and reloading the module keep those references valid.

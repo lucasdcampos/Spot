@@ -148,6 +148,34 @@ add_dependencies(spot_tests spot_player)
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
+
+if(WIN32)
+    find_program(spot_powershell NAMES pwsh powershell REQUIRED)
+    add_test(NAME "Run wrapper builds the editor before launching it"
+        COMMAND ${CMAKE_COMMAND}
+            "-DRUN_SCRIPT=${PROJECT_SOURCE_DIR}/run.ps1"
+            "-DPOWERSHELL=${spot_powershell}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_wrapper_test.cmake")
+    add_test(NAME "Runtime DLLs refresh without relinking the executable"
+        COMMAND ${CMAKE_COMMAND}
+            "-DSPOT_SOURCE_DIRECTORY=${PROJECT_SOURCE_DIR}"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DINSTANCE=${CMAKE_GENERATOR_INSTANCE}"
+            "-DCOMPILER=${CMAKE_CXX_COMPILER}"
+            "-DCONFIGURATION=$<CONFIG>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime_dlls_test.cmake")
+    set_tests_properties("Runtime DLLs refresh without relinking the executable" PROPERTIES TIMEOUT 120)
+else()
+    add_test(NAME "Run wrapper builds the editor before launching it"
+        COMMAND ${CMAKE_COMMAND}
+            "-DRUN_SCRIPT=${PROJECT_SOURCE_DIR}/run.sh"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_wrapper_test.cmake")
+endif()
+
 add_executable(spot_script_asset_tests script_asset_tests.cpp)
 target_link_libraries(spot_script_asset_tests PRIVATE spot::import spot::spot Catch2::Catch2WithMain)
 spot_set_compile_options(spot_script_asset_tests)

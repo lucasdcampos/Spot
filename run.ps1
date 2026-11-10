@@ -1,4 +1,4 @@
-# Builds the CLI and runs it in the caller's working directory:
+# Builds the CLI (and the editor for the editor command) and runs it in the caller's working directory:
 #   ./run.ps1 [debug|release] [no-build] <command> [options]
 #   ./run.ps1 new MyGame
 #   ./run.ps1 build
@@ -22,7 +22,10 @@ for ($i = 0; $i -lt $args.Count; $i++) {
     }
 }
 
-$cmakeTarget = "spot_cli"
+$cmakeTargets = @("spot_cli")
+if ($cliArguments.Count -gt 0 -and $cliArguments[0] -eq "editor") {
+    $cmakeTargets += "spot_editor"
+}
 $executableName = "spot"
 
 Push-Location $PSScriptRoot
@@ -33,7 +36,7 @@ try {
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         }
 
-        cmake --build --preset "msvc-$config" --target $cmakeTarget
+        cmake --build --preset "msvc-$config" --target @cmakeTargets
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 

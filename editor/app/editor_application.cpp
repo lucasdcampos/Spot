@@ -277,13 +277,19 @@ void EditorApplication::UpdateModules() {
     // A game that stopped leaves its scenes, with components of the old code, until the frame after.
     if (modules.HasNewModule() && !m_workspace->GetPlaySession() && !GetScene()) {
         const auto started = std::chrono::steady_clock::now();
-        m_workspace->ReloadScenes([&modules] { modules.SwapModule(); });
+        bool loaded = false;
+        m_workspace->ReloadScenes([&modules, &loaded] { loaded = modules.SwapModule(); });
         const auto now = std::chrono::steady_clock::now();
         // From the change seen to the scenes running the new code: what game code iteration costs.
-        GetEditorLogger().Info("Reloaded the game's code in {:.0f} ms (module {:.0f} ms), {:.1f} s after the change",
-                               std::chrono::duration<float, std::milli>(now - started).count(),
-                               std::chrono::duration<float, std::milli>(modules.GetLoadDuration()).count(),
-                               std::chrono::duration<float>(now - modules.GetChangeTime()).count());
+        if (loaded) {
+            GetEditorLogger().Info(
+                "Reloaded the game's code in {:.0f} ms (module {:.0f} ms), {:.1f} s after the change",
+                std::chrono::duration<float, std::milli>(now - started).count(),
+                std::chrono::duration<float, std::milli>(modules.GetLoadDuration()).count(),
+                std::chrono::duration<float>(now - modules.GetChangeTime()).count());
+        } else {
+            GetEditorLogger().Error("The game's code built but could not be reloaded; the console shows why");
+        }
     }
     if (m_workspace->IsPlayPending() && !modules.IsLoading()) {
         m_workspace->SetPlayPending(false);

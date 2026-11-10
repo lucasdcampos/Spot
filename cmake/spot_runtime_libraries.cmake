@@ -1,3 +1,17 @@
+# Programs using the shared engine need its current DLL even when their executable needs no relink.
+function(spot_copy_runtime_dlls target)
+    if(WIN32)
+        add_custom_target(${target}_runtime_dlls
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_RUNTIME_DLLS:${target}> "$<TARGET_FILE_DIR:${target}>"
+            COMMAND_EXPAND_LISTS
+            VERBATIM
+        )
+        add_dependencies(${target}_runtime_dlls spot_shared)
+        add_dependencies(${target} ${target}_runtime_dlls)
+    endif()
+endfunction()
+
 # Runtime libraries that the compiler normally expects to find on the developer's machine.
 function(spot_get_runtime_libraries output)
     set(libraries)
