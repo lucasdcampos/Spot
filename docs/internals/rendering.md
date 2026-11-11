@@ -559,6 +559,10 @@ as an `Rgba8` texture, which keeps its values as they are. `SceneRendererConfig:
 
 ### The look and the rendering settings
 
+`RenderingSettings::MaximumQuality()` defines the highest built-in quality tier, with 8x MSAA, four 4096-pixel
+shadow cascades over 120 meters, 1024-pixel local shadows and 1024-pixel sky occlusion over 128 meters. AO and
+volumetric clouds are enabled. Devices negotiate supported MSAA sample counts when targets are created.
+
 The look of a game comes from the first active `PostProcessing` component in the scene: its tonemapper and exposure,
 bloom and grading, LUT included (a texture asset imported with `srgb` off in its import settings, so its values are read
 as they are). Without one, the rendering settings section of the project (`RenderingSettings`, "rendering") gives the

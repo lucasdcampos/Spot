@@ -50,6 +50,9 @@ struct RenderingSettings {
     std::uint32_t skyOcclusionSize = 512;
     float skyOcclusionDistance = 64.0f;
 
+    // Highest built-in quality preset. The renderer still negotiates sample counts with the device.
+    static RenderingSettings MaximumQuality();
+
     void Serialize(Archive& archive);
     // Sets the config's look and quality from the settings.
     void Apply(SceneRendererConfig& config) const;

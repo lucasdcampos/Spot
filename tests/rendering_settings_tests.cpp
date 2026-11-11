@@ -2,6 +2,20 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+TEST_CASE("Maximum rendering quality reaches the scene renderer", "[settings]") {
+    const auto maximum = Spot::RenderingSettings::MaximumQuality();
+    Spot::SceneRendererConfig config;
+    maximum.Apply(config);
+    CHECK(config.sampleCount == 8);
+    CHECK(config.shadowMapSize == 4096);
+    CHECK(config.shadowCascadeCount == 4);
+    CHECK(config.localShadowMapSize == 1024);
+    CHECK(config.skyOcclusionSize == 1024);
+    CHECK(config.skyOcclusionDistance == 128.0f);
+    CHECK(config.ambientOcclusion.enabled);
+    CHECK(config.volumetricClouds);
+}
+
 TEST_CASE("Rendering defaults use AgX and saved tonemappers retain their selection", "[settings]") {
     CHECK(Spot::RenderingSettings{}.tonemapping.op == Spot::TonemapOperator::AgX);
     CHECK(Spot::SceneRendererConfig{}.tonemapping.op == Spot::TonemapOperator::AgX);

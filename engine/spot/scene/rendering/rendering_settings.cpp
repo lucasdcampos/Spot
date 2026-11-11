@@ -62,6 +62,18 @@ void RenderingSettings::Serialize(Archive& archive) {
     }
 }
 
+RenderingSettings RenderingSettings::MaximumQuality() {
+    RenderingSettings settings;
+    settings.msaaSamples = 8;
+    settings.shadowMapSize = 4096;
+    settings.shadowCascadeCount = 4;
+    settings.shadowDistance = 120.0f;
+    settings.localShadowMapSize = 1024;
+    settings.skyOcclusionSize = 1024;
+    settings.skyOcclusionDistance = 128.0f;
+    return settings;
+}
+
 void RenderingSettings::Apply(SceneRendererConfig& config) const {
     config.tonemapping = tonemapping;
     config.bloom = bloom;
