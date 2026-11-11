@@ -21,6 +21,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -31,6 +32,51 @@
 
 using Spot::Tests::RenderingApplication;
 using Spot::Tests::RequireGpu;
+
+TEST_CASE("Editor viewports keep separate automatic exposure histories", "[editor][gpu][exposure]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
+    REQUIRE(device);
+    if (!device->GetCapabilities().compute) {
+        SKIP("Compute shaders are unavailable");
+    }
+    Spot::Editor::ViewportRenderer renderer(*device);
+    Spot::Editor::ViewportTargets first, second;
+    REQUIRE(first.Resize(*device, 16, 16, renderer.GetSampleCount()));
+    REQUIRE(second.Resize(*device, 16, 16, renderer.GetSampleCount()));
+    REQUIRE((first.GetAutoExposure() && second.GetAutoExposure()));
+    CHECK(first.GetAutoExposure() != second.GetAutoExposure());
+    Spot::Scene scene;
+    Spot::Camera3D camera;
+    Spot::Editor::ViewportOptions options;
+    options.showGrid = false;
+    options.defaultLights = false;
+    options.tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false};
+    options.bloom.intensity = 0.0f;
+    // Hold later adaptation so reusing one history for both targets would be immediately visible.
+    options.exposureSettings.lightAdaptation = 0.0f;
+    options.exposureSettings.darkAdaptation = 0.0f;
+    const auto render = [&](float a, float b) {
+        auto* context = device->BeginOffscreenFrame(*first.GetColor());
+        REQUIRE(context);
+        options.background = Spot::Color{a, a, a};
+        renderer.Render(*context, first, scene, camera, options);
+        options.background = Spot::Color{b, b, b};
+        renderer.Render(*context, second, scene, camera, options);
+        device->EndFrame();
+        const auto one = device->DownloadTexture(*first.GetColor());
+        const auto two = device->DownloadTexture(*second.GetColor());
+        REQUIRE(one.size() == 16 * 16 * 4);
+        REQUIRE(two.size() == one.size());
+        return std::array{static_cast<int>(one[0]), static_cast<int>(two[0])};
+    };
+    const auto initial = render(0.09f, 1.0f);
+    CHECK(std::abs(initial[0] - 118) <= 4);
+    CHECK(std::abs(initial[1] - 137) <= 3);
+    const auto held = render(0.5f, 0.5f);
+    CHECK(held[0] > 250);
+    CHECK(std::abs(held[1] - 99) <= 3);
+}
 
 TEST_CASE("The embedded code editor renders Luau syntax colors and monospaced text", "[editor][gpu][code][luau]") {
     RequireGpu();
@@ -286,6 +332,7 @@ TEST_CASE("Tilemap-only scenes render in game and editor views offscreen", "[edi
     options.showGrid = false;
     options.defaultLights = false;
     options.background = Spot::Color::Black;
+    options.tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false};
     auto* context = device->BeginOffscreenFrame(*targets.GetColor());
     REQUIRE(context);
     viewport.Render(*context, targets, scene, main.GetCamera3D(), options);
@@ -297,6 +344,7 @@ TEST_CASE("Tilemap-only scenes render in game and editor views offscreen", "[edi
     CHECK(pixels[center + 1] < 10);
     Spot::SceneRenderer renderer(*device, {.targetFormat = Spot::Editor::ViewportRenderer::ColorFormat,
                                            .sampleCount = 1,
+                                           .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
                                            .shadowMapSize = 128,
                                            .localShadowMapSize = 128});
     auto gameTarget = device->CreateTexture(
@@ -664,6 +712,8 @@ TEST_CASE("Selected particle previews render through the editor viewport offscre
     options.showGrid = false;
     options.defaultLights = false;
     options.background = Spot::Color::Black;
+    options.tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false};
+    options.bloom.intensity = 0.0f;
     renderer.Render(*context, targets, document.GetScene(), camera, options);
     device->EndFrame();
     const auto pixels = device->DownloadTexture(*targets.GetColor());

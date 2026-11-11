@@ -125,6 +125,11 @@ bool ViewportTargets::Resize(GraphicsDevice& device, std::uint32_t width, std::u
     m_width = width;
     m_height = height;
     m_sampleCount = sampleCount;
+    if (!m_exposure) {
+        m_exposure = AutoExposure::Create(device);
+    } else {
+        m_exposure->Reset();
+    }
     const bool created = m_color && m_hdr && m_tonemapped && m_depth && m_mask && (sampleCount == 1 || m_samples);
     if (!created) {
         m_color.reset();
@@ -311,6 +316,18 @@ void ViewportRenderer::Render(RenderContext& context, const ViewportTargets& tar
     Scene* const shown[] = {&scene};
     const PostProcessing* look = PostProcessing::Find(shown);
     TonemapSettings tonemapping = look ? look->GetTonemapping(shown) : options.tonemapping;
+    AutoExposure* automaticExposure = targets.GetAutoExposure();
+    const bool meter = automaticExposure && !pixelPerfect && (!camera.orthographic || look) &&
+                       (look ? look->autoExposure : options.autoExposure);
+    const Texture* metered = nullptr;
+    if (meter) {
+        automaticExposure->SetView(camera, &scene);
+        metered = automaticExposure->Render(context, *hdr, look ? look->exposureSettings : options.exposureSettings,
+                                            Time::GetUnscaledDeltaTime());
+        tonemapping = look ? look->GetTonemapping() : options.tonemapping;
+    } else if (automaticExposure) {
+        automaticExposure->Reset();
+    }
     if (pixelPerfect)
         tonemapping.dither = false;
     const GradingSettings grading = look ? look->GetGrading() : options.grading;
@@ -319,14 +336,14 @@ void ViewportRenderer::Render(RenderContext& context, const ViewportTargets& tar
     const bool fxaa = options.fxaa && !pixelPerfect;
     if (fxaa) {
         auto tonemapped = context.BeginRenderPass({.target = targets.GetTonemapped()});
-        m_tonemapper->Draw(tonemapped, *hdr, tonemapping, grading, glow, bloom);
+        m_tonemapper->Draw(tonemapped, *hdr, tonemapping, grading, glow, bloom, metered);
     }
     {
         auto pass = context.BeginRenderPass({.target = targets.GetColor()});
         if (fxaa) {
             m_fxaa->Draw(pass, *targets.GetTonemapped());
         } else {
-            m_tonemapper->Draw(pass, *hdr, tonemapping, grading, glow, bloom);
+            m_tonemapper->Draw(pass, *hdr, tonemapping, grading, glow, bloom, metered);
         }
     }
 

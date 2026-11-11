@@ -19,6 +19,9 @@ SamplerState bloomSampler : register(s1, space2);
 // A color cube laid out as a strip of its blue slices, side by side, mapping sRGB colors to sRGB colors.
 Texture2D<float4> lut : register(t2, space2);
 SamplerState lutSampler : register(s2, space2);
+// The metered view's exposure multiplier, or white for manual exposure.
+Texture2D<float4> automaticExposure : register(t3, space2);
+SamplerState exposureSampler : register(s3, space2);
 
 struct Input {
     float4 position : SV_Position;
@@ -98,7 +101,8 @@ float4 main(Input input) : SV_Target0 {
     const float3 glow = bloom.Sample(bloomSampler, input.uv).rgb;
     const float3 bloomed =
         lutSizeAndBloom.y > 0.5 ? lerp(light.rgb, glow, saturate(settings.w)) : light.rgb + glow * settings.w;
-    float3 exposed = max(bloomed, 0.0) * settings.x;
+    const float meteredExposure = automaticExposure.SampleLevel(exposureSampler, float2(0.5, 0.5), 0.0).r;
+    float3 exposed = max(bloomed, 0.0) * settings.x * meteredExposure;
 
     // Grading on light: white balance, contrast around middle grey in stops, so it keeps what is as bright as it,
     // then saturation.

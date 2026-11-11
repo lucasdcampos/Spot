@@ -33,6 +33,28 @@ TEST_CASE("Rendering defaults use AgX and saved tonemappers retain their selecti
     }
 }
 
+TEST_CASE("Metered exposure defaults and scene controls survive serialization", "[settings][exposure]") {
+    CHECK(Spot::SceneRendererConfig{}.autoExposure);
+    Spot::Scene scene;
+    auto& look = scene.CreateEntity("Look").AddComponent<Spot::PostProcessing>();
+    CHECK(look.autoExposure);
+    look.exposure = 1.5f;
+    look.exposureSettings = {.minExposure = 0.5f,
+                             .maxExposure = 6.0f,
+                             .lightAdaptation = 4.0f,
+                             .darkAdaptation = 0.8f,
+                             .lowPercentile = 0.1f,
+                             .highPercentile = 0.9f,
+                             .centerWeight = 0.5f};
+    Spot::Scene loaded;
+    REQUIRE(loaded.LoadFromString(scene.SaveToString()));
+    const auto* saved = loaded.FindComponent<Spot::PostProcessing>();
+    REQUIRE(saved);
+    CHECK(saved->autoExposure);
+    CHECK(saved->exposure == 1.5f);
+    CHECK(saved->exposureSettings == look.exposureSettings);
+}
+
 TEST_CASE("Runtime rendering changes preserve game input rebinds and project defaults", "[ui][settings]") {
     Spot::GameSettings game;
     game.sections.rendering.msaaSamples = 4;

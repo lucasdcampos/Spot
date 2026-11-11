@@ -550,8 +550,23 @@ and dithering that hides banding. `SceneRendererConfig::tonemapping` and `SceneR
 them. `GetSkyExposure()` (`sky_data.h`) is the exposure a camera would choose under a sky, from what open ground
 receives of the sun or the moon and of the sky, against the sunlight above the air: about 1 under a high sun, and
 more as the light dims, though only by its 0.75th power and at most 16 times, so dusk stays dimmer than the day and
-night darker still. `PostProcessing::autoExposure`, on by default, multiplies its exposure by it. `Renderer3DConfig::hdr` makes Renderer3D draw the sky's light as it is, for the tonemapper, rather than mapping
-it itself as it does into displayable targets.
+night darker still. It is the fallback on devices without compute. `Renderer3DConfig::hdr` makes Renderer3D draw
+the sky's light as it is, for the tonemapper, rather than mapping it itself into displayable targets.
+
+`AutoExposure` meters the HDR image on the GPU before bloom and UI. A clear pass, a bounded sampling pass (at most
+256x144 samples), and one reduction pass build a 256-bin log-luminance histogram, trim configurable low/high
+percentiles and expose the retained geometric mean toward 0.18. Black pixels are excluded and center weighting is
+optional. GPU ping-pong textures hold the exposure, measured luminance, target and validity; completely black
+frames preserve exposure, and the first valid frame snaps to target. No readback is needed.
+
+Adaptation is exponential in log-exposure with separate light/dark rates, bounded exposure multipliers and an
+unscaled frame duration. `SetView()` detects changed cameras, teleports, large turns and lens cuts; `Reset()` handles
+explicit cuts. `SceneRenderer::ResetExposure()` exposes that reset to games. Scene rendering enables metering by
+default and uses the active `PostProcessing` component's controls when present. Orthographic views meter only with
+an explicit `PostProcessing` component; pixel-perfect views keep fixed exposure. Manual exposure and display
+brightness remain compensation after metering. Editor viewports own separate
+histories in `ViewportTargets`, even when they share a renderer. Devices without compute keep sky-based exposure.
+The histogram/percentile approach is also described in [Epic's exposure documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-eye-adaptation?application_version=4.27).
 
 ### Bloom
 

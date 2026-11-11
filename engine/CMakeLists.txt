@@ -154,6 +154,8 @@ add_library(spot_objects OBJECT
     spot/render/camera_2d.h
     spot/render/ambient_occlusion.cpp
     spot/render/ambient_occlusion.h
+    spot/render/auto_exposure.cpp
+    spot/render/auto_exposure.h
     spot/render/bloom.cpp
     spot/render/bloom.h
     spot/render/camera_2d.cpp
@@ -468,6 +470,9 @@ add_library(spot_objects OBJECT
 spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/ambient_occlusion.frag.hlsl
     spot/render/shaders/ambient_occlusion_blur.frag.hlsl
+    spot/render/shaders/exposure_clear.comp.hlsl
+    spot/render/shaders/exposure_histogram.comp.hlsl
+    spot/render/shaders/exposure_reduce.comp.hlsl
     spot/render/shaders/particle.vert.hlsl
     spot/render/shaders/particle.frag.hlsl
     spot/render/shaders/bloom_down.frag.hlsl

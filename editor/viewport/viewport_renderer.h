@@ -38,6 +38,7 @@ public:
     Texture* GetSelectionMask() const { return m_mask.get(); }
     std::uint32_t GetWidth() const { return m_width; }
     std::uint32_t GetHeight() const { return m_height; }
+    AutoExposure* GetAutoExposure() const { return m_exposure.get(); }
 
 private:
     std::unique_ptr<Texture> m_color;
@@ -46,6 +47,8 @@ private:
     std::unique_ptr<Texture> m_samples;
     std::unique_ptr<Texture> m_depth;
     std::unique_ptr<Texture> m_mask;
+    // Each viewport keeps its own adaptation history, even though they share a renderer.
+    std::unique_ptr<AutoExposure> m_exposure;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
     std::uint32_t m_sampleCount = 0;
@@ -70,6 +73,8 @@ struct ViewportOptions {
     GradingSettings grading = {};
     BloomSettings bloom = {};
     bool fxaa = false;
+    bool autoExposure = true;
+    AutoExposureSettings exposureSettings;
 };
 
 // Draws scenes into viewport targets, as they would look in the game, with the shapes queued with DebugDraw and the

@@ -65,7 +65,7 @@ public:
     // settings say, and graded.
     void Draw(RenderPass& pass, const Texture& hdr, const TonemapSettings& settings,
               const GradingSettings& grading = {}, const Texture* bloom = nullptr,
-              const BloomSettings& bloomSettings = {}) const;
+              const BloomSettings& bloomSettings = {}, const Texture* automaticExposure = nullptr) const;
 
 private:
     Tonemapper() = default;
@@ -76,6 +76,7 @@ private:
     std::unique_ptr<Sampler> m_lutSampler;
     // Added when there is no bloom.
     std::unique_ptr<Texture> m_black;
+    std::unique_ptr<Texture> m_unitExposure;
 };
 
 // A LUT that changes nothing, in the strip format GradingSettings::lut takes, for grading in an image editor.

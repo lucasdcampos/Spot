@@ -120,7 +120,7 @@ void CheckGolden(std::string_view name, const Spot::Image& render, const Toleran
 // Renders the scene, as built by the setup, through SceneRenderer into an image. Multisampling, dithering and bloom
 // are left out, which vary the most between GPUs without telling more about how things look.
 std::optional<Spot::Image> RenderScene(const std::function<void(Spot::GraphicsDevice&, Spot::Scene&)>& setup,
-                                       const Spot::GraphicsConfig& graphics = {}) {
+                                       const Spot::GraphicsConfig& graphics = {}, bool automaticExposure = true) {
     std::unique_ptr<Spot::Texture> target;
     std::unique_ptr<Spot::SceneRenderer> renderer;
     Spot::Scene scene;
@@ -138,7 +138,8 @@ std::optional<Spot::Image> RenderScene(const std::function<void(Spot::GraphicsDe
                     device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8Srgb,
                                                       .sampleCount = 1,
                                                       .tonemapping = {.dither = false},
-                                                      .bloom = {.intensity = 0.0f}});
+                                                      .bloom = {.intensity = 0.0f},
+                                                      .autoExposure = automaticExposure});
                 REQUIRE(renderer->IsValid());
                 setup(device, scene);
                 renderer->Render(context, scene, target.get());
@@ -344,8 +345,9 @@ TEST_CASE("Renderers draw scenes on the baseline as they do with every capabilit
         lamp.AddComponent<Spot::PointLight>(Spot::Color{1.0f, 0.8f, 0.6f}, 4.0f);
         AddCameraAndSky(scene, {0.0f, 1.5f, 6.0f}, {0.0f, 0.6f, 0.0f}, {-0.5f, -0.7f, -0.5f});
     };
-    const auto full = RenderScene(setup);
-    const auto baseline = RenderScene(setup, {.baselineOnly = true});
+    // Compare shared rendering features at fixed exposure; histogram metering requires compute.
+    const auto full = RenderScene(setup, {}, false);
+    const auto baseline = RenderScene(setup, {.baselineOnly = true}, false);
     REQUIRE((full && baseline));
     INFO("Compares the baseline's render with the full device's");
     CHECK(CompareImages("baseline", *full, *baseline, {}));

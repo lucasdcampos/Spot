@@ -4,6 +4,7 @@
 #include "spot/graphics/render_graph.h"
 #include "spot/graphics/texture.h"
 #include "spot/render/ambient_occlusion.h"
+#include "spot/render/auto_exposure.h"
 #include "spot/render/bloom.h"
 #include "spot/render/fxaa.h"
 #include "spot/render/render_stage.h"
@@ -51,6 +52,8 @@ struct SceneRendererConfig {
     bool volumetricClouds = true;
     std::uint32_t skyOcclusionSize = 512;
     float skyOcclusionDistance = 64.0f;
+    bool autoExposure = true;
+    AutoExposureSettings exposureSettings;
 };
 
 // Draws a scene through its first main camera: meshes, debug shapes, sprites and particles into HDR,
@@ -76,6 +79,8 @@ public:
     void SetFxaaEnabled(bool enabled) { m_fxaaEnabled = enabled; }
     const DisplayAdjustments& GetDisplayAdjustments() const { return m_adjustments; }
     void SetDisplayAdjustments(const DisplayAdjustments& adjustments) { m_adjustments = adjustments; }
+    // Call after a cinematic cut too small for automatic camera-cut detection.
+    void ResetExposure();
 
     // Draws the scene into the target, or the window when null. Runs its hooks before the scene hooks at each stage.
     void Render(RenderContext& context, Scene& scene, Texture* target = nullptr);
@@ -96,6 +101,8 @@ private:
     GradingSettings m_grading;
     BloomSettings m_bloomSettings;
     bool m_fxaaEnabled;
+    bool m_autoExposureEnabled;
+    AutoExposureSettings m_exposureSettings;
     DisplayAdjustments m_adjustments;
     std::unique_ptr<Renderer3D> m_renderer3D;
     // Sprites are drawn into the HDR image with the meshes, interfaces into the target after it.
@@ -106,6 +113,7 @@ private:
     std::unique_ptr<Tonemapper> m_tonemapper;
     std::unique_ptr<Bloom> m_bloom;
     std::unique_ptr<Fxaa> m_fxaa;
+    std::unique_ptr<AutoExposure> m_autoExposure;
     // Describes each frame, and keeps its HDR, depth and other targets from frame to frame, at the frame's size.
     RenderGraph m_graph;
     bool m_warnedNoCamera = false;

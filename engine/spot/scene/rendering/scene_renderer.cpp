@@ -6,6 +6,7 @@
 #include "spot/core/debug/profiler.h"
 
 #include "spot/core/debug/log.h"
+#include "spot/core/time/time.h"
 #include "spot/graphics/graphics_device.h"
 #include "spot/graphics/render_context.h"
 #include "spot/render/debug_draw.h"
@@ -54,7 +55,8 @@ struct SceneRenderer::Mirrors {
 SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& config)
     : m_device(device), m_format(config.targetFormat.value_or(device.GetWindowFormat())), m_sampleCount(1),
       m_background(config.background), m_tonemapping(config.tonemapping), m_grading(config.grading),
-      m_bloomSettings(config.bloom), m_fxaaEnabled(config.fxaa) {
+      m_bloomSettings(config.bloom), m_fxaaEnabled(config.fxaa), m_autoExposureEnabled(config.autoExposure),
+      m_exposureSettings(config.exposureSettings) {
     if (config.sampleCount > 1 && device.SupportsSampleCount(HdrFormat, config.sampleCount) &&
         device.SupportsSampleCount(TextureFormat::Depth32Float, config.sampleCount)) {
         m_sampleCount = config.sampleCount;
@@ -83,6 +85,7 @@ SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& 
     m_tonemapper = Tonemapper::Create(device, m_format);
     m_bloom = Bloom::Create(device, HdrFormat);
     m_fxaa = Fxaa::Create(device, m_format);
+    m_autoExposure = AutoExposure::Create(device);
     // The shapes queued with DebugDraw, over the surfaces and hidden by them where they test depth.
     AddHook(RenderStage::AfterOpaque, [this](const RenderStageContext& stage) {
         if (DebugDraw::GetLines().empty()) {
@@ -96,6 +99,12 @@ SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& 
 }
 
 SceneRenderer::~SceneRenderer() = default;
+
+void SceneRenderer::ResetExposure() {
+    if (m_autoExposure) {
+        m_autoExposure->Reset();
+    }
+}
 
 bool SceneRenderer::IsValid() const {
     return m_renderer3D->IsValid() && m_sprites->IsValid() && m_interface->IsValid() && m_lines->IsValid() &&
@@ -125,7 +134,15 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
     const bool pixelPerfect = view.orthographic && view.pixelPerfect.enabled && view.pixelPerfect.IsValid();
 
     const PostProcessing* look = PostProcessing::Find(std::array<Scene*, 1>{&scene});
+    const bool meter = m_autoExposure && !pixelPerfect && (!view.orthographic || look) &&
+                       (look ? look->autoExposure : m_autoExposureEnabled);
     TonemapSettings tonemapping = look ? look->GetTonemapping(std::array<Scene*, 1>{&scene}) : m_tonemapping;
+    if (meter) {
+        tonemapping = look ? look->GetTonemapping() : m_tonemapping;
+        m_autoExposure->SetView(view, camera ? static_cast<const void*>(camera) : &scene);
+    } else {
+        ResetExposure();
+    }
     if (pixelPerfect) {
         tonemapping.dither = false;
     }
@@ -326,10 +343,14 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
         },
         [&](RenderGraphResources& resources) {
             const Texture& image = *resources.GetTexture(hdr);
+            const Texture* metered =
+                meter ? m_autoExposure->Render(context, image, look ? look->exposureSettings : m_exposureSettings,
+                                               Time::GetUnscaledDeltaTime())
+                      : nullptr;
             const Texture* glow = pixelPerfect ? nullptr : m_bloom->Render(context, image, bloom);
             // It covers the whole target.
             auto pass = context.BeginRenderPass({.target = resources.GetTexture(fxaa ? tonemapped : output)});
-            m_tonemapper->Draw(pass, image, tonemapping, grading, glow, bloom);
+            m_tonemapper->Draw(pass, image, tonemapping, grading, glow, bloom, metered);
         });
     if (fxaa) {
         m_graph.AddPass(

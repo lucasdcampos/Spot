@@ -3,6 +3,7 @@
 // The code-only renderers, cameras, fonts and debug drawing (rendering level 2).
 
 #include "spot/render/ambient_occlusion.h"
+#include "spot/render/auto_exposure.h"
 #include "spot/render/bloom.h"
 #include "spot/render/camera_2d.h"
 #include "spot/render/camera_3d.h"

@@ -3963,10 +3963,10 @@ TEST_CASE("SceneRenderer draws scenes through their first camera, with their int
             REQUIRE(target);
             // Without a curve or noise, so colors come out exactly.
             renderer = std::make_unique<Spot::SceneRenderer>(
-                device,
-                Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
-                                          .background = Spot::Color::Blue,
-                                          .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false}});
+                device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
+                                                  .background = Spot::Color::Blue,
+                                                  .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
+                                                  .autoExposure = false});
             REQUIRE(renderer->IsValid());
             interface.CreateEntity("Square").AddComponent<UiSquare>(2.0f, Spot::Color::Green);
             interface.Update(0.0f);
@@ -4312,8 +4312,10 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
         const auto pixels = RenderAndDownload([&](Spot::GraphicsDevice& device, Spot::RenderContext& context) {
             target = device.CreateTexture({.width = 4, .height = 4, .renderTarget = true});
             renderer = std::make_unique<Spot::SceneRenderer>(
-                device, Spot::SceneRendererConfig{
-                            .targetFormat = Spot::TextureFormat::Rgba8, .tonemapping = tonemapping, .fxaa = fxaa});
+                device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
+                                                  .tonemapping = tonemapping,
+                                                  .fxaa = fxaa,
+                                                  .autoExposure = false});
             REQUIRE(renderer->IsValid());
             renderer->Render(context, scene, target.get());
             return target.get();
@@ -4335,6 +4337,130 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(agx != aces);
     // FXAA after the tonemapper leaves a flat image as it is.
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
+}
+
+TEST_CASE("Histogram exposure trims outliers and adapts independently of frame rate", "[gpu][exposure][offscreen]") {
+    RequireGpu();
+    auto log = std::make_shared<Spot::Tests::CaptureSink>();
+    Spot::Tests::ScopedSinks sinks{{log}};
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
+    REQUIRE(device);
+    if (!device->GetCapabilities().compute) {
+        SKIP("Compute shaders are unavailable");
+    }
+    auto exposure = Spot::AutoExposure::Create(*device);
+    auto image = device->CreateTexture({.width = 32, .height = 32, .format = Spot::TextureFormat::Rgba32Float});
+    auto target = device->CreateTexture({.width = 1, .height = 1, .renderTarget = true});
+    REQUIRE((exposure && image && target));
+    Spot::AutoExposureSettings settings{.centerWeight = 0.0f};
+    const auto pixels = [](float luminance) { return std::vector<float>(32 * 32 * 4, luminance); };
+    const auto measure = [&](const std::vector<float>& values, float delta = 0.0f, bool reset = false) {
+        device->UploadToTexture(*image, values);
+        if (reset) {
+            exposure->Reset();
+        }
+        auto* context = device->BeginOffscreenFrame(*target);
+        REQUIRE(context);
+        const auto* result = exposure->Render(*context, *image, settings, delta);
+        REQUIRE(result);
+        device->EndFrame();
+        const auto bytes = device->DownloadTexture(*result);
+        REQUIRE(bytes.size() == 8);
+        std::array<std::uint16_t, 4> half;
+        std::memcpy(half.data(), bytes.data(), bytes.size());
+        return std::array{HalfToFloat(half[0]), HalfToFloat(half[1]), HalfToFloat(half[2]), HalfToFloat(half[3])};
+    };
+    const auto black = measure(pixels(0.0f));
+    CHECK(black[0] == 1.0f);
+    CHECK(black[3] == 0.0f);
+    const auto dark = measure(pixels(0.09f));
+    CHECK(dark[0] == Catch::Approx(2.0f).margin(0.08f));
+    CHECK(dark[1] == Catch::Approx(0.09f).margin(0.004f));
+    CHECK(dark[3] == 1.0f);
+    auto outliers = pixels(0.09f);
+    outliers[0] = outliers[1] = outliers[2] = 1000.0f;
+    CHECK(measure(outliers, 0.0f, true)[0] == Catch::Approx(dark[0]).margin(0.005f));
+    CHECK(measure(pixels(0.0f), 0.5f)[0] == dark[0]);
+    const auto bright = measure(pixels(1.0f), 0.1f);
+    CHECK(bright[2] == settings.minExposure);
+    CHECK(bright[0] < dark[0]);
+    CHECK(bright[0] > bright[2]);
+    const float expected = std::exp2(std::lerp(std::log2(dark[0]), std::log2(bright[2]), 1.0f - std::exp(-0.3f)));
+    CHECK(bright[0] == Catch::Approx(expected).margin(0.003f));
+    CHECK(measure(pixels(1.0f), 0.0f)[0] == bright[0]);
+    CHECK(measure(pixels(1.0f), 0.0f, true)[0] == settings.minExposure);
+    const auto enteringDark = measure(pixels(0.09f), 0.1f);
+    const float lightFraction = std::log2(bright[0] / dark[0]) / std::log2(bright[2] / dark[0]);
+    const float darkFraction =
+        std::log2(enteringDark[0] / settings.minExposure) / std::log2(enteringDark[2] / settings.minExposure);
+    CHECK(lightFraction > darkFraction * 2.0f);
+    CHECK(measure(pixels(0.001f), 0.0f, true)[0] == settings.maxExposure);
+    measure(pixels(0.09f), 0.0f, true);
+    const float whole = measure(pixels(1.0f), 0.1f)[0];
+    measure(pixels(0.09f), 0.0f, true);
+    measure(pixels(1.0f), 0.05f);
+    CHECK(measure(pixels(1.0f), 0.05f)[0] == Catch::Approx(whole).margin(0.005f));
+
+    Spot::Camera3D camera;
+    exposure->SetView(camera);
+    measure(pixels(0.09f));
+    camera.position.x = 0.2f;
+    exposure->SetView(camera);
+    CHECK(measure(pixels(1.0f))[0] > settings.minExposure);
+    camera.position.x = 20.0f;
+    exposure->SetView(camera);
+    CHECK(measure(pixels(1.0f))[0] == settings.minExposure);
+    exposure->SetView(camera, &camera);
+    CHECK(measure(pixels(0.09f))[0] == Catch::Approx(dark[0]).margin(0.005f));
+    settings.minExposure = 4.0f;
+    settings.maxExposure = 1.0f;
+    CHECK(measure(pixels(1.0f), 0.0f, true)[0] == 4.0f);
+    for (const auto& record : log->GetRecords()) {
+        INFO(record.message);
+        CHECK(record.level != Spot::LogLevel::Error);
+    }
+}
+
+TEST_CASE("Scene exposure preserves manual compensation and independent display brightness", "[gpu][exposure]") {
+    RequireGpu();
+    const auto render = [](bool component, bool automatic, float brightness = 1.0f) {
+        std::unique_ptr<Spot::Texture> target;
+        std::unique_ptr<Spot::SceneRenderer> renderer;
+        Spot::Scene scene;
+        scene.CreateEntity("Camera").AddComponent<Spot::Camera>().SetBackground(Spot::Color{0.09f, 0.09f, 0.09f});
+        if (component) {
+            auto& look = scene.CreateEntity("Look").AddComponent<Spot::PostProcessing>();
+            look.tonemapper = Spot::TonemapOperator::Linear;
+            look.exposure = 0.5f;
+            look.autoExposure = automatic;
+            look.bloomIntensity = 0.0f;
+        }
+        const auto values = RenderAndDownload([&](Spot::GraphicsDevice& device, Spot::RenderContext& context) {
+            target = device.CreateTexture({.width = 16, .height = 16, .renderTarget = true});
+            renderer = std::make_unique<Spot::SceneRenderer>(
+                device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
+                                                  .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
+                                                  .bloom = {.intensity = 0.0f},
+                                                  .autoExposure = automatic});
+            renderer->SetDisplayAdjustments({.brightness = brightness});
+            renderer->Render(context, scene, target.get());
+            return target.get();
+        });
+        REQUIRE(values.size() == 16 * 16 * 4);
+        return static_cast<int>(values[0]);
+    };
+    CHECK(std::abs(render(false, true) - 46) <= 3);
+    CHECK(std::abs(render(false, false) - 23) <= 2);
+    CHECK(std::abs(render(true, true) - 23) <= 3);
+    CHECK(std::abs(render(true, false) - 11) <= 2);
+    CHECK(std::abs(render(true, true, 2.0f) - 46) <= 3);
+}
+
+TEST_CASE("Automatic exposure stays optional on baseline devices", "[gpu][exposure][offscreen]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.baselineOnly = true});
+    REQUIRE(device);
+    CHECK_FALSE(Spot::AutoExposure::Create(*device));
 }
 
 TEST_CASE("Texture assets preserve authored mip levels through compression fallbacks", "[gpu][assets][offscreen]") {
@@ -4885,6 +5011,7 @@ TEST_CASE("SceneRenderer takes its look from the scenes' first active PostProces
             auto& look = scene.CreateEntity("Look").AddComponent<Spot::PostProcessing>();
             look.tonemapper = Spot::TonemapOperator::Linear;
             look.exposure = 0.5f;
+            look.autoExposure = false;
             look.bloomIntensity = 0.0f;
         }
         const auto pixels = RenderAndDownload([&](Spot::GraphicsDevice& device, Spot::RenderContext& context) {
@@ -4892,7 +5019,8 @@ TEST_CASE("SceneRenderer takes its look from the scenes' first active PostProces
             renderer = std::make_unique<Spot::SceneRenderer>(
                 device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
                                                   .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
-                                                  .bloom = {.intensity = 0.0f}});
+                                                  .bloom = {.intensity = 0.0f},
+                                                  .autoExposure = false});
             renderer->Render(context, scene, target.get());
             return target.get();
         });
@@ -4970,7 +5098,8 @@ TEST_CASE("SceneRenderer runs render hooks at their stages, its own before the s
             renderer = std::make_unique<Spot::SceneRenderer>(
                 device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
                                                   .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
-                                                  .bloom = {.intensity = 0.0f}});
+                                                  .bloom = {.intensity = 0.0f},
+                                                  .autoExposure = false});
             hdrSolid = Spot::FullscreenPass::Create(
                 device, Shaders::SolidFrag,
                 {.targetFormat = Spot::TextureFormat::Rgba16Float, .sampleCount = renderer->GetSampleCount()});
@@ -5820,7 +5949,8 @@ TEST_CASE("Planar mirrors reflect hidden player layers dynamically and clip behi
                                            .localShadowMapSize = 0,
                                            .ambientOcclusion = {.enabled = false},
                                            .volumetricClouds = false,
-                                           .skyOcclusionSize = 0});
+                                           .skyOcclusionSize = 0,
+                                           .autoExposure = false});
     REQUIRE(renderer.IsValid());
     for (int frame = 0; frame < 3; ++frame) {
         red->emissive = frame == 0 ? Spot::Color::Red : Spot::Color::Blue;

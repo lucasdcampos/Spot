@@ -2,6 +2,7 @@
 
 #include "spot/core/ids/asset_ref.h"
 #include "spot/graphics/texture.h"
+#include "spot/render/auto_exposure.h"
 #include "spot/render/bloom.h"
 #include "spot/render/tonemapper.h"
 #include "spot/scene/component.h"
@@ -18,11 +19,11 @@ class Scene;
 class PostProcessing final : public Component {
 public:
     TonemapOperator tonemapper = TonemapSettings{}.op;
-    // Multiplies the light; with autoExposure, on top of the exposure the sky gives, as exposure compensation.
+    // Multiplies the light; with autoExposure, on top of the metered exposure, as exposure compensation.
     float exposure = TonemapSettings{}.exposure;
-    // Whether the exposure follows the light of the scenes' Sky (GetSkyExposure()), as a camera's would: about the same
-    // by day, brighter as the sun sets and at night.
+    // Meters the HDR image and adapts to lighting changes. Devices without compute expose for the sky instead.
     bool autoExposure = true;
+    AutoExposureSettings exposureSettings;
 
     float bloomIntensity = BloomSettings{}.intensity;
     float bloomThreshold = BloomSettings{}.threshold;
@@ -40,7 +41,7 @@ public:
     float lutContribution = GradingSettings{}.lutContribution;
 
     TonemapSettings GetTonemapping() const;
-    // With the exposure of the first active Sky among the scenes when autoExposure is on.
+    // The sky-based fallback for views without GPU metering.
     TonemapSettings GetTonemapping(std::span<Scene* const> scenes) const;
     BloomSettings GetBloom() const;
     // Valid while the component and its LUT are.
