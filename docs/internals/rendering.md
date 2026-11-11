@@ -68,6 +68,10 @@ Each frame, `BeginFrame()` returns a `RenderContext` (null when nothing can be d
   textures, compute, indirect draws, several color targets, GPU timers, bindless textures); what a device lacks it
   refuses, after logging why, so code checks first and takes another way.
 
+Texture asset files can hold authored RGBA8 mip chains as well as BC blocks. Loaders upload these levels directly.
+When a device cannot sample BC textures, every stored level is decompressed to RGBA, preserving the imported
+filtering and alpha coverage through the fallback.
+
 ### Compute and indirect draws
 
 Where `GraphicsCapabilities::compute` says so (every backend but SDL_GPU's Metal driver, whose resource order the

@@ -14,6 +14,7 @@
 #include "triangle.vert.h"
 #include "uv.frag.h"
 #include "volume.frag.h"
+#include <spot/assets/asset_manifest.h>
 #include <spot/assets/primitive_meshes.h>
 #include <spot/scene/rendering/render_hook_system.h>
 #include <spot/scene/ui/ui_draw_listener.h>
@@ -24,6 +25,8 @@
 #include "temp_directory.h"
 
 #include <spot.h>
+#include <spot/graphics/texture_asset_format.h>
+#include <spot/import/importers/texture_compression.h>
 #include <spot_import.h>
 
 #include <catch2/catch_approx.hpp>
@@ -4332,6 +4335,68 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(agx != aces);
     // FXAA after the tonemapper leaves a flat image as it is.
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
+}
+
+TEST_CASE("Texture assets preserve authored mip levels through compression fallbacks", "[gpu][assets][offscreen]") {
+    RequireGpu();
+    const auto colorPixels = [](std::uint32_t size, Spot::Color color) {
+        std::vector<std::uint8_t> pixels(size * size * 4);
+        for (std::size_t i = 0; i < pixels.size(); i += 4) {
+            pixels[i] = static_cast<std::uint8_t>(color.r * 255);
+            pixels[i + 1] = static_cast<std::uint8_t>(color.g * 255);
+            pixels[i + 2] = static_cast<std::uint8_t>(color.b * 255);
+            pixels[i + 3] = 255;
+        }
+        return pixels;
+    };
+    for (const bool baseline : {false, true}) {
+        Spot::GraphicsConfig config;
+        config.debug = true;
+        config.baselineOnly = baseline;
+        auto device = Spot::GraphicsDevice::CreateOffscreen(config);
+        REQUIRE(device);
+        for (const bool compressed : {false, true}) {
+            TempDirectory directory;
+            const auto id = Spot::AssetId::Generate();
+            Spot::Detail::TextureFile file{.image = Spot::Image(1, 1, {0, 0, 0, 0}),
+                                           .srgb = false,
+                                           .compressedFormat =
+                                               compressed ? Spot::TextureFormat::Bc1 : Spot::TextureFormat::Rgba8,
+                                           .width = 4,
+                                           .height = 4};
+            std::uint32_t size = 4;
+            for (const auto color : {Spot::Color::Red, Spot::Color::Green, Spot::Color::Blue}) {
+                auto pixels = colorPixels(size, color);
+                file.levels.push_back(
+                    compressed ? Spot::Detail::CompressTexture(Spot::Image(size, size, pixels), false).levels[0]
+                               : std::move(pixels));
+                size /= 2;
+            }
+            Spot::Detail::BinaryWriter data;
+            Spot::Detail::Encode(data, file);
+            REQUIRE(Spot::Detail::WriteAssetFile(Spot::Detail::GetImportedAssetPath(directory.GetPath(), id),
+                                                 Spot::AssetType::Texture, data.GetData()));
+            Spot::Detail::Manifest manifest{
+                .entries = {{.id = id, .type = Spot::AssetType::Texture, .path = "texture.png", .imported = true}}};
+            REQUIRE(manifest.SaveToFile(Spot::Detail::Manifest::GetPath(directory.GetPath())));
+            Spot::Tests::RegisteredAssetManager assets(directory.GetPath(), device.get());
+            const auto texture = assets.Load<Spot::Texture>(id);
+            REQUIRE(texture);
+            CHECK(texture->GetMipLevelCount() == 3);
+            auto green = device->DownloadTexture(*texture, 1);
+            auto blue = device->DownloadTexture(*texture, 2);
+            REQUIRE(green.size() >= 4);
+            REQUIRE(blue.size() >= 4);
+            if (Spot::IsCompressedFormat(texture->GetFormat())) {
+                green = Spot::Detail::DecompressBlocks(texture->GetFormat(), 2, 2, green);
+                blue = Spot::Detail::DecompressBlocks(texture->GetFormat(), 1, 1, blue);
+            }
+            CHECK(green[0] == 0);
+            CHECK(green[1] == 255);
+            CHECK(blue[0] == 0);
+            CHECK(blue[2] == 255);
+        }
+    }
 }
 
 TEST_CASE("Specular filtering preserves flat roughness and bounds normal variance", "[gpu][materials][offscreen]") {

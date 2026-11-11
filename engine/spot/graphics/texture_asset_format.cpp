@@ -154,7 +154,8 @@ std::optional<TextureFile> DecodeTexture(std::span<const std::byte> data) {
         const auto format = static_cast<TextureFormat>(reader.Read<std::uint32_t>());
         const auto levelCount = reader.Read<std::uint32_t>();
         const bool known = format == TextureFormat::Bc1 || format == TextureFormat::Bc1Srgb ||
-                           format == TextureFormat::Bc3 || format == TextureFormat::Bc3Srgb;
+                           format == TextureFormat::Bc3 || format == TextureFormat::Bc3Srgb ||
+                           format == TextureFormat::Rgba8 || format == TextureFormat::Rgba8Srgb;
         if (!reader.IsValid() || !known || levelCount == 0 || levelCount > 32 || width == 0 || height == 0) {
             return std::nullopt;
         }

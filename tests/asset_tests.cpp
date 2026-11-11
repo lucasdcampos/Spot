@@ -1150,6 +1150,29 @@ TEST_CASE("Textures with mipmaps import block-compressed, with every level, and 
     CHECK(alpha[7] == 255);
 }
 
+TEST_CASE("Authored RGBA mip chains retain exact levels and reject malformed sizes", "[assets][textures]") {
+    for (const auto format : {Spot::TextureFormat::Rgba8, Spot::TextureFormat::Rgba8Srgb}) {
+        Spot::Detail::TextureFile file{.image = Spot::Image(1, 1, {0, 0, 0, 0}),
+                                       .srgb = Spot::IsSrgbFormat(format),
+                                       .compressedFormat = format,
+                                       .width = 3,
+                                       .height = 5,
+                                       .levels = {std::vector<std::uint8_t>(3 * 5 * 4, 128),
+                                                  std::vector<std::uint8_t>(1 * 2 * 4, 64),
+                                                  std::vector<std::uint8_t>(4, 32)}};
+        Spot::Detail::BinaryWriter data;
+        Spot::Detail::Encode(data, file);
+        const auto loaded = Spot::Detail::DecodeTexture(data.GetData());
+        REQUIRE(loaded);
+        CHECK(loaded->compressedFormat == format);
+        CHECK(loaded->levels == file.levels);
+        file.levels[1].pop_back();
+        Spot::Detail::BinaryWriter malformed;
+        Spot::Detail::Encode(malformed, file);
+        CHECK_FALSE(Spot::Detail::DecodeTexture(malformed.GetData()));
+    }
+}
+
 TEST_CASE("Compressed cutout textures can keep their alpha coverage in smaller mipmaps", "[assets]") {
     // Scattered opaque pixels, about three in ten, as leaves with gaps between them: averaged, most of the smaller
     // levels' pixels fall below half alpha unless their coverage is kept.
