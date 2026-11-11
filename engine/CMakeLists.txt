@@ -607,6 +607,7 @@ if(SPOT_PLATFORM STREQUAL "SDL3")
         SYSTEM
     )
     FetchContent_MakeAvailable(SDL3)
+    include(${PROJECT_SOURCE_DIR}/cmake/spot_sdl_descriptor_heaps.cmake)
 
     target_sources(spot_objects PRIVATE
         spot/platform/sdl3/sdl3_clipboard.cpp

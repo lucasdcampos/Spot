@@ -4270,6 +4270,41 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
 }
 
+TEST_CASE("Many material textures can exhaust descriptor heaps within one frame", "[gpu][offscreen]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
+    REQUIRE(device);
+    auto target = device->CreateTexture({.width = 32, .height = 32, .renderTarget = true});
+    auto depth = device->CreateTexture(
+        {.width = 32, .height = 32, .format = Spot::TextureFormat::Depth32Float, .renderTarget = true});
+    REQUIRE((target && depth));
+    const auto cube = Spot::Mesh::Create(*device, Spot::PrimitiveMeshes::CreateCube());
+    REQUIRE(cube);
+    std::vector<Spot::AssetRef<Spot::Texture>> textures;
+    for (int i = 0; i < 400; ++i) {
+        auto texture = device->CreateTexture({.width = 1, .height = 1});
+        REQUIRE(texture);
+        device->UploadToTexture(*texture, std::array<std::uint8_t, 4>{128, 128, 128, 255});
+        textures.emplace_back(std::move(texture));
+    }
+    Spot::Renderer3D renderer(*device, {.targetFormat = Spot::TextureFormat::Rgba8, .depthPrepass = false});
+    REQUIRE(renderer.IsValid());
+    auto* context = device->BeginOffscreenFrame(*target);
+    REQUIRE(context);
+    renderer.Begin(*context, {.target = target.get(), .depthTarget = depth.get(), .clearDepth = 1.0f},
+                   MakeFrontCamera());
+    renderer.DrawLight({.type = Spot::LightType::Ambient, .color = Spot::Color::White});
+    for (const auto& texture : textures) {
+        renderer.DrawMesh(*cube, {.baseColorTexture = texture});
+    }
+    renderer.End();
+    CHECK(renderer.GetStats().drawCalls == 400);
+    device->EndFrame();
+    const auto pixels = device->DownloadTexture(*target);
+    REQUIRE(pixels.size() == 32 * 32 * 4);
+    CHECK(pixels[(16 * 32 + 16) * 4] > 0);
+}
+
 TEST_CASE("Default tonemapping preserves shadow detail and neutral colors", "[gpu]") {
     RequireGpu();
     CHECK(Spot::TonemapSettings{}.op == Spot::TonemapOperator::AgX);
