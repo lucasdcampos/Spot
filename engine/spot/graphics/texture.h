@@ -167,6 +167,8 @@ struct TextureDesc {
     // uncompressed color formats only, and not every format everywhere: the 8-bit RGBA, float and R32Uint ones are
     // safe. Shaders declare the format of what they write, as glslang's [[spv::format_rgba8]] and the like.
     bool storage = false;
+    // Authored mip alpha stores sqrt(normal variance), for roughness filtering. Upload these mips level by level.
+    bool normalVariance = false;
 };
 
 // An image on the GPU, 2D or a cube. Fill it with GraphicsDevice::UploadToTexture() or by rendering into it.
@@ -187,6 +189,7 @@ public:
     std::uint32_t GetLayerCount() const;
     bool IsRenderTarget() const;
     bool IsStorage() const;
+    bool HasNormalVariance() const;
     // 1 for textures without mipmaps.
     std::uint32_t GetMipLevelCount() const;
     std::uint32_t GetSampleCount() const;

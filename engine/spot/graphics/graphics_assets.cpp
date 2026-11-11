@@ -50,7 +50,8 @@ void RegisterGraphicsAssets(AssetManager& assets, GraphicsDevice* device) {
                     auto result = device->CreateTexture({.width = texture.width,
                                                          .height = texture.height,
                                                          .format = *texture.compressedFormat,
-                                                         .mipmaps = texture.levels.size() > 1});
+                                                         .mipmaps = texture.levels.size() > 1,
+                                                         .normalVariance = texture.normalVariance});
                     if (!result)
                         return nullptr;
                     for (std::uint32_t i = 0; i < texture.levels.size() && i < result->GetMipLevelCount(); ++i)

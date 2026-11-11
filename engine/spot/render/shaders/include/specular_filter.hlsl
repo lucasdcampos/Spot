@@ -9,11 +9,15 @@ float GetSpecularNormalVariance(float3 normal) {
     return dot(dx, dx) + dot(dy, dy);
 }
 
-float FilterSpecularRoughness(float roughness, float normalVariance) {
+float FilterSpecularRoughness(float roughness, float normalVariance, float mipVariance) {
     const float perceived = max(saturate(roughness), 0.05);
     const float alpha = perceived * perceived;
-    const float kernel = min(0.3 * normalVariance, 0.2);
+    const float kernel = min(0.3 * normalVariance + mipVariance, 0.2);
     return sqrt(sqrt(saturate(alpha * alpha + kernel)));
+}
+
+float FilterSpecularRoughness(float roughness, float normalVariance) {
+    return FilterSpecularRoughness(roughness, normalVariance, 0.0);
 }
 
 #endif

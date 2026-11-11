@@ -12,6 +12,6 @@ struct Input {
 float4 main(Input input) : SV_Target0 {
     const float angle = input.uv.x * settings.y + settings.z;
     const float3 normal = float3(sin(angle), cos(angle), 0.0);
-    const float filtered = FilterSpecularRoughness(settings.x, GetSpecularNormalVariance(normal));
+    const float filtered = FilterSpecularRoughness(settings.x, GetSpecularNormalVariance(normal), settings.w);
     return float4(filtered, filtered, filtered, 1.0);
 }

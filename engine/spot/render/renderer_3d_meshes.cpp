@@ -35,6 +35,7 @@ struct MaterialUniforms {
     float worldTextureSize;
     float alphaMode;
     float alphaCutoff;
+    Vector4 mipFiltering;
 };
 
 // Whether the two commands draw the same mesh the same way, so they can be instances of one draw.
@@ -399,16 +400,18 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
             }
         }
         boundSampler = command.nearestFiltering ? m_state.nearestSampler.get() : m_state.sampler.get();
-        const MaterialUniforms material{.baseColor = command.color,
-                                        .emissive = command.emissive,
-                                        .metallic = command.metallic,
-                                        .roughness = command.roughness,
-                                        .normalScale = command.normalScale,
-                                        .occlusionStrength = command.occlusionStrength,
-                                        .doubleSided = command.doubleSided ? 1.0f : 0.0f,
-                                        .worldTextureSize = command.worldTextureSize,
-                                        .alphaMode = static_cast<float>(command.alphaMode),
-                                        .alphaCutoff = command.alphaCutoff};
+        const MaterialUniforms material{
+            .baseColor = command.color,
+            .emissive = command.emissive,
+            .metallic = command.metallic,
+            .roughness = command.roughness,
+            .normalScale = command.normalScale,
+            .occlusionStrength = command.occlusionStrength,
+            .doubleSided = command.doubleSided ? 1.0f : 0.0f,
+            .worldTextureSize = command.worldTextureSize,
+            .alphaMode = static_cast<float>(command.alphaMode),
+            .alphaCutoff = command.alphaCutoff,
+            .mipFiltering = {command.textures[1] && command.textures[1]->HasNormalVariance() ? 1.0f : 0.0f, 0, 0, 0}};
         if (!boundMaterial || std::memcmp(&*boundMaterial, &material, sizeof(MaterialUniforms)) != 0) {
             pass.PushFragmentUniforms(1, material);
             boundMaterial = material;

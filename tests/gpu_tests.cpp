@@ -4363,7 +4363,8 @@ TEST_CASE("Texture assets preserve authored mip levels through compression fallb
                                            .compressedFormat =
                                                compressed ? Spot::TextureFormat::Bc1 : Spot::TextureFormat::Rgba8,
                                            .width = 4,
-                                           .height = 4};
+                                           .height = 4,
+                                           .normalVariance = true};
             std::uint32_t size = 4;
             for (const auto color : {Spot::Color::Red, Spot::Color::Green, Spot::Color::Blue}) {
                 auto pixels = colorPixels(size, color);
@@ -4383,6 +4384,7 @@ TEST_CASE("Texture assets preserve authored mip levels through compression fallb
             const auto texture = assets.Load<Spot::Texture>(id);
             REQUIRE(texture);
             CHECK(texture->GetMipLevelCount() == 3);
+            CHECK(texture->HasNormalVariance());
             auto green = device->DownloadTexture(*texture, 1);
             auto blue = device->DownloadTexture(*texture, 2);
             REQUIRE(green.size() >= 4);
@@ -4399,6 +4401,42 @@ TEST_CASE("Texture assets preserve authored mip levels through compression fallb
     }
 }
 
+TEST_CASE("Mesh roughness uses authored variance only with an enabled normal map", "[gpu][materials][offscreen]") {
+    RequireGpu();
+    const auto render = [](bool variance, float normalScale) {
+        return TargetRender(
+                   32, 32,
+                   [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                       auto orm = device.CreateTexture({.width = 1, .height = 1, .normalVariance = variance});
+                       REQUIRE(orm);
+                       device.UploadToTexture(*orm, std::array<std::uint8_t, 4>{255, 255, 255, 128});
+                       const Spot::Material material{
+                           .metallic = 1.0f,
+                           .roughness = 0.2f,
+                           .metallicRoughnessTexture = Spot::AssetRef<Spot::Texture>(std::move(orm)),
+                           .normalTexture = Spot::AssetRef<Spot::Texture>(device.CreateTexture(
+                               Spot::Image(1, 1, {128, 128, 255, 255}), false, Spot::TextureFormat::Rgba8)),
+                           .normalScale = normalScale};
+                       Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                       const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                       REQUIRE(cube);
+                       renderer.Begin(context, target, MakeFrontCamera());
+                       auto light = FrontLight;
+                       light.intensity = 0.25f;
+                       renderer.DrawLight(light);
+                       renderer.DrawMesh(*cube, material, Spot::Matrix4::Scale({20.0f, 20.0f, 1.0f}));
+                       renderer.End();
+                   })
+            .At(16, 16)[0];
+    };
+    const int legacy = render(false, 1.0f);
+    const int filtered = render(true, 1.0f);
+    INFO("Legacy highlight " << legacy << ", filtered " << filtered);
+    CHECK(filtered < legacy - 40);
+    CHECK(filtered > 10);
+    CHECK(render(true, 0.0f) == render(false, 0.0f));
+}
+
 TEST_CASE("Specular filtering preserves flat roughness and bounds normal variance", "[gpu][materials][offscreen]") {
     RequireGpu();
     auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
@@ -4406,12 +4444,12 @@ TEST_CASE("Specular filtering preserves flat roughness and bounds normal varianc
     auto target = device->CreateTexture({.width = 8, .height = 8, .renderTarget = true});
     auto filter = Spot::FullscreenPass::Create(*device, Shaders::SpecularFilterFrag);
     REQUIRE((target && filter));
-    const auto render = [&](float roughness, float frequency, float phase = 0.0f) {
+    const auto render = [&](float roughness, float frequency, float phase = 0.0f, float mipVariance = 0.0f) {
         auto* context = device->BeginOffscreenFrame(*target);
         REQUIRE(context);
         {
             auto pass = context->BeginRenderPass();
-            pass.PushFragmentUniforms(0, Spot::Vector4{roughness, frequency, phase, 0.0f});
+            pass.PushFragmentUniforms(0, Spot::Vector4{roughness, frequency, phase, mipVariance});
             filter->Draw(pass);
         }
         device->EndFrame();
@@ -4427,6 +4465,10 @@ TEST_CASE("Specular filtering preserves flat roughness and bounds normal varianc
     CHECK(std::abs(render(0.05f, 16.0f, 0.3f) - filtered) <= 1);
     CHECK(std::abs(render(0.05f, 16.0f, 1.1f) - filtered) <= 1);
     CHECK(render(1.0f, 16.0f) == 255);
+    // Texture variance broadens even perfectly flat interpolated normals, independently of the roughness factor.
+    CHECK(std::abs(render(0.0f, 0.0f, 0.0f, 0.04f) - 114) <= 1);
+    CHECK(render(0.5f, 0.0f, 0.0f, 0.04f) > render(0.5f, 0.0f));
+    CHECK(render(1.0f, 0.0f, 0.0f, 0.04f) == 255);
 }
 
 TEST_CASE("Uniform writes grow past a volatile buffer's capacity across frames", "[gpu][offscreen]") {

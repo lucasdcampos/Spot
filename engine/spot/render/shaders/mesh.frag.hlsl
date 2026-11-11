@@ -30,6 +30,8 @@ cbuffer Material : register(b1, space3) {
     // 0 for opaque, 1 for cutout and 2 for transparent surfaces, and the alpha below which cutout pixels are dropped.
     float alphaMode;
     float alphaCutoff;
+    // Alpha of the ORM texture stores sqrt(normal variance) when x is 1.
+    float4 mipFiltering;
 };
 
 // Tilts the normal as the normal map says, in the tangent space of the surface: along the mesh's tangents, or for
@@ -85,13 +87,14 @@ float4 main(MeshFragmentInput input) : SV_Target0 {
         discard;
     }
     const float4 metallicRoughness = metallicRoughnessTexture.Sample(metallicRoughnessSampler, uv);
+    const float mipVariance = metallicRoughness.a * metallicRoughness.a * mipFiltering.x * normalScale * normalScale;
     const float metalness = saturate(metallic * metallicRoughness.b);
     const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, uv).r, occlusionStrength);
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, uv).rgb;
     if (alphaMode < 1.5) {
         return float4(ShadeOpaqueSurface(input.worldPosition, normal, surfaceNormal, input.position.xy, albedo.rgb,
                                          metalness, roughness * metallicRoughness.g, occlusion, emitted,
-                                         doubleSided > 0.5, normalVariance),
+                                         doubleSided > 0.5, normalVariance, mipVariance),
                       1.0);
     }
 
@@ -100,7 +103,7 @@ float4 main(MeshFragmentInput input) : SV_Target0 {
     surface.normal = normal;
     surface.pixel = input.position.xy;
     surface.doubleSided = doubleSided > 0.5;
-    surface.roughness = FilterSpecularRoughness(roughness * metallicRoughness.g, normalVariance);
+    surface.roughness = FilterSpecularRoughness(roughness * metallicRoughness.g, normalVariance, mipVariance);
     surface.reflectance = lerp(float3(0.04, 0.04, 0.04), albedo.rgb, metalness);
     const SurfaceLight light = LightSurface(surface);
     const float3 scattered = albedo.rgb * (1.0 - metalness);

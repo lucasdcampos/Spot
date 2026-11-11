@@ -71,6 +71,16 @@ embedded images are compressed the same way. The block encoder is `stb_dxt`
 smaller levels, as their gaps blend in and sink below the cutoff; `keepAlphaCoverage` scales each level's alpha so as
 much of it stays at half alpha or more as in the full image, and foliage keeps its density from afar.
 
+An ORM image can set `roughnessNormalImage` to a normal-image path relative to itself. The texture importer tracks
+that dependency and builds normal-aware mipmaps: green averages roughness to the fourth power, and alpha stores
+the square root of the variance derived from averaged unit normals. Raw moments propagate through the mip chain
+so variance is counted once, including odd dimensions and normal images of a different resolution. This replaces
+the ORM's unused alpha and forces linear sampling. Compression uses BC3 to retain it; uncompressed imports and
+decompression fallbacks preserve every authored level. The texture's `normalVariance` flag identifies this encoding,
+so existing textures keep their original interpretation. Models automatically create a filtered ORM sub-asset for
+each distinct ORM/normal image pair; shared roughness with different normals remains separate, while the original
+image stays available for occlusion and extraction. Model importer version 17 enables these pairs by default.
+
 ## Loading imported assets
 
 `AssetManager` (`engine/spot/assets/asset_manager.h`) loads imported assets from an import directory, by id or by source

@@ -597,6 +597,12 @@ keep the authored roughness. Meshes compute the variance before alpha clipping a
 transparent shading. `specular_filter.hlsl` exposes the same filter to custom shaders. This follows the variance
 filtering approach described in [Filament's material documentation](https://google.github.io/filament/Materials.md.html).
 
+For ORM textures imported with `roughnessNormalImage`, `Texture::HasNormalVariance()` marks mip alpha as the square
+root of unresolved normal variance. Mesh shading adds its square to the microfacet kernel, scaled by normal-map
+strength squared, before the shared roughness clamp. This preserves unresolved detail after the sampled normal
+becomes smooth. The variance is independent of the material's roughness multiplier and vanishes when normal
+mapping is disabled. Custom surfaces can pass the same term to `ShadeOpaqueSurface`; older overloads remain valid.
+
 Multisampling smooths the edges of what is drawn into the HDR image, where the GPU allows. `Fxaa` smooths what it
 does not reach, such as thin highlights and the edges inside textures, after tonemapping, for little cost and a
 slightly softer image: `SceneRendererConfig::fxaa`, `SceneRenderer::SetFxaaEnabled()` and `ViewportOptions::fxaa`

@@ -42,6 +42,8 @@ void SerializeSettings(AssetMeta& meta, Archive& archive, std::string_view name)
 } // namespace
 
 void TextureImportSettings::Serialize(Archive& archive) {
+    archive.Field("roughnessNormalImage", roughnessNormalImage,
+                  {.tooltip = "Normal image relative to this ORM image; alpha stores mip normal variance"});
     archive.Field("mipmaps", mipmaps, {.tooltip = "Smaller copies that keep the texture smooth from afar"});
     archive.Field("srgb", srgb, {.tooltip = "Holds colors; off for data kept as it is, such as LUTs and normal maps"});
     archive.Field("compress", compress,

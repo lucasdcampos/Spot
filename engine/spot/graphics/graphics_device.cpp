@@ -637,6 +637,9 @@ bool Texture::IsRenderTarget() const {
 bool Texture::IsStorage() const {
     return m_impl->desc.storage;
 }
+bool Texture::HasNormalVariance() const {
+    return m_impl->desc.normalVariance;
+}
 std::uint32_t Texture::GetMipLevelCount() const {
     return m_impl->mipLevels;
 }

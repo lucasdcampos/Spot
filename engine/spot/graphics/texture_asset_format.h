@@ -18,6 +18,8 @@ struct TextureFile {
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::vector<std::uint8_t>> levels = {};
+    // Valid for precomputed levels: alpha encodes sqrt(normal variance).
+    bool normalVariance = false;
 };
 
 void Encode(BinaryWriter& writer, const TextureFile& texture);

@@ -660,14 +660,14 @@ float GetReflectionOcclusion(SurfacePoint surface, float3 surfaceNormal, float o
 // map, and surfaceNormal is then the geometric normal it was tilted from.
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
                           float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided,
-                          float normalVariance) {
+                          float normalVariance, float mipVariance) {
     occlusion *= GetScreenOcclusion(pixel);
     SurfacePoint surface;
     surface.position = position;
     surface.normal = normal;
     surface.pixel = pixel;
     surface.doubleSided = doubleSided;
-    surface.roughness = FilterSpecularRoughness(roughness, normalVariance);
+    surface.roughness = FilterSpecularRoughness(roughness, normalVariance, mipVariance);
     // Dielectrics scatter their color and reflect about 4% of the light untinted, as plastic or varnish do; metals
     // scatter nothing and reflect in their color.
     surface.reflectance = lerp(float3(0.04, 0.04, 0.04), albedo, metalness);
@@ -678,6 +678,13 @@ float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, 
                                GetReflectionOcclusion(surface, surfaceNormal, occlusion);
     const float3 color = scattered * light.diffuse + ambient + light.highlights + emitted;
     return ApplyFog(color, position - fogCamera.xyz);
+}
+
+float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
+                          float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided,
+                          float normalVariance) {
+    return ShadeOpaqueSurface(position, normal, surfaceNormal, pixel, albedo, metalness, roughness, occlusion, emitted,
+                              doubleSided, normalVariance, 0.0);
 }
 
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,

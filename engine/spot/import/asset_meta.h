@@ -26,6 +26,8 @@ struct TextureImportSettings {
     // For cutout surfaces such as leaves, when compressed: scales the alpha of each mipmap so as much of it stays at
     // half alpha or more as in the image, rather than thinning out from afar.
     bool keepAlphaCoverage = false;
+    // Optional normal image relative to this ORM image. Builds normal-aware roughness mips using alpha for variance.
+    std::string roughnessNormalImage;
 
     void Serialize(Archive& archive);
 };

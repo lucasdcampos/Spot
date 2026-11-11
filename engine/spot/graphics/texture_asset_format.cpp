@@ -51,7 +51,7 @@ void Encode(BinaryWriter& writer, const TextureFile& texture) {
     writer.Write(compressed ? texture.height : texture.image.GetHeight());
     writer.Write(static_cast<std::uint8_t>(texture.mipmaps));
     writer.Write(static_cast<std::uint8_t>(texture.srgb));
-    writer.Write(static_cast<std::uint8_t>(compressed));
+    writer.Write(static_cast<std::uint8_t>((compressed ? 1 : 0) | (texture.normalVariance ? 2 : 0)));
     if (compressed) {
         writer.Write(static_cast<std::uint32_t>(*texture.compressedFormat));
         writer.Write(static_cast<std::uint32_t>(texture.levels.size()));
@@ -150,7 +150,11 @@ std::optional<TextureFile> DecodeTexture(std::span<const std::byte> data) {
     const auto height = reader.Read<std::uint32_t>();
     const bool mipmaps = reader.Read<std::uint8_t>() != 0;
     const bool srgb = reader.Read<std::uint8_t>() != 0;
-    if (reader.Read<std::uint8_t>() != 0) {
+    const auto flags = reader.Read<std::uint8_t>();
+    if ((flags & ~3u) != 0 || flags == 2) {
+        return std::nullopt;
+    }
+    if ((flags & 1u) != 0) {
         const auto format = static_cast<TextureFormat>(reader.Read<std::uint32_t>());
         const auto levelCount = reader.Read<std::uint32_t>();
         const bool known = format == TextureFormat::Bc1 || format == TextureFormat::Bc1Srgb ||
@@ -164,7 +168,8 @@ std::optional<TextureFile> DecodeTexture(std::span<const std::byte> data) {
                          .srgb = srgb,
                          .compressedFormat = format,
                          .width = width,
-                         .height = height};
+                         .height = height,
+                         .normalVariance = (flags & 2u) != 0};
         for (std::uint32_t i = 0; i < levelCount; ++i) {
             auto level = ReadArray<std::uint8_t>(reader);
             if (!level ||
