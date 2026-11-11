@@ -27,6 +27,10 @@ Coins/
 The template's scene has a camera, a sun, a sky, the ground and a cube. Open it in the editor (double-click
 `scenes/Main.scene` in **Assets**), or run it now with `spot run Coins`.
 
+New projects use AgX tonemapping to retain detail in shadows and compress bright highlights. Choose the tonemapper
+and exposure in **Project Settings > Rendering**, or add **PostProcessing** to a scene to give it its own look.
+A saved tonemapper selection overrides the project default.
+
 Every asset gets a `.meta` file beside it the first time it is imported. It holds the asset's id, which scenes use
 to refer to it: keep it with the asset, and commit both.
 

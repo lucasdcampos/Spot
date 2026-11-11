@@ -47,7 +47,7 @@ struct GradingSettings {
 };
 
 struct TonemapSettings {
-    TonemapOperator op = TonemapOperator::Aces;
+    TonemapOperator op = TonemapOperator::AgX;
     // Multiplies the light before the curve: 2 is one stop brighter.
     float exposure = 1.0f;
     // Adds noise of under a step of 8 bits, which hides the banding of smooth gradients.

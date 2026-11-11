@@ -2,6 +2,23 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+TEST_CASE("Rendering defaults use AgX and saved tonemappers retain their selection", "[settings]") {
+    CHECK(Spot::RenderingSettings{}.tonemapping.op == Spot::TonemapOperator::AgX);
+    CHECK(Spot::SceneRendererConfig{}.tonemapping.op == Spot::TonemapOperator::AgX);
+    Spot::Scene scene;
+    CHECK(scene.CreateEntity("Look").AddComponent<Spot::PostProcessing>().tonemapper == Spot::TonemapOperator::AgX);
+    const auto older = Spot::GameSettings::LoadFromString(R"({"format":"spot-game","formatVersion":1})");
+    REQUIRE(older);
+    CHECK(older->sections.rendering.tonemapping.op == Spot::TonemapOperator::AgX);
+    for (const auto op : {Spot::TonemapOperator::Aces, Spot::TonemapOperator::AgX, Spot::TonemapOperator::Linear}) {
+        Spot::GameSettings settings;
+        settings.sections.rendering.tonemapping.op = op;
+        const auto loaded = Spot::GameSettings::LoadFromString(settings.SaveToString());
+        REQUIRE(loaded);
+        CHECK(loaded->sections.rendering.tonemapping.op == op);
+    }
+}
+
 TEST_CASE("Runtime rendering changes preserve game input rebinds and project defaults", "[ui][settings]") {
     Spot::GameSettings game;
     game.sections.rendering.msaaSamples = 4;

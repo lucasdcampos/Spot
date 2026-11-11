@@ -524,7 +524,8 @@ hooks run first, for every scene that renderer draws. A hook that throws is logg
 
 Light in a scene is not limited to what a display shows: a lamp, the sun or a glowing surface can be many times
 brighter than white. `Tonemapper` brings an HDR image within the display's range with `TonemapSettings`: an operator
-(`Aces`, contrasty with saturated colors, the default; `AgX`, gentler, turning bright saturated light toward white;
+(`AgX`, the default, with a gentler shadow toe and bright saturated light turning toward white;
+`Aces`, contrasty with saturated colors;
 or `Linear`, which clips, for views that must show colors as they are), an exposure that multiplies the light first,
 and dithering that hides banding. `SceneRendererConfig::tonemapping` and `SceneRenderer::SetTonemapping()` choose
 them. `GetSkyExposure()` (`sky_data.h`) is the exposure a camera would choose under a sky, from what open ground

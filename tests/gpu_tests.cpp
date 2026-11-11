@@ -18,7 +18,6 @@
 #include <spot/scene/ui/ui_draw_listener.h>
 #include <spot/scene/ui/ui_system.h>
 
-
 #include "log_capture.h"
 #include "rendering_application.h"
 #include "temp_directory.h"
@@ -4271,6 +4270,48 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
 }
 
+TEST_CASE("Default tonemapping preserves shadow detail and neutral colors", "[gpu]") {
+    RequireGpu();
+    CHECK(Spot::TonemapSettings{}.op == Spot::TonemapOperator::AgX);
+    const auto render = [](float illuminance, const Spot::TonemapSettings& settings) {
+        std::unique_ptr<Spot::Texture> hdr;
+        std::unique_ptr<Spot::Texture> target;
+        std::unique_ptr<Spot::Tonemapper> tonemapper;
+        const auto pixels = RenderAndDownload([&](Spot::GraphicsDevice& device, Spot::RenderContext& context) {
+            hdr = device.CreateTexture(
+                {.width = 4, .height = 4, .format = Spot::TextureFormat::Rgba16Float, .renderTarget = true});
+            target = device.CreateTexture(
+                {.width = 4, .height = 4, .format = Spot::TextureFormat::Rgba8Srgb, .renderTarget = true});
+            tonemapper = Spot::Tonemapper::Create(device, Spot::TextureFormat::Rgba8Srgb);
+            REQUIRE((hdr && target && tonemapper));
+            context
+                .BeginRenderPass(
+                    {.target = hdr.get(), .clearColor = Spot::Color{illuminance, illuminance, illuminance, 1.0f}})
+                .End();
+            auto pass = context.BeginRenderPass({.target = target.get()});
+            tonemapper->Draw(pass, *hdr, settings);
+            return target.get();
+        });
+        REQUIRE(pixels.size() == 4 * 4 * 4);
+        CHECK(std::abs(int{pixels[0]} - int{pixels[1]}) <= 1);
+        CHECK(std::abs(int{pixels[1]} - int{pixels[2]}) <= 1);
+        return static_cast<int>(pixels[0]);
+    };
+    // Equal grey surfaces receiving 25 times more light in the sun, at the same exposure.
+    const Spot::TonemapSettings defaults{.dither = false};
+    const Spot::TonemapSettings aces{.op = Spot::TonemapOperator::Aces, .dither = false};
+    const int shade = render(0.02f, defaults);
+    const int sun = render(0.5f, defaults);
+    const int acesShade = render(0.02f, aces);
+    const int acesSun = render(0.5f, aces);
+    INFO("AgX shade/sun " << shade << "/" << sun << ", ACES " << acesShade << "/" << acesSun);
+    CHECK(shade > acesShade + 8);
+    CHECK(sun > shade * 1.5f);
+    CHECK(sun < 245);
+    CHECK(static_cast<float>(sun) / shade < static_cast<float>(acesSun) / acesShade * 0.8f);
+    CHECK(render(0.0f, defaults) <= 1);
+}
+
 TEST_CASE("Bloom spreads light brighter than its threshold, and nothing else", "[gpu]") {
     RequireGpu();
     // A dim image, below the threshold, with a spot 64 times brighter than white in its middle.
@@ -5472,6 +5513,7 @@ TEST_CASE("Planar mirrors reflect hidden player layers dynamically and clip behi
     REQUIRE(target);
     Spot::SceneRenderer renderer(*device, {.targetFormat = Spot::TextureFormat::Rgba8,
                                            .sampleCount = 1,
+                                           .tonemapping = {.op = Spot::TonemapOperator::Linear},
                                            .shadowMapSize = 0,
                                            .localShadowMapSize = 0,
                                            .ambientOcclusion = {.enabled = false},
