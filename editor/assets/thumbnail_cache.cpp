@@ -58,6 +58,9 @@ ThumbnailCache::ThumbnailCache(GraphicsDevice& device) : m_device(device) {
 ThumbnailCache::~ThumbnailCache() = default;
 
 const Texture* ThumbnailCache::Get(EditorProject& project, AssetId id, AssetType type) {
+    if (const auto* asset = project.GetAssetDatabase().Find(id); asset && asset->type != type) {
+        return nullptr;
+    }
     if (type != AssetType::Texture && type != AssetType::Material && type != AssetType::Mesh &&
         type != AssetType::Model && type != AssetType::Scene) {
         return nullptr;
@@ -133,8 +136,8 @@ void ThumbnailCache::Render(RenderContext& context, EditorProject& project) {
                 break;
             }
             if (!entry.picture) {
-                entry.picture =
-                    m_device.CreateTexture({.width = Size, .height = Size, .format = PictureFormat, .renderTarget = true});
+                entry.picture = m_device.CreateTexture(
+                    {.width = Size, .height = Size, .format = PictureFormat, .renderTarget = true});
             }
             if (!entry.picture) {
                 break;

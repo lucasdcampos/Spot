@@ -94,6 +94,9 @@ changed. A material sub-asset has an **Extract** button of its own.
 | Audio Mixer | The project's audio buses as strips with faders, peak meters, mute and solo, heard at once, also while playing |
 | Project Settings | The project's name, version and startup scene, every settings section, drawn through the inspector backend, the layers' names and collision matrix, and the input actions, whose controls are bound by clicking and pressing them |
 
+`ThumbnailCache::Get()` checks the requested type against the asset database before changing a queued entry.
+A mismatched request cannot replace a material thumbnail with an attempted scene load.
+
 ## Game code
 
 Projects without code have nothing to build or load: their scripts reload as they change, and Run starts the player
