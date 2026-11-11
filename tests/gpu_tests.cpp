@@ -4278,6 +4278,72 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
 }
 
+TEST_CASE("Uniform writes grow past a volatile buffer's capacity across frames", "[gpu][offscreen]") {
+    RequireGpu();
+    auto log = std::make_shared<Spot::Tests::CaptureSink>();
+    Spot::Tests::ScopedSinks sinks{{log}};
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
+    REQUIRE(device);
+    struct Vertex {
+        Spot::Vector2 position;
+        Spot::Color color;
+    };
+    const std::array<Vertex, 4> vertices{{{{-1, -1}, Spot::Color::White},
+                                          {{1, -1}, Spot::Color::White},
+                                          {{1, 1}, Spot::Color::White},
+                                          {{-1, 1}, Spot::Color::White}}};
+    const std::array<std::uint16_t, 6> indices{0, 1, 2, 0, 2, 3};
+    auto vertexBuffer = device->CreateBuffer(Spot::BufferUsage::Vertex, vertices);
+    auto indexBuffer = device->CreateBuffer(Spot::BufferUsage::Index, indices);
+    auto vertexShader = device->CreateShader(Shaders::QuadVert);
+    auto fragmentShader = device->CreateShader(Shaders::SolidFrag);
+    REQUIRE((vertexBuffer && indexBuffer && vertexShader && fragmentShader));
+    auto pipeline = device->CreatePipeline(
+        {.vertexShader = vertexShader.get(),
+         .fragmentShader = fragmentShader.get(),
+         .vertexBuffers = {{.stride = sizeof(Vertex),
+                            .attributes = {{0, Spot::VertexFormat::Float2, offsetof(Vertex, position)},
+                                           {1, Spot::VertexFormat::Float4, offsetof(Vertex, color)}}}},
+         .targetFormat = Spot::TextureFormat::Rgba8});
+    REQUIRE(pipeline);
+    std::array<std::unique_ptr<Spot::Texture>, 4> targets;
+    for (std::size_t frame = 0; frame < targets.size(); ++frame) {
+        targets[frame] = device->CreateTexture({.width = 4, .height = 2, .renderTarget = true});
+        REQUIRE(targets[frame]);
+        auto* context = device->BeginOffscreenFrame(*targets[frame]);
+        REQUIRE(context);
+        {
+            auto pass = context->BeginRenderPass({.clearColor = Spot::Color::Black});
+            pass.BindPipeline(*pipeline);
+            pass.BindVertexBuffer(0, *vertexBuffer);
+            pass.BindIndexBuffer(*indexBuffer, Spot::IndexType::UInt16);
+            pass.SetViewport({.width = 2, .height = 2});
+            for (int write = 0; write < 20000; ++write) {
+                pass.PushVertexUniforms(0, write == 0 || write == 19999 ? Spot::Matrix4{}
+                                                                     : Spot::Matrix4::Translation({5, 0, 0}));
+                pass.PushFragmentUniforms(0, write == 0 ? (frame % 2 == 0 ? Spot::Color::Red : Spot::Color::Green)
+                                                        : Spot::Color::Blue);
+                if (write == 0) {
+                    pass.DrawIndexed(6);
+                }
+            }
+            pass.SetViewport({.x = 2, .width = 2, .height = 2});
+            pass.DrawIndexed(6);
+        }
+        device->EndFrame();
+    }
+    for (std::size_t frame = 0; frame < targets.size(); ++frame) {
+        const auto pixels = device->DownloadTexture(*targets[frame]);
+        REQUIRE(pixels.size() == 4 * 2 * 4);
+        CHECK(pixels[frame % 2 == 0 ? 0 : 1] == 255);
+        CHECK(pixels[2 * 4 + 2] == 255);
+    }
+    for (const auto& record : log->GetRecords()) {
+        INFO(record.message);
+        CHECK(record.level != Spot::LogLevel::Error);
+    }
+}
+
 TEST_CASE("Many material textures can exhaust descriptor heaps within one frame", "[gpu][offscreen]") {
     RequireGpu();
     auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});

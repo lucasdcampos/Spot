@@ -119,6 +119,11 @@ Vulkan where it can and SDL_GPU everywhere else, falling back to SDL_GPU when Vu
 - **SDL_GPU** (`graphics/sdl_gpu/`), over Direct3D 12, Vulkan or Metal, on every platform: macOS, whose Metal NVRHI
   lacks, and machines without Vulkan 1.3.
 
+NVRHI uniforms use volatile constant-buffer chunks for each frame in flight, shader stage and uniform slot.
+Each chunk has a bounded version ring. When a frame exhausts it, further writes use another chunk, and later frames
+reuse the chunks after the frame slot's GPU fence completes. Probe captures and crowded scenes can therefore exceed
+8192 writes without overwriting uniforms referenced by earlier draws or exhausting a fixed per-slot buffer.
+
 SDL 3.4.18's D3D12 descriptor heap reservation is patched at configure time by
 `cmake/spot_sdl_descriptor_heaps.cmake`. A graphics draw reserves room for all its resource tables before binding
 them, and rebinds its tables when a heap rotates. Large frames with probe captures can otherwise overrun a heap
