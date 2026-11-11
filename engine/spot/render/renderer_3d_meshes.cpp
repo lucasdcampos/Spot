@@ -36,6 +36,10 @@ struct MaterialUniforms {
     float alphaMode;
     float alphaCutoff;
     Vector4 mipFiltering;
+    // Light through the thin surface, the lacquer layer and its roughness, and the slow albedo variation.
+    Vector4 surfaceLayer;
+    // The finer world-projected normal sample's strength and world size.
+    Vector4 detailNormal;
 };
 
 // Whether the two commands draw the same mesh the same way, so they can be instances of one draw.
@@ -184,6 +188,12 @@ void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& mat
          material.alphaMode,
          material.alphaCutoff,
          material.doubleSided,
+         material.transmission,
+         material.clearcoat,
+         material.clearcoatRoughness,
+         material.detailNormalScale,
+         material.detailNormalSize,
+         material.macroVariation,
          material.worldTextureSize,
          object.desc.textureSpace,
          object.desc.transform,
@@ -279,7 +289,7 @@ void MeshBatcher::AssignLooks() {
     // Materials look the same when their textures and every value match, as copies of a material do.
     struct Look {
         MaterialTextures textures;
-        std::array<float, 16> values;
+        std::array<float, 22> values;
         bool operator==(const Look&) const = default;
     };
     struct LookHash {
@@ -300,10 +310,28 @@ void MeshBatcher::AssignLooks() {
     std::unordered_map<Look, std::uint32_t, LookHash> looks;
     for (DrawCommand& c : m_state.commands) {
         const Look look{c.textures,
-                        {c.color.r, c.color.g, c.color.b, c.color.a, c.metallic, c.roughness, c.normalScale,
-                         c.occlusionStrength, c.emissive.r, c.emissive.g, c.emissive.b, c.alphaCutoff,
-                         c.worldTextureSize, static_cast<float>(c.alphaMode), c.doubleSided ? 1.0f : 0.0f,
-                         c.nearestFiltering ? 1.0f : 0.0f}};
+                        {c.color.r,
+                         c.color.g,
+                         c.color.b,
+                         c.color.a,
+                         c.metallic,
+                         c.roughness,
+                         c.normalScale,
+                         c.occlusionStrength,
+                         c.emissive.r,
+                         c.emissive.g,
+                         c.emissive.b,
+                         c.alphaCutoff,
+                         c.worldTextureSize,
+                         static_cast<float>(c.alphaMode),
+                         c.doubleSided ? 1.0f : 0.0f,
+                         c.nearestFiltering ? 1.0f : 0.0f,
+                         c.transmission,
+                         c.clearcoat,
+                         c.clearcoatRoughness,
+                         c.detailNormalScale,
+                         c.detailNormalSize,
+                         c.macroVariation}};
         c.look = looks.try_emplace(look, static_cast<std::uint32_t>(looks.size())).first->second;
     }
 }
@@ -411,7 +439,10 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
             .worldTextureSize = command.worldTextureSize,
             .alphaMode = static_cast<float>(command.alphaMode),
             .alphaCutoff = command.alphaCutoff,
-            .mipFiltering = {command.textures[1] && command.textures[1]->HasNormalVariance() ? 1.0f : 0.0f, 0, 0, 0}};
+            .mipFiltering = {command.textures[1] && command.textures[1]->HasNormalVariance() ? 1.0f : 0.0f, 0, 0, 0},
+            .surfaceLayer = {command.transmission, command.clearcoat, command.clearcoatRoughness,
+                             command.macroVariation},
+            .detailNormal = {command.detailNormalScale, command.detailNormalSize, 0, 0}};
         if (!boundMaterial || std::memcmp(&*boundMaterial, &material, sizeof(MaterialUniforms)) != 0) {
             pass.PushFragmentUniforms(1, material);
             boundMaterial = material;

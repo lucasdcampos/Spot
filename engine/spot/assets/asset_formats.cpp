@@ -91,6 +91,12 @@ void Encode(BinaryWriter& writer, const MaterialSource& material) {
     writer.Write(static_cast<std::uint8_t>(material.doubleSided));
     writer.Write(material.worldTextureSize);
     writer.Write(static_cast<std::uint8_t>(material.nearestFiltering));
+    writer.Write(material.transmission);
+    writer.Write(material.clearcoat);
+    writer.Write(material.clearcoatRoughness);
+    writer.Write(material.detailNormalScale);
+    writer.Write(material.detailNormalSize);
+    writer.Write(material.macroVariation);
 }
 
 std::optional<MaterialSource> DecodeMaterial(std::span<const std::byte> data) {
@@ -116,6 +122,15 @@ std::optional<MaterialSource> DecodeMaterial(std::span<const std::byte> data) {
     material.doubleSided = reader.Read<std::uint8_t>() != 0;
     material.worldTextureSize = reader.Read<float>();
     material.nearestFiltering = reader.Read<std::uint8_t>() != 0;
+    // Earlier imported materials end here. New layers are an optional tail, preserving their original fields.
+    if (!reader.IsAtEnd()) {
+        material.transmission = reader.Read<float>();
+        material.clearcoat = reader.Read<float>();
+        material.clearcoatRoughness = reader.Read<float>();
+        material.detailNormalScale = reader.Read<float>();
+        material.detailNormalSize = reader.Read<float>();
+        material.macroVariation = reader.Read<float>();
+    }
     return Finish(reader, material);
 }
 

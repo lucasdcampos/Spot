@@ -37,6 +37,11 @@ struct MaterialData {
     float alphaCutoff = 0.5f;
     // Drawn from both sides instead of hiding back faces, for thin surfaces such as leaves or cloth.
     bool doubleSided = false;
+    // Diffuse transmission of thin sheets, from material extras.spot.transmission.
+    float transmission = 0.0f;
+    // KHR_materials_clearcoat: a lacquer layer over the surface and its roughness, as car paint.
+    float clearcoat = 0.0f;
+    float clearcoatRoughness = 0.0f;
 };
 
 // A mesh of the model, in its own space, which nodes place; its glTF primitives are its submeshes.

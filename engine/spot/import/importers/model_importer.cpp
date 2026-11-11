@@ -344,7 +344,10 @@ bool ImportModel(ImportContext& context) {
                                       .emissiveTexture = texture(source.emissiveImage),
                                       .alphaMode = source.alphaMode,
                                       .alphaCutoff = source.alphaCutoff,
-                                      .doubleSided = source.doubleSided};
+                                      .doubleSided = source.doubleSided,
+                                      .transmission = source.transmission,
+                                      .clearcoat = source.clearcoat,
+                                      .clearcoatRoughness = source.clearcoatRoughness};
         BinaryWriter data;
         Encode(data, material);
         return context.WriteSubAsset(key, AssetType::Material, std::move(name), data);

@@ -80,6 +80,11 @@ decompression fallbacks preserve every authored level. The texture's `normalVari
 so existing textures keep their original interpretation. Models automatically create a filtered ORM sub-asset for
 each distinct ORM/normal image pair; shared roughness with different normals remains separate, while the original
 image stays available for occlusion and extraction. Model importer version 17 enables these pairs by default.
+Version 19 also imports scalar `KHR_materials_clearcoat` factors and thin-sheet transmission from material
+`extras.spot.transmission`. Material importer version 9 stores these layers, projected detail normals and macro
+variation. The six new floats form an optional binary tail, so old cooked materials retain projection/filtering
+and default to no added layers; incomplete tails are rejected. These versions also invalidate the intermediate
+18/8 layout, which placed the layers before projection. Direct `Model::Create` copies the same layer factors.
 
 ## Loading imported assets
 

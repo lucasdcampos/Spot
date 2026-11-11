@@ -197,6 +197,20 @@ private:
                                  : source.alpha_mode == cgltf_alpha_mode_blend ? AlphaMode::Transparent
                                                                                : AlphaMode::Opaque;
             material.alphaCutoff = source.alpha_cutoff;
+            if (source.extras.data) {
+                const auto extras = nlohmann::json::parse(source.extras.data, nullptr, false);
+                if (extras.is_object() && extras.contains("spot") && extras["spot"].is_object()) {
+                    const auto& settings = extras["spot"];
+                    if (settings.contains("transmission") && settings["transmission"].is_number()) {
+                        const float value = settings["transmission"].get<float>();
+                        material.transmission = std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
+                    }
+                }
+            }
+            if (source.has_clearcoat) {
+                material.clearcoat = source.clearcoat.clearcoat_factor;
+                material.clearcoatRoughness = source.clearcoat.clearcoat_roughness_factor;
+            }
             model.materials.push_back(std::move(material));
         }
     }

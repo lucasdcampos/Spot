@@ -50,7 +50,10 @@ std::unique_ptr<Model> Model::Create(GraphicsDevice& device, const ModelData& da
                      .emissiveTexture = texture(source.emissiveImage),
                      .alphaMode = source.alphaMode,
                      .alphaCutoff = source.alphaCutoff,
-                     .doubleSided = source.doubleSided}));
+                     .doubleSided = source.doubleSided,
+                     .transmission = source.transmission,
+                     .clearcoat = source.clearcoat,
+                     .clearcoatRoughness = source.clearcoatRoughness}));
     }
 
     std::vector<AssetRef<Mesh>> meshes;

@@ -641,8 +641,20 @@ turn it on, next to multisampling or instead of it. The interfaces are drawn aft
   between microfacets added back (Fdez-Aguera 2019), without which rough metals look too dark. Occlusion hides more
   of the reflections of the surroundings on smooth surfaces and at grazing angles (Lagarde 2014), and reflections a
   normal map tilts below the surface's geometric horizon fade out, as the surface itself hides them
-  (`GetReflectionOcclusion()`). Materials can also be double-sided, and project their textures from world space
+  (`GetReflectionOcclusion()`). Materials can also be double-sided: positive `transmission` splits direct diffuse
+  energy between the visible and opposite hemispheres, using the view-oriented normal. Zero preserves legacy
+  double-sided shading. Materials can carry a clear
+  lacquer layer, `clearcoat` with its `clearcoatRoughness`, which adds sharp untinted reflections over the paint
+  under it, as car paint; and project their textures from world space
   (`worldTextureSize`), their normal maps then tilting the surface along the world axes the texture is laid out on.
+  Projected textures can take a second, finer sample of the normal map up close (`detailNormalScale`, fading with
+  distance, `detailNormalSize` defaulting to a quarter of the world texture size), and a slow world-space variation
+  of the albedo (`macroVariation`) breaks up tiled patterns such as terrain's.
+  Clearcoat attenuates base direct light by its half-vector Fresnel and base environment diffuse/specular by
+  one/two view-Fresnel factors. Its own GGX lobe samples probes at the coat roughness, filtered by screen and mip
+  normal variance. Existing custom shaders keep the original `SurfacePoint` and `LightSurface(surface)` contract;
+  an overload accepts the three layer factors. `material_detail.hlsl` shares projected detail fading, robust tangent
+  alignment and world-anchored macro noise with custom terrain shaders.
   Projected from the world, blocks side by side continue each other's pattern, but the textures stay put as a mesh moves
   and slide across it, so meshes that move project from their own space instead (`MeshRenderer::SetTextureSpace()`,
   `RenderMeshDesc::textureSpace`): along their axes from their origin, at the world's scale, so the textures keep their

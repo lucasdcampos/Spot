@@ -30,6 +30,15 @@ struct MaterialSource {
     AlphaMode alphaMode = AlphaMode::Opaque;
     float alphaCutoff = 0.5f;
     bool doubleSided = false;
+    // Light through thin double-sided surfaces, as backlit leaves; a clear lacquer layer and its roughness, as
+    // car paint; a finer world-projected normal-map sample for close terrain; and a slow world-space albedo
+    // variation breaking tiled textures' repetition. See Material.
+    float transmission = 0.0f;
+    float clearcoat = 0.0f;
+    float clearcoatRoughness = 0.0f;
+    float detailNormalScale = 0.0f;
+    float detailNormalSize = 0.0f;
+    float macroVariation = 0.0f;
     float worldTextureSize = 0.0f;
     bool nearestFiltering = false;
 

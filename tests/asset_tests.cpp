@@ -672,6 +672,12 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
                                 .alphaMode = Spot::AlphaMode::Cutout,
                                 .alphaCutoff = 0.25f,
                                 .doubleSided = true,
+                                .transmission = 0.35f,
+                                .clearcoat = 0.8f,
+                                .clearcoatRoughness = 0.2f,
+                                .detailNormalScale = 0.6f,
+                                .detailNormalSize = 0.4f,
+                                .macroVariation = 0.25f,
                                 .worldTextureSize = 2.0f,
                                 .nearestFiltering = true};
     const auto reloaded = Spot::MaterialSource::LoadFromString(source.SaveToString());
@@ -689,6 +695,12 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(reloaded->alphaMode == Spot::AlphaMode::Cutout);
     CHECK(reloaded->alphaCutoff == 0.25f);
     CHECK(reloaded->doubleSided);
+    CHECK(reloaded->transmission == source.transmission);
+    CHECK(reloaded->clearcoat == source.clearcoat);
+    CHECK(reloaded->clearcoatRoughness == source.clearcoatRoughness);
+    CHECK(reloaded->detailNormalScale == source.detailNormalScale);
+    CHECK(reloaded->detailNormalSize == source.detailNormalSize);
+    CHECK(reloaded->macroVariation == source.macroVariation);
     CHECK(reloaded->worldTextureSize == 2.0f);
     CHECK(reloaded->nearestFiltering);
     CHECK_FALSE(Spot::MaterialSource::LoadFromString("{}")->nearestFiltering);
@@ -701,6 +713,12 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     REQUIRE(material);
     CHECK(material->baseColor == Spot::Color::Red);
     CHECK(material->doubleSided);
+    CHECK(material->transmission == source.transmission);
+    CHECK(material->clearcoat == source.clearcoat);
+    CHECK(material->clearcoatRoughness == source.clearcoatRoughness);
+    CHECK(material->detailNormalScale == source.detailNormalScale);
+    CHECK(material->detailNormalSize == source.detailNormalSize);
+    CHECK(material->macroVariation == source.macroVariation);
     CHECK(material->worldTextureSize == 2.0f);
     CHECK(material->nearestFiltering);
     CHECK(material->metallic == 1.0f);
@@ -1092,6 +1110,34 @@ TEST_CASE("Textures set to hold data import to be read as they are", "[assets]")
     CHECK_FALSE(read());
 }
 
+TEST_CASE("Imported material layers retain legacy projection and reject incomplete tails", "[assets][materials]") {
+    const Spot::MaterialSource source{.transmission = 0.4f,
+                                      .clearcoat = 0.75f,
+                                      .clearcoatRoughness = 0.15f,
+                                      .detailNormalScale = 0.5f,
+                                      .detailNormalSize = 0.2f,
+                                      .macroVariation = 0.3f,
+                                      .worldTextureSize = 3.0f,
+                                      .nearestFiltering = true};
+    Spot::Detail::BinaryWriter writer;
+    Spot::Detail::Encode(writer, source);
+    const auto bytes = writer.GetData();
+    const auto current = Spot::Detail::DecodeMaterial(bytes);
+    REQUIRE(current);
+    CHECK(current->clearcoat == source.clearcoat);
+    CHECK(current->transmission == source.transmission);
+    CHECK(current->detailNormalSize == source.detailNormalSize);
+    CHECK(current->worldTextureSize == source.worldTextureSize);
+    // Imported materials predating layers end before the six new floats.
+    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 6 * sizeof(float)));
+    REQUIRE(legacy);
+    CHECK(legacy->transmission == 0.0f);
+    CHECK(legacy->clearcoat == 0.0f);
+    CHECK(legacy->worldTextureSize == source.worldTextureSize);
+    CHECK(legacy->nearestFiltering);
+    CHECK_FALSE(Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1)));
+}
+
 TEST_CASE("Materials saved before PBR get a roughness from their specular and shininess", "[assets]") {
     const auto glossy = Spot::MaterialSource::LoadFromString(R"({"specular": 0.5, "shininess": 254.0})");
     REQUIRE(glossy.has_value());
@@ -1302,6 +1348,9 @@ TEST_CASE("Model ORM mipmaps follow each normal image and retain stable pair ids
     auto material = json["materials"][0];
     material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {{"index", 0}};
     material["normalTexture"] = {{"index", 1}};
+    material["extensions"] = {
+        {"KHR_materials_clearcoat", {{"clearcoatFactor", 0.8f}, {"clearcoatRoughnessFactor", 0.2f}}}};
+    material["extras"] = {{"spot", {{"transmission", 0.35f}}}};
     json["materials"] = nlohmann::json::array({material, material, material});
     json["materials"][2]["normalTexture"]["index"] = 2;
     std::ofstream(sources / "model.gltf") << json.dump();
@@ -1318,6 +1367,9 @@ TEST_CASE("Model ORM mipmaps follow each normal image and retain stable pair ids
         REQUIRE(bytes);
         const auto decoded = Spot::Detail::DecodeMaterial(*bytes);
         REQUIRE(decoded);
+        CHECK(decoded->clearcoat == 0.8f);
+        CHECK(decoded->clearcoatRoughness == 0.2f);
+        CHECK(decoded->transmission == 0.35f);
         return decoded->metallicRoughnessTexture;
     };
     const auto flat = materialOrm("material:0");

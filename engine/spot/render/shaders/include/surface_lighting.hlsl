@@ -334,6 +334,8 @@ float GetLocalShadow(Light light, float3 position, float3 normal) {
 struct Lit {
     float3 diffuse;
     float3 specular;
+    // The lacquer layer's own highlights, when the surface has a clear coat.
+    float3 clearcoat;
 };
 
 static const float Pi = 3.14159265;
@@ -358,12 +360,14 @@ float3 GetHighlight(float3 normal, float3 toLight, float3 toViewer, float alpha,
 }
 
 // The light a surface at the position with the normal scatters, before it takes the surface's color, and the light
-// it reflects toward the viewer as highlights. Double-sided surfaces are lit from either side.
+// it reflects toward the viewer as highlights. Double-sided surfaces are lit from either side. Transmission lets
+// light shine through thin double-sided surfaces toward the viewer, as backlit leaves; a clear coat adds its own
+// sharp untinted highlights above the base layer.
 //
 // Directional lights come first in the frame's lights and clusters hold only the others, so each loop over them says
 // which kind it goes through as a constant, and leaves out the shadows and falloff of the other kind.
 Lit GetLightOfKind(Light light, float3 position, float3 normal, float3 toViewer, float alpha, float3 reflectance,
-                   bool doubleSided, bool local) {
+                   bool doubleSided, bool local, float transmission, float clearcoat, float clearcoatRoughness) {
     const float type = light.positionAndType.w;
     float3 toLight = -light.directionAndRange.xyz;
     float attenuation = 1.0;
@@ -398,13 +402,37 @@ Lit GetLightOfKind(Light light, float3 position, float3 normal, float3 toViewer,
     }
     const float3 color = light.color.rgb * attenuation;
     // Back faces of double-sided surfaces have normals pointing away from the viewer, so they are lit as if flipped.
-    const float diffuse = doubleSided ? abs(facing) : max(facing, 0.0);
     // Only the side the viewer sees has highlights, and only from lights in front of it.
     const float3 seenNormal = dot(normal, toViewer) < 0.0 && doubleSided ? -normal : normal;
+    transmission = doubleSided ? saturate(transmission) : 0.0;
+    clearcoat = saturate(clearcoat);
+    const float seenFacing = dot(seenNormal, toLight);
+    // A thin sheet splits its scattered light between its two sides. Zero retains legacy two-sided shading.
+    const float diffuse = transmission > 0.0
+                              ? (1.0 - transmission) * max(seenFacing, 0.0) + transmission * max(-seenFacing, 0.0)
+                              : (doubleSided ? abs(facing) : max(facing, 0.0));
     Lit lit;
     lit.diffuse = color * diffuse;
     lit.specular = color * GetHighlight(seenNormal, toLight, toViewer, alpha, reflectance);
+    lit.clearcoat = 0.0;
+    if (clearcoat > 0.0) {
+        const float3 halfVector = toLight + toViewer;
+        const float halfLength = dot(halfVector, halfVector);
+        const float halfCosine = halfLength > 1e-8 && seenFacing > 0.0
+                                     ? saturate(dot(toViewer, halfVector * rsqrt(halfLength)))
+                                     : saturate(dot(seenNormal, toViewer));
+        const float coatFresnel = clearcoat * (0.04 + 0.96 * pow(1.0 - halfCosine, 5.0));
+        lit.diffuse *= 1.0 - coatFresnel;
+        lit.specular *= 1.0 - coatFresnel;
+        const float coatAlpha = max(clearcoatRoughness * clearcoatRoughness, 0.0025);
+        lit.clearcoat = color * GetHighlight(seenNormal, toLight, toViewer, coatAlpha, 0.04) * clearcoat;
+    }
     return lit;
+}
+
+Lit GetLightOfKind(Light light, float3 position, float3 normal, float3 toViewer, float alpha, float3 reflectance,
+                   bool doubleSided, bool local) {
+    return GetLightOfKind(light, position, normal, toViewer, alpha, reflectance, doubleSided, local, 0.0, 0.0, 0.0);
 }
 
 Lit GetLight(Light light, float3 position, float3 normal, float3 toViewer, float alpha, float3 reflectance,
@@ -551,7 +579,8 @@ struct SurfacePoint {
 };
 
 // The light reaching a point: what it scatters before it takes the surface's color, its highlights, and the light from
-// all around that it scatters and reflects, before occlusion darkens either.
+// all around that it scatters and reflects, before occlusion darkens either. The lacquer layer adds its own
+// highlights and reflected surroundings on top.
 struct SurfaceLight {
     float3 diffuse;
     float3 highlights;
@@ -559,26 +588,36 @@ struct SurfaceLight {
     float3 reflectedSurroundings;
     // The share of reflectedSurroundings the surface reflects toward the viewer.
     float3 environmentReflectance;
+    float3 clearcoatHighlights;
+    float3 clearcoatSurroundings;
 };
 
-SurfaceLight LightSurface(SurfacePoint surface) {
+SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearcoat, float clearcoatRoughness) {
+    transmission = surface.doubleSided ? saturate(transmission) : 0.0;
+    clearcoat = saturate(clearcoat);
     const float alpha = surface.roughness * surface.roughness;
     const float3 toViewer = normalize(cameraPosition.xyz - surface.position);
     SurfaceLight light;
     light.diffuse = 0.0;
     light.highlights = 0.0;
+    light.clearcoatHighlights = 0.0;
+    light.clearcoatSurroundings = 0.0;
     for (uint i = 0; i < lightCount.x; ++i) {
         const Lit lit = GetLightOfKind(lights[i], surface.position, surface.normal, toViewer, alpha,
-                                       surface.reflectance, surface.doubleSided, false);
+                                       surface.reflectance, surface.doubleSided, false, transmission,
+                                       clearcoat, clearcoatRoughness);
         light.diffuse += lit.diffuse;
         light.highlights += lit.specular;
+        light.clearcoatHighlights += lit.clearcoat;
     }
     const uint2 cluster = GetCluster(surface.pixel, dot(surface.position - cameraPosition.xyz, viewForward.xyz));
     for (uint j = 0; j < cluster.y; ++j) {
         const Lit lit = GetLightOfKind(lights[lightIndices[cluster.x + j]], surface.position, surface.normal, toViewer,
-                                       alpha, surface.reflectance, surface.doubleSided, true);
+                                       alpha, surface.reflectance, surface.doubleSided, true, transmission,
+                                       clearcoat, clearcoatRoughness);
         light.diffuse += lit.diffuse;
         light.highlights += lit.specular;
+        light.clearcoatHighlights += lit.clearcoat;
     }
     // Light from all around: ambient lights, the same from every direction; the reflection probes whose boxes hold the
     // point, scattered by their irradiance and reflected from their blurred captures; and the sky's light for what
@@ -600,8 +639,12 @@ SurfaceLight LightSurface(SurfacePoint surface) {
         }
     }
     // What covers a point from the sky is not black: lit from below, it sends back some of the ground's light.
+    float skyVisible = 1.0;
     if (skyLighting.x > 0.5 && remaining > 0.0) {
-        const float visible = GetSkyVisibility(surface.position, seenNormal);
+        skyVisible = GetSkyVisibility(surface.position, seenNormal);
+    }
+    if (skyLighting.x > 0.5 && remaining > 0.0) {
+        const float visible = skyVisible;
         const float3 covered = skyBounce.rgb * ((1.0 - visible) * remaining);
         const float sky = visible * remaining;
         // Approximate diffuse interreflection outdoors with a share of the upward sky irradiance.
@@ -616,6 +659,37 @@ SurfaceLight LightSurface(SurfacePoint surface) {
             covered;
     }
     const float nv = saturate(dot(seenNormal, toViewer));
+    // The lacquer layer reflects its own sharp surroundings, blurred for its roughness, over what the base layer
+    // reflected.
+    if (clearcoat > 0.0) {
+        const float coatRoughness = clamp(clearcoatRoughness, 0.05, 1.0);
+        float3 coatSurroundings = ambientColor.rgb;
+        float coatRemaining = 1.0;
+        for (uint p = 0; p < lightCount.y && coatRemaining > 0.0; ++p) {
+            const Probe probe = probes[p];
+            const float weight = GetProbeWeight(probe, surface.position) * coatRemaining;
+            if (weight > 0.0) {
+                coatSurroundings +=
+                    GetProbeReflection(probe, surface.position, mirrored, coatRoughness) * weight * probe.boxMax.w;
+                coatRemaining -= weight;
+            }
+        }
+        if (skyLighting.x > 0.5 && coatRemaining > 0.0) {
+            coatSurroundings +=
+                skyReflections.SampleLevel(skyReflectionsSampler, mirrored, coatRoughness * skyLighting.y).rgb *
+                    (skyVisible * coatRemaining) +
+                skyBounce.rgb * ((1.0 - skyVisible) * coatRemaining);
+        }
+        const float2 coatBrdf = GetEnvironmentBrdf(coatRoughness, nv);
+        light.clearcoatSurroundings = coatSurroundings * ((0.04 * coatBrdf.x + coatBrdf.y) * clearcoat);
+    }
+    // The coat blocks some of the light under it, as much as it reflects at this angle.
+    float coatBlock = 1.0;
+    if (clearcoat > 0.0) {
+        coatBlock = 1.0 - clearcoat * (0.04 + 0.96 * pow(1.0 - nv, 5.0));
+    }
+    light.surroundings *= coatBlock;
+    light.reflectedSurroundings *= coatBlock * coatBlock;
     const float2 brdf = GetEnvironmentBrdf(surface.roughness, nv);
     const float3 singleScattering = surface.reflectance * brdf.x + brdf.y;
     // Light that bounces between microfacets before it leaves is lost to single scattering, which darkens rough
@@ -626,6 +700,10 @@ SurfaceLight LightSurface(SurfacePoint surface) {
     light.environmentReflectance =
         singleScattering + singleScattering * average * (1.0 - kept) / (1.0 - (1.0 - kept) * average);
     return light;
+}
+
+SurfaceLight LightSurface(SurfacePoint surface) {
+    return LightSurface(surface, 0.0, 0.0, 0.0);
 }
 
 // How much of the light from all around a surface of the albedo scatters reaches it, past what darkens it (occlusion,
@@ -657,10 +735,12 @@ float GetReflectionOcclusion(SurfacePoint surface, float3 surfaceNormal, float o
 // The color of an opaque surface as Renderer3D shades its meshes: lit by the frame's lights, shadows, probes and sky,
 // giving off its emitted light, and fogged. Metalness and roughness are from 0 to 1, as in glTF; occlusion darkens the
 // light from all around, from 1 for none, along with the view's ambient occlusion. The normal may be tilted by a normal
-// map, and surfaceNormal is then the geometric normal it was tilted from.
+// map, and surfaceNormal is then the geometric normal it was tilted from. Transmission lets light through thin
+// double-sided surfaces; a clear coat adds its own sharp reflections and dims the layer under it.
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
                           float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided,
-                          float normalVariance, float mipVariance) {
+                          float normalVariance, float mipVariance, float transmission, float clearcoat,
+                          float clearcoatRoughness) {
     occlusion *= GetScreenOcclusion(pixel);
     SurfacePoint surface;
     surface.position = position;
@@ -671,13 +751,24 @@ float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, 
     // Dielectrics scatter their color and reflect about 4% of the light untinted, as plastic or varnish do; metals
     // scatter nothing and reflect in their color.
     surface.reflectance = lerp(float3(0.04, 0.04, 0.04), albedo, metalness);
-    const SurfaceLight light = LightSurface(surface);
+    const float filteredCoatRoughness = FilterSpecularRoughness(clearcoatRoughness, normalVariance, mipVariance);
+    const SurfaceLight light = LightSurface(surface, transmission, clearcoat, filteredCoatRoughness);
+    SurfacePoint coatSurface = surface;
+    coatSurface.roughness = filteredCoatRoughness;
     const float3 scattered = albedo * (1.0 - metalness);
     const float3 ambient = scattered * light.surroundings * GetDiffuseOcclusion(occlusion, scattered) +
                            light.reflectedSurroundings * light.environmentReflectance *
                                GetReflectionOcclusion(surface, surfaceNormal, occlusion);
-    const float3 color = scattered * light.diffuse + ambient + light.highlights + emitted;
+    const float3 color = scattered * light.diffuse + ambient + light.highlights + light.clearcoatHighlights +
+                         light.clearcoatSurroundings * GetReflectionOcclusion(coatSurface, surfaceNormal, occlusion) + emitted;
     return ApplyFog(color, position - fogCamera.xyz);
+}
+
+float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
+                          float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided,
+                          float normalVariance, float mipVariance) {
+    return ShadeOpaqueSurface(position, normal, surfaceNormal, pixel, albedo, metalness, roughness, occlusion, emitted,
+                              doubleSided, normalVariance, mipVariance, 0.0, 0.0, 0.0);
 }
 
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,

@@ -92,6 +92,12 @@ void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
                          .alphaMode = material.alphaMode,
                          .alphaCutoff = material.alphaCutoff,
                          .doubleSided = material.doubleSided,
+                         .transmission = material.transmission,
+                         .clearcoat = material.clearcoat,
+                         .clearcoatRoughness = material.clearcoatRoughness,
+                         .detailNormalScale = material.detailNormalScale,
+                         .detailNormalSize = material.detailNormalSize,
+                         .macroVariation = material.macroVariation,
                          .worldTextureSize = material.worldTextureSize,
                          .nearestFiltering = material.nearestFiltering});
         });

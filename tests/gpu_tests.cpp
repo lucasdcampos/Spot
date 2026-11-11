@@ -1782,7 +1782,12 @@ TEST_CASE("Models draw their transformed submeshes with separate materials, incl
                 mesh.AppendSubmesh(quad);
             }
             Spot::ModelData data;
-            data.materials = {{.name = "Red", .metallic = 0.0f, .emissive = Spot::Color::Red},
+            data.materials = {{.name = "Red",
+                               .metallic = 0.0f,
+                               .emissive = Spot::Color::Red,
+                               .transmission = 0.35f,
+                               .clearcoat = 0.8f,
+                               .clearcoatRoughness = 0.2f},
                               {.name = "Green", .metallic = 0.0f, .emissive = Spot::Color::Green}};
             data.meshes = {{.name = "Quad", .mesh = std::move(mesh), .materials = {0, 1}}};
             data.nodes = {{.name = "Pivot", .transform = Spot::Matrix4::Translation({0.0f, 0.0f, -2.0f})},
@@ -1792,6 +1797,9 @@ TEST_CASE("Models draw their transformed submeshes with separate materials, incl
             REQUIRE(model->GetNodes().size() == 2);
             REQUIRE(model->GetParts().size() == 2);
             CHECK(model->GetParts()[0].mesh.Get() == model->GetParts()[1].mesh.Get());
+            CHECK(model->GetParts()[0].material->transmission == 0.35f);
+            CHECK(model->GetParts()[0].material->clearcoat == 0.8f);
+            CHECK(model->GetParts()[0].material->clearcoatRoughness == 0.2f);
 
             Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
             renderer.Begin(context, target, MakeFrontCamera());
@@ -2000,6 +2008,99 @@ TEST_CASE("Renderer3D reflects lights as highlights, untinted off dielectrics an
     // so its reflection can exceed half the diffuse reference while remaining darker.
     CHECK(matteBlue.At(16, 16)[2] < 250);
     CHECK(metal[2] < matteBlue.At(16, 16)[2]);
+}
+
+TEST_CASE("Thin foliage divides front and back lighting without adding diffuse energy", "[gpu][material-layers]") {
+    RequireGpu();
+    const auto lit = [](bool back, float transmission, bool doubleSided = true) {
+        return RenderLitWall(
+                   [=](Spot::Renderer3D& renderer) {
+                       renderer.DrawLight({.type = Spot::LightType::Directional,
+                                           .intensity = 0.4f,
+                                           .direction = {0.0f, 0.0f, back ? 1.0f : -1.0f}});
+                   },
+                   {.baseColor = Spot::Color{0.8f, 0.8f, 0.8f, 1.0f},
+                    .roughness = 1.0f,
+                    .doubleSided = doubleSided,
+                    .transmission = transmission})
+            .At(16, 16)[0];
+    };
+    const int front = lit(false, 0.25f);
+    const int back = lit(true, 0.25f);
+    const int reference = lit(false, 0.0f);
+    INFO("Front " << front << ", back " << back << ", reference " << reference);
+    CHECK(front > back * 2);
+    CHECK(back > 10);
+    CHECK(std::abs(front + back - reference) <= 4);
+    CHECK(lit(true, 0.25f, false) <= 1);
+    CHECK(std::abs(lit(false, 0.25f, false) - reference) <= 2);
+}
+
+TEST_CASE("Clearcoat adds untinted highlights and preserves bounded environment energy", "[gpu][material-layers]") {
+    RequireGpu();
+    const auto direct = [](float coat) {
+        return RenderLitWall(
+            [](Spot::Renderer3D& renderer) {
+                auto light = FrontLight;
+            light.intensity = 0.02f;
+                renderer.DrawLight(light);
+            },
+            {.baseColor = Spot::Color{0.0f, 0.2f, 0.0f, 1.0f},
+             .roughness = 0.7f,
+             .clearcoat = coat,
+             .clearcoatRoughness = 0.15f});
+    };
+    const auto coated = direct(1.0f).At(16, 16);
+    const auto bare = direct(0.0f).At(16, 16);
+    CHECK(coated[0] > bare[0] + 5);
+    CHECK(std::abs(int{coated[0]} - int{coated[2]}) <= 1);
+    CHECK(coated[1] >= coated[0]);
+    CHECK(coated[1] < 250);
+    const auto ambient = [](float coat) {
+        return RenderLitWall(
+                   [](Spot::Renderer3D& renderer) {
+                       renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.4f});
+                   },
+                   {.metallic = 1.0f, .roughness = 0.6f, .clearcoat = coat, .clearcoatRoughness = 0.2f})
+            .At(16, 16)[0];
+    };
+    CHECK(ambient(1.0f) <= ambient(0.0f) + 2);
+}
+
+TEST_CASE("Projected detail normals fade safely and macro variation is stable", "[gpu][material-layers]") {
+    RequireGpu();
+    const auto render = [](float detail, float macro, float normalScale = 1.0f, float detailSize = 1.0f) {
+        return TargetRender(
+            32, 32,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                const auto normal = Spot::AssetRef<Spot::Texture>(
+                    device.CreateTexture(Spot::Image(1, 1, {192, 128, 238, 255}), false, Spot::TextureFormat::Rgba8));
+                const Spot::Material material{.baseColor = Spot::Color{0.5f, 0.5f, 0.5f, 1.0f},
+                                              .normalTexture = normal,
+                                              .normalScale = normalScale,
+                                              .detailNormalScale = detail,
+                                              .detailNormalSize = detailSize,
+                                              .macroVariation = macro,
+                                              .worldTextureSize = 4.0f};
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube);
+                renderer.Begin(context, target, MakeFrontCamera());
+                auto light = FrontLight;
+                light.intensity = 0.5f;
+                renderer.DrawLight(light);
+                renderer.DrawMesh(*cube, material, Spot::Matrix4::Scale({20.0f, 20.0f, 1.0f}));
+                renderer.End();
+            });
+    };
+    const auto base = render(0.0f, 0.0f);
+    const auto detail = render(1.0f, 0.0f);
+    CHECK(detail.At(16, 16)[0] + 5 < base.At(16, 16)[0]);
+    CHECK(IsNear(render(1.0f, 0.0f, 1.0f, 0.001f).At(16, 16), base.At(16, 16)));
+    CHECK(IsNear(render(1.0f, 0.0f, 0.0f).At(16, 16), render(0.0f, 0.0f, 0.0f).At(16, 16)));
+    const auto macro = render(0.0f, 0.5f);
+    CHECK(std::abs(int{macro.At(16, 16)[0]} - int{base.At(16, 16)[0]}) > 3);
+    CHECK(macro.At(16, 16) == render(0.0f, 0.5f).At(16, 16));
 }
 
 TEST_CASE("Renderer3D tilts surfaces by their normal maps and darkens ambient light by occlusion", "[gpu]") {

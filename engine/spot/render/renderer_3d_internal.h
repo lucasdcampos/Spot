@@ -48,6 +48,14 @@ struct DrawCommand {
     AlphaMode alphaMode;
     float alphaCutoff;
     bool doubleSided;
+    // Light through the thin surface, a lacquer layer and its roughness, a finer world-projected normal sample and
+    // a slow albedo variation; see Material.
+    float transmission;
+    float clearcoat;
+    float clearcoatRoughness;
+    float detailNormalScale;
+    float detailNormalSize;
+    float macroVariation;
     float worldTextureSize;
     TextureSpace textureSpace = TextureSpace::World;
     Matrix4 transform;
