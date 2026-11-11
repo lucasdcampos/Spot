@@ -3314,6 +3314,61 @@ TEST_CASE("Renderer3D keeps the sky's light from what is under cover", "[gpu]") 
     CHECK(canopy[2] > covered[2] * 2);
 }
 
+TEST_CASE("Gray cards retain calibrated daylight canopy and interior contrast", "[gpu][lighting][offscreen]") {
+    RequireGpu();
+    Spot::Camera3D camera;
+    camera.position = {0, 2, 0};
+    camera.rotation = Spot::Quaternion::LookRotation({0, -1, 0}, {0, 0, -1});
+    const auto measure = [&](int enclosure) {
+        const auto image = TargetRender(
+            32, 32,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8,
+                                                   .ambientOcclusion = {.enabled = true},
+                                                   .skyOcclusionSize = 512,
+                                                   .skyOcclusionDistance = 64});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube);
+                renderer.Begin(context, target, camera);
+                renderer.DrawSky({});
+                const Spot::Material gray{.baseColor = {0.18f, 0.18f, 0.18f}, .roughness = 1.0f};
+                const auto box = [&](Spot::Vector3 position, Spot::Vector3 size) {
+                    renderer.DrawMesh(*cube, gray, Spot::Matrix4::Translation(position) * Spot::Matrix4::Scale(size));
+                };
+                box({}, {20, 1, 20});
+                if (enclosure > 0) {
+                    const float width = enclosure == 1 ? 4.0f : 10.0f;
+                    box({0, 4, 0}, {width, 1, width});
+                }
+                if (enclosure >= 2) {
+                    box({-5, 2, 0}, {0.2f, 4, 10});
+                    box({5, 2, 0}, {0.2f, 4, 10});
+                    box({0, 2, -5}, {10, 4, 0.2f});
+                    box({0, 2, 5}, {10, 4, 0.2f});
+                    renderer.DrawReflectionProbe(
+                        {.id = 1, .position = {0, 2, 0}, .boxMin = {-5, -1, -5}, .boxMax = {5, 4, 5}});
+                }
+                if (enclosure == 3) {
+                    renderer.DrawLight({.type = Spot::LightType::Point, .intensity = 2.0f, .position = {0, 3, 0}});
+                }
+                renderer.End();
+            });
+        const Pixel pixel = image.At(16, 16);
+        return 0.2126f * pixel[0] + 0.7152f * pixel[1] + 0.0722f * pixel[2];
+    };
+    const float sun = measure(0);
+    const float canopy = measure(1);
+    const float interior = measure(2);
+    const float lamp = measure(3);
+    INFO("Linear 8-bit gray-card luminance: sun " << sun << ", canopy " << canopy << ", interior " << interior
+                                                  << ", lamp " << lamp);
+    CHECK(sun > canopy);
+    CHECK(canopy > sun * 0.1f);
+    CHECK(interior < canopy);
+    CHECK(lamp > interior + 5.0f);
+    CHECK(sun < 240.0f);
+}
+
 TEST_CASE("Renderer3D darkens creases with ambient occlusion from the camera's depth", "[gpu]") {
     RequireGpu();
 

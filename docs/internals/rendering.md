@@ -398,6 +398,11 @@ of smooth surfaces and at grazing angles (`GetReflectionOcclusion()`). Only what
 anything, so custom surfaces take part through `CustomSurface::DrawDepth()`, as they cover the sky through
 `DrawShadow()`.
 
+The gray-card lighting regression measures a neutral 0.18-albedo surface under the default clear sky, with AO,
+sky occlusion and directional shadows. Linear 8-bit luminance on the GTX 1660 is approximately 46.1 in the open,
+13.9 under a canopy, 2.0 in a closed room with a reflection probe and 25.0 with the room's point light on.
+It checks relative contrast below clipping. The crease regression checks contact occlusion separately.
+
 ### Instancing
 
 `Renderer3D` draws meshes that look the same together. It sorts small keys, then moves each command once. It sorts the frame's opaque meshes by pipeline, then material,
