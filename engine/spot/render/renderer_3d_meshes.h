@@ -2,6 +2,7 @@
 
 // Engine-internal: how Renderer3D batches the meshes of a frame and draws them, into the view and the camera's depth.
 
+#include "spot/graphics/shader.h"
 #include "spot/render/renderer_3d_internal.h"
 
 #include <array>
@@ -47,7 +48,7 @@ public:
 private:
     // Gives the commands their looks.
     void AssignLooks();
-    const Pipeline* GetPipeline(const DrawCommand& command, bool depthPrepassed) const;
+    const Pipeline* GetPipeline(const DrawCommand& command, bool depthPrepassed);
 
     Renderer3DState& m_state;
     std::unique_ptr<Pipeline> m_pipeline;
@@ -58,6 +59,11 @@ private:
     std::unique_ptr<Pipeline> m_mirroredPipeline;
     std::unique_ptr<Pipeline> m_mirroredTransparentPipeline;
     std::array<std::unique_ptr<Pipeline>, 6> m_skinnedPipelines;
+    // Coated materials use a separate fragment variant so ordinary surfaces do not pay its register pressure.
+    // Create only the cull/skin/transparency/prepass combinations that the scene actually uses.
+    std::unique_ptr<Shader> m_coatedFragment;
+    std::array<std::unique_ptr<Shader>, 2> m_coatedVertices;
+    std::array<std::unique_ptr<Pipeline>, 18> m_coatedPipelines;
     // The depth prepass's, by cull mode (back, front for mirroring transforms, none for double-sided), then cutout,
     // then skinned; and the view's pass's for what the prepass drew, tested against it without writing, by cull mode
     // then skinned. Made with Renderer3DConfig::depthPrepass.

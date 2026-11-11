@@ -8,6 +8,10 @@
 #ifndef SPOT_SURFACE_LIGHTING_HLSL
 #define SPOT_SURFACE_LIGHTING_HLSL
 
+#ifndef SPOT_ENABLE_CLEARCOAT
+#define SPOT_ENABLE_CLEARCOAT 1
+#endif
+
 #include "specular_filter.hlsl"
 
 #include "cloud_shapes.hlsl"
@@ -415,6 +419,7 @@ Lit GetLightOfKind(Light light, float3 position, float3 normal, float3 toViewer,
     lit.diffuse = color * diffuse;
     lit.specular = color * GetHighlight(seenNormal, toLight, toViewer, alpha, reflectance);
     lit.clearcoat = 0.0;
+#if SPOT_ENABLE_CLEARCOAT
     if (clearcoat > 0.0) {
         const float3 halfVector = toLight + toViewer;
         const float halfLength = dot(halfVector, halfVector);
@@ -427,6 +432,7 @@ Lit GetLightOfKind(Light light, float3 position, float3 normal, float3 toViewer,
         const float coatAlpha = max(clearcoatRoughness * clearcoatRoughness, 0.0025);
         lit.clearcoat = color * GetHighlight(seenNormal, toLight, toViewer, coatAlpha, 0.04) * clearcoat;
     }
+#endif
     return lit;
 }
 
@@ -661,6 +667,7 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
     const float nv = saturate(dot(seenNormal, toViewer));
     // The lacquer layer reflects its own sharp surroundings, blurred for its roughness, over what the base layer
     // reflected.
+#if SPOT_ENABLE_CLEARCOAT
     if (clearcoat > 0.0) {
         const float coatRoughness = clamp(clearcoatRoughness, 0.05, 1.0);
         float3 coatSurroundings = ambientColor.rgb;
@@ -690,6 +697,7 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
     }
     light.surroundings *= coatBlock;
     light.reflectedSurroundings *= coatBlock * coatBlock;
+#endif
     const float2 brdf = GetEnvironmentBrdf(surface.roughness, nv);
     const float3 singleScattering = surface.reflectance * brdf.x + brdf.y;
     // Light that bounces between microfacets before it leaves is lost to single scattering, which darkens rough

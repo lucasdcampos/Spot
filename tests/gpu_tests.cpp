@@ -2042,7 +2042,7 @@ TEST_CASE("Clearcoat adds untinted highlights and preserves bounded environment 
         return RenderLitWall(
             [](Spot::Renderer3D& renderer) {
                 auto light = FrontLight;
-            light.intensity = 0.02f;
+                light.intensity = 0.02f;
                 renderer.DrawLight(light);
             },
             {.baseColor = Spot::Color{0.0f, 0.2f, 0.0f, 1.0f},
@@ -2065,6 +2065,58 @@ TEST_CASE("Clearcoat adds untinted highlights and preserves bounded environment 
             .At(16, 16)[0];
     };
     CHECK(ambient(1.0f) <= ambient(0.0f) + 2);
+}
+
+TEST_CASE("Coated mesh variants preserve culling skinning transparency and depth prepasses", "[gpu][material-layers]") {
+    RequireGpu();
+    const bool prepass = GENERATE(false, true);
+    const bool skinned = GENERATE(false, true);
+    const bool transparent = GENERATE(false, true);
+    const TargetRender render(
+        96, 64, [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+            Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8, .depthPrepass = prepass});
+            auto data = Spot::PrimitiveMeshes::CreateCube();
+            if (skinned) {
+                data.skin.resize(data.vertices.size());
+            }
+            const auto cube = Spot::Mesh::Create(device, data);
+            REQUIRE(cube);
+            auto camera = MakeFrontCamera();
+            camera.orthographic = true;
+            camera.orthographicSize = 1.5f;
+            renderer.Begin(context, target, camera);
+            renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.4f});
+            for (int column = 0; column < 3; ++column) {
+                for (const bool coated : {false, true}) {
+                    const Spot::Material material{.baseColor = Spot::Color::Black,
+                                                  .alphaMode = transparent ? Spot::AlphaMode::Transparent
+                                                                           : Spot::AlphaMode::Opaque,
+                                                  .doubleSided = column == 2,
+                                                  .clearcoat = coated ? 1.0f : 0.0f,
+                                                  .clearcoatRoughness = 0.2f};
+                    const auto transform =
+                        Spot::Matrix4::Translation({(column - 1) * 1.5f, coated ? 0.75f : -0.75f, 0}) *
+                        Spot::Matrix4::Scale({column == 1 ? -1.2f : 1.2f, 1.2f, 0.1f});
+                    if (skinned) {
+                        const std::array palette{Spot::Matrix4{}};
+                        renderer.DrawSkinnedMesh(*cube, material, palette, transform);
+                    } else {
+                        renderer.DrawMesh(*cube, material, transform);
+                    }
+                }
+            }
+            renderer.End();
+            CHECK(renderer.GetStats().drawCalls == 6);
+        });
+    for (const int x : {16, 48, 80}) {
+        const auto coated = render.At(x, 16);
+        const auto bare = render.At(x, 48);
+        INFO("Column " << x << ", coated " << int{coated[0]} << ", bare " << int{bare[0]});
+        CHECK(bare[0] > 1);
+        CHECK(coated[0] > bare[0] + 1);
+        CHECK(coated[0] == coated[1]);
+        CHECK(coated[1] == coated[2]);
+    }
 }
 
 TEST_CASE("Projected detail normals fade safely and macro variation is stable", "[gpu][material-layers]") {

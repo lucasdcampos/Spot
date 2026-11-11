@@ -6,6 +6,7 @@
 
 #include "mesh.frag.h"
 #include "mesh.vert.h"
+#include "mesh_coated.frag.h"
 #include "mesh_depth_cutout.frag.h"
 #include "shadow.frag.h"
 #include "shadow.vert.h"
@@ -85,6 +86,7 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
     const Renderer3DConfig& config = state.config;
     const auto vertexShader = device.CreateShader(Detail::Shaders::MeshVert);
     const auto fragmentShader = device.CreateShader(Detail::Shaders::MeshFrag);
+    m_coatedFragment = device.CreateShader(Detail::Shaders::MeshCoatedFrag);
     if (vertexShader && fragmentShader) {
         PipelineDesc desc{
             .vertexShader = vertexShader.get(),
@@ -170,7 +172,7 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
 bool MeshBatcher::IsValid() const {
     return std::ranges::all_of(m_skinnedPipelines, [](const auto& p) { return !!p; }) && m_pipeline &&
            m_doubleSidedPipeline && m_transparentPipeline && m_doubleSidedTransparentPipeline && m_mirroredPipeline &&
-           m_mirroredTransparentPipeline && m_noVisible;
+           m_mirroredTransparentPipeline && m_coatedFragment && m_noVisible;
 }
 
 void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& material, std::uint32_t level) {
@@ -353,7 +355,40 @@ bool MeshBatcher::UploadInstances() {
            UploadStorage(*m_state.device, m_state.palettes, m_state.paletteData);
 }
 
-const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthPrepassed) const {
+const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthPrepassed) {
+    if (command.clearcoat > 0.0f) {
+        const bool skinned = command.skinCount != 0;
+        const bool transparent = command.alphaMode == AlphaMode::Transparent;
+        const bool prepassed = depthPrepassed && !transparent;
+        const auto variant = prepassed ? 12 + GetCullVariant(command) + (skinned ? 3 : 0)
+                                       : GetCullVariant(command) + (transparent ? 3 : 0) + (skinned ? 6 : 0);
+        auto& pipeline = m_coatedPipelines[variant];
+        if (!pipeline) {
+            auto& vertex = m_coatedVertices[skinned ? 1 : 0];
+            if (!vertex) {
+                vertex = m_state.device->CreateShader(skinned ? Shaders::SkinnedMeshVert : Shaders::MeshVert);
+            }
+            if (!vertex) {
+                return nullptr;
+            }
+            std::vector<VertexBufferLayout> layouts{Mesh::GetVertexLayout()};
+            if (skinned) {
+                layouts.push_back(Mesh::GetSkinLayout());
+            }
+            pipeline = m_state.device->CreatePipeline(
+                {.vertexShader = vertex.get(),
+                 .fragmentShader = m_coatedFragment.get(),
+                 .vertexBuffers = std::move(layouts),
+                 .blendMode = transparent ? BlendMode::Premultiplied : BlendMode::None,
+                 .cullMode = GetCullMode(GetCullVariant(command)),
+                 .targetFormat = m_state.config.targetFormat,
+                 .depth = DepthState{.format = m_state.config.depthFormat,
+                                     .write = !transparent && !prepassed,
+                                     .compare = prepassed ? CompareOp::LessOrEqual : CompareOp::Less},
+                 .sampleCount = m_state.config.sampleCount});
+        }
+        return pipeline.get();
+    }
     if (depthPrepassed && command.alphaMode != AlphaMode::Transparent) {
         return m_prepassedPipelines[GetCullVariant(command) + (command.skinCount ? 3 : 0)].get();
     }
@@ -406,6 +441,10 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
         }
         const auto instanceCount = static_cast<std::uint32_t>(end - first);
         const Pipeline* pipeline = GetPipeline(command, depthPrepassed);
+        if (!pipeline) {
+            first = end;
+            continue;
+        }
         if (pipeline != boundPipeline) {
             pass.BindPipeline(*pipeline);
             boundPipeline = pipeline;

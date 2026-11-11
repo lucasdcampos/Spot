@@ -655,6 +655,9 @@ turn it on, next to multisampling or instead of it. The interfaces are drawn aft
   normal variance. Existing custom shaders keep the original `SurfacePoint` and `LightSurface(surface)` contract;
   an overload accepts the three layer factors. `material_detail.hlsl` shares projected detail fading, robust tangent
   alignment and world-anchored macro noise with custom terrain shaders.
+  Standard meshes compile separate coated/uncoated fragment variants from `mesh_material.hlsl`. Only positive
+  clearcoat selects the coated variant; its cull, skin, transparency and depth-prepass pipelines are made on demand.
+  This keeps the extra probe loop and GGX lobe out of ordinary surfaces' register allocation.
   Projected from the world, blocks side by side continue each other's pattern, but the textures stay put as a mesh moves
   and slide across it, so meshes that move project from their own space instead (`MeshRenderer::SetTextureSpace()`,
   `RenderMeshDesc::textureSpace`): along their axes from their origin, at the world's scale, so the textures keep their
