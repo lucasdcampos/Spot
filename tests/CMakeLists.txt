@@ -8,6 +8,11 @@ FetchContent_Declare(Catch2
 )
 FetchContent_MakeAvailable(Catch2)
 
+# Reusing a /Zi PCH copies its compiler PDB over the consumer's when the PCH changes. Objects that deliberately
+# skip the PCH may stay up to date but lose their type records in that copy, causing LNK1103 on incremental builds.
+# Embedded debug records keep each test object's types intact, including the PCH and the files that skip it.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+
 # A precompiled header takes a few hundred megabytes in Debug, so the test programs, compiled alike, share one. A
 # target of its own makes it, so that building one program never waits for another.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/precompiled_header.cpp CONTENT "")
