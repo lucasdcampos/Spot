@@ -1970,8 +1970,13 @@ TEST_CASE("Renderer3D reflects lights as highlights, untinted off dielectrics an
     const auto drawLight = [](Spot::Renderer3D& renderer) { renderer.DrawLight(FrontLight); };
     const auto plastic =
         RenderLitWall(drawLight, {.baseColor = Spot::Color{0.1f, 0.0f, 0.0f, 1.0f}, .roughness = 0.5f});
-    const auto matteMetal = RenderLitWall(drawLight, {.baseColor = Spot::Color::Blue, .metallic = 1.0f});
-    const auto matteBlue = RenderLitWall(drawLight, {.baseColor = Spot::Color::Blue});
+    const auto roughLight = [](Spot::Renderer3D& renderer) {
+        auto light = FrontLight;
+        light.intensity *= 0.25f;
+        renderer.DrawLight(light);
+    };
+    const auto matteMetal = RenderLitWall(roughLight, {.baseColor = Spot::Color::Blue, .metallic = 1.0f});
+    const auto matteBlue = RenderLitWall(roughLight, {.baseColor = Spot::Color::Blue});
 
     // Dielectrics reflect a little of every color; their highlight is gray over their color, and fades aside.
     const Pixel highlight = plastic.At(16, 16);
@@ -1987,7 +1992,10 @@ TEST_CASE("Renderer3D reflects lights as highlights, untinted off dielectrics an
     INFO("Metal " << int{metal[0]} << ", " << int{metal[1]} << ", " << int{metal[2]});
     CHECK(metal[0] == 0);
     CHECK(metal[2] > 20);
-    CHECK(metal[2] < matteBlue.At(16, 16)[2] / 2);
+    // Keep the diffuse reference below clipping. Multiple scattering restores some of a rough metal's energy,
+    // so its reflection can exceed half the diffuse reference while remaining darker.
+    CHECK(matteBlue.At(16, 16)[2] < 250);
+    CHECK(metal[2] < matteBlue.At(16, 16)[2]);
 }
 
 TEST_CASE("Renderer3D tilts surfaces by their normal maps and darkens ambient light by occlusion", "[gpu]") {
