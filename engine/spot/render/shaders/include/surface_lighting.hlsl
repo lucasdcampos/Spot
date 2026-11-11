@@ -8,6 +8,8 @@
 #ifndef SPOT_SURFACE_LIGHTING_HLSL
 #define SPOT_SURFACE_LIGHTING_HLSL
 
+#include "specular_filter.hlsl"
+
 #include "cloud_shapes.hlsl"
 #include "environment.hlsl"
 
@@ -657,15 +659,15 @@ float GetReflectionOcclusion(SurfacePoint surface, float3 surfaceNormal, float o
 // light from all around, from 1 for none, along with the view's ambient occlusion. The normal may be tilted by a normal
 // map, and surfaceNormal is then the geometric normal it was tilted from.
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
-                          float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided) {
+                          float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided,
+                          float normalVariance) {
     occlusion *= GetScreenOcclusion(pixel);
     SurfacePoint surface;
     surface.position = position;
     surface.normal = normal;
     surface.pixel = pixel;
     surface.doubleSided = doubleSided;
-    // Perfect mirrors would have highlights a pixel wide and far too bright, which flicker.
-    surface.roughness = max(saturate(roughness), 0.05);
+    surface.roughness = FilterSpecularRoughness(roughness, normalVariance);
     // Dielectrics scatter their color and reflect about 4% of the light untinted, as plastic or varnish do; metals
     // scatter nothing and reflect in their color.
     surface.reflectance = lerp(float3(0.04, 0.04, 0.04), albedo, metalness);
@@ -676,6 +678,12 @@ float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, 
                                GetReflectionOcclusion(surface, surfaceNormal, occlusion);
     const float3 color = scattered * light.diffuse + ambient + light.highlights + emitted;
     return ApplyFog(color, position - fogCamera.xyz);
+}
+
+float3 ShadeOpaqueSurface(float3 position, float3 normal, float3 surfaceNormal, float2 pixel, float3 albedo,
+                          float metalness, float roughness, float occlusion, float3 emitted, bool doubleSided) {
+    return ShadeOpaqueSurface(position, normal, surfaceNormal, pixel, albedo, metalness, roughness, occlusion, emitted,
+                              doubleSided, GetSpecularNormalVariance(normal));
 }
 
 float3 ShadeOpaqueSurface(float3 position, float3 normal, float2 pixel, float3 albedo, float metalness, float roughness,

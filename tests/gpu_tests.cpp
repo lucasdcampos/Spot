@@ -3,6 +3,7 @@
 #include "quad.vert.h"
 #include "registered_assets.h"
 #include "solid.frag.h"
+#include "specular_filter.frag.h"
 #include "surface.frag.h"
 #include "surface.vert.h"
 #include "surface_depth.frag.h"
@@ -4278,6 +4279,36 @@ TEST_CASE("SceneRenderer draws light into an HDR image, which its tonemapper bri
     CHECK(render({.op = Spot::TonemapOperator::Aces, .dither = false}, true) == aces);
 }
 
+TEST_CASE("Specular filtering preserves flat roughness and bounds normal variance", "[gpu][materials][offscreen]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = true});
+    REQUIRE(device);
+    auto target = device->CreateTexture({.width = 8, .height = 8, .renderTarget = true});
+    auto filter = Spot::FullscreenPass::Create(*device, Shaders::SpecularFilterFrag);
+    REQUIRE((target && filter));
+    const auto render = [&](float roughness, float frequency, float phase = 0.0f) {
+        auto* context = device->BeginOffscreenFrame(*target);
+        REQUIRE(context);
+        {
+            auto pass = context->BeginRenderPass();
+            pass.PushFragmentUniforms(0, Spot::Vector4{roughness, frequency, phase, 0.0f});
+            filter->Draw(pass);
+        }
+        device->EndFrame();
+        const auto pixels = device->DownloadTexture(*target);
+        REQUIRE(pixels.size() == 8 * 8 * 4);
+        return static_cast<int>(pixels[0]);
+    };
+    CHECK(std::abs(render(0.4f, 0.0f) - 102) <= 1);
+    CHECK(std::abs(render(0.0f, 0.0f) - 13) <= 1);
+    const int filtered = render(0.05f, 16.0f);
+    CHECK(filtered > 150);
+    CHECK(filtered < 175);
+    CHECK(std::abs(render(0.05f, 16.0f, 0.3f) - filtered) <= 1);
+    CHECK(std::abs(render(0.05f, 16.0f, 1.1f) - filtered) <= 1);
+    CHECK(render(1.0f, 16.0f) == 255);
+}
+
 TEST_CASE("Uniform writes grow past a volatile buffer's capacity across frames", "[gpu][offscreen]") {
     RequireGpu();
     auto log = std::make_shared<Spot::Tests::CaptureSink>();
@@ -4320,7 +4351,7 @@ TEST_CASE("Uniform writes grow past a volatile buffer's capacity across frames",
             pass.SetViewport({.width = 2, .height = 2});
             for (int write = 0; write < 20000; ++write) {
                 pass.PushVertexUniforms(0, write == 0 || write == 19999 ? Spot::Matrix4{}
-                                                                     : Spot::Matrix4::Translation({5, 0, 0}));
+                                                                        : Spot::Matrix4::Translation({5, 0, 0}));
                 pass.PushFragmentUniforms(0, write == 0 ? (frame % 2 == 0 ? Spot::Color::Red : Spot::Color::Green)
                                                         : Spot::Color::Blue);
                 if (write == 0) {

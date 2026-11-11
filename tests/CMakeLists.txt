@@ -272,6 +272,7 @@ spot_add_shaders(spot_gpu_tests
     shaders/indirect_arguments.comp.hlsl
     shaders/quad.vert.hlsl
     shaders/solid.frag.hlsl
+    shaders/specular_filter.frag.hlsl
     shaders/surface.frag.hlsl
     shaders/surface.vert.hlsl
     shaders/surface_depth.frag.hlsl

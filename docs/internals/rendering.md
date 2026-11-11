@@ -582,6 +582,12 @@ editor's views use the same, and the Project Settings panel and the inspector ed
 
 ### Antialiasing
 
+The common PBR surface shader filters GGX roughness using screen-space normal variance, including mapped normals.
+The filter widens subpixel highlights in both direct lighting and IBL, with a bounded kernel, while constant normals
+keep the authored roughness. Meshes compute the variance before alpha clipping and use it for opaque, cutout and
+transparent shading. `specular_filter.hlsl` exposes the same filter to custom shaders. This follows the variance
+filtering approach described in [Filament's material documentation](https://google.github.io/filament/Materials.md.html).
+
 Multisampling smooths the edges of what is drawn into the HDR image, where the GPU allows. `Fxaa` smooths what it
 does not reach, such as thin highlights and the edges inside textures, after tonemapping, for little cost and a
 slightly softer image: `SceneRendererConfig::fxaa`, `SceneRenderer::SetFxaaEnabled()` and `ViewportOptions::fxaa`
