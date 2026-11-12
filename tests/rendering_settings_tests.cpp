@@ -13,13 +13,10 @@ TEST_CASE("Maximum rendering quality reaches the scene renderer", "[settings]") 
     CHECK(config.skyOcclusionSize == 1024);
     CHECK(config.skyOcclusionDistance == 128.0f);
     CHECK(config.ambientOcclusion.enabled);
-    CHECK(config.ambientOcclusion.slices == Spot::AmbientOcclusionSettings::MaxSlices);
-    CHECK(config.ambientOcclusion.steps == Spot::AmbientOcclusionSettings::MaxSteps);
-    CHECK(config.ambientOcclusion.contactShadows);
-    CHECK(config.ambientOcclusion.contactSteps == Spot::AmbientOcclusionSettings::MaxContactSteps);
+    CHECK(config.ambientOcclusion == Spot::AmbientOcclusionSettings{});
     CHECK(config.temporalAntialiasing);
     CHECK(config.screenReflections.enabled);
-    CHECK(config.screenReflections.steps == Spot::ScreenReflectionSettings::MaxSteps);
+    CHECK(config.screenReflections.steps == Spot::ScreenReflectionSettings{}.steps);
     CHECK(config.irradianceProbesPerFrame == 1);
     CHECK(config.volumetricClouds);
 }

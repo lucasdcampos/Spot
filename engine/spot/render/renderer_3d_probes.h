@@ -44,6 +44,8 @@ public:
     // The probe to capture in this frame, if any: the nearest the camera of those never captured, or else of those
     // that moved or changed version since.
     std::optional<ReflectionProbeData> GetPendingCapture() const;
+    // Whether the probe lights the view already, from an earlier capture.
+    bool IsCaptured(const ReflectionProbeData& probe) const;
     // A camera at the probe, looking along the face of a cube around it, as the main camera would see.
     static Camera3D GetFaceCamera(const ReflectionProbeData& probe, std::uint32_t face, const Camera3D& camera);
     // The pass a face of a capture draws in, as Renderer3D's pipelines draw: null when it cannot be made.
@@ -70,6 +72,8 @@ public:
     // The volume's probes to capture in this frame, at most the count: those never captured, then those of an older
     // version, then, when it refreshes, those captured longest ago.
     std::vector<std::uint32_t> GetPendingVolumeCaptures(std::uint32_t count) const;
+    // Whether the volume's probe was captured, at any version; false past its probes.
+    bool IsVolumeProbeCaptured(std::uint32_t probe) const;
     Vector3 GetVolumeProbePosition(std::uint32_t probe) const;
     // How far a volume probe's capture sees: a few cells, past which the sky stands in.
     float GetVolumeViewDistance() const;

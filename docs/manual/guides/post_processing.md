@@ -56,5 +56,6 @@ pick up the color of what is near them and grow darker under cover, instead of t
 box to the playable area around buildings and choose `probesX`, `probesY` and `probesZ` for about one probe every two
 to four meters. Keep probes out of walls and floors, where they see through them. Interiors still look best with a
 `ReflectionProbe`, which takes precedence inside its box. The volume captures a few probes each frame
-(`irradianceProbesPerFrame` in the rendering settings); call `Refresh()` when the lighting changes, as at another
+(`irradianceProbesPerFrame` in the rendering settings) until each has been captured once, then refreshes them a sixth
+of a probe a frame; call `Refresh()` when the lighting changes, as at another
 time of day, or turn on `refreshContinuously` so moving objects change the light around them.

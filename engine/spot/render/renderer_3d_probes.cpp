@@ -160,6 +160,11 @@ std::optional<ReflectionProbeData> ProbeRenderer::GetPendingCapture() const {
     return changed ? std::optional(*changed) : std::nullopt;
 }
 
+bool ProbeRenderer::IsCaptured(const ReflectionProbeData& probe) const {
+    const Entry* entry = FindEntry(probe.id);
+    return entry && entry->captured;
+}
+
 Camera3D ProbeRenderer::GetFaceCamera(const ReflectionProbeData& probe, std::uint32_t face, const Camera3D& camera) {
     // The main camera's planes and layers, so a capture holds what the view would show.
     Camera3D faceCamera = camera;
@@ -354,6 +359,10 @@ std::vector<std::uint32_t> ProbeRenderer::GetPendingVolumeCaptures(std::uint32_t
         }
     }
     return pending;
+}
+
+bool ProbeRenderer::IsVolumeProbeCaptured(std::uint32_t probe) const {
+    return probe < m_volumeVersions.size() && m_volumeVersions[probe].has_value();
 }
 
 Vector3 ProbeRenderer::GetVolumeProbePosition(std::uint32_t probe) const {

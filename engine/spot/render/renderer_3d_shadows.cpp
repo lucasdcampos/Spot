@@ -241,18 +241,20 @@ bool ShadowRenderer::DrawCascades(const LightData& light, ShadowUniforms& shadow
         }
     }
 
+    // Captures draw one cascade in the same atlas, which keeps the main view's layout.
+    const std::uint32_t drawn = m_state.capturing ? 1u : count;
     const float nearPlane = m_state.camera.nearPlane;
     const auto ends =
-        GetCascadeEnds(nearPlane, std::min(m_state.config.shadowDistance, m_state.camera.farPlane), count);
+        GetCascadeEnds(nearPlane, std::min(m_state.config.shadowDistance, m_state.camera.farPlane), drawn);
     const Vector3 forward = m_state.camera.GetForward();
     shadows.cascadeEnds = {ends[0], ends[1], ends[2], ends[3]};
-    shadows.cameraForward = {forward.x, forward.y, forward.z, static_cast<float>(count)};
+    shadows.cameraForward = {forward.x, forward.y, forward.z, static_cast<float>(drawn)};
     shadows.cascadeLayout = {static_cast<float>(columns), static_cast<float>(rows),
                              1.0f / static_cast<float>(columns * size), 1.0f / static_cast<float>(rows * size)};
 
     std::array<ShadowView, MaxShadowCascades> views{};
     std::array<std::uint32_t, MaxShadowCascades> surfaceViews{};
-    for (std::uint32_t cascade = 0; cascade < count; ++cascade) {
+    for (std::uint32_t cascade = 0; cascade < drawn; ++cascade) {
         const float start = cascade == 0 ? nearPlane : ends[cascade - 1];
         views[cascade] =
             GetCascadeView(m_state.camera, m_state.aspectRatio, start, ends[cascade], light.direction, size);
@@ -262,7 +264,7 @@ bool ShadowRenderer::DrawCascades(const LightData& light, ShadowUniforms& shadow
     auto pass = m_state.context->BeginRenderPass(
         {.depthTarget = m_cascadeShadows.get(), .clearDepth = 1.0f, .depthOnly = true});
     std::array<float, MaxShadowCascades> texelSizes{};
-    for (std::uint32_t cascade = 0; cascade < count; ++cascade) {
+    for (std::uint32_t cascade = 0; cascade < drawn; ++cascade) {
         const ShadowView& view = views[cascade];
         shadows.cascadeViews[cascade] = TileFromClip * view.viewProjection;
         texelSizes[cascade] = view.texelSize;
@@ -454,7 +456,10 @@ bool ShadowRenderer::DrawSkyOcclusion(ShadowUniforms& shadows) {
             return false;
         }
     }
-    const float distance = std::max(m_state.config.skyOcclusionDistance, 1.0f);
+    const float distance = std::max(
+        m_state.capturing ? std::min(m_state.config.skyOcclusionDistance, m_state.camera.farPlane)
+                          : m_state.config.skyOcclusionDistance,
+        1.0f);
     const ShadowView view = GetSkyOcclusionView(m_state.camera.position, distance, size);
     // What is above the view still covers what is under it, as its depth is clamped to the top.
     const std::uint32_t surfaceView =

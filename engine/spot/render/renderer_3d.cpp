@@ -247,10 +247,17 @@ struct Renderer3D::Impl {
     // view. The main view also culls the worlds on the GPU, is darkened by ambient occlusion and lit by the reflection
     // probes; the faces of a probe's capture are not, so they hold the light that reaches the probe from outside.
     void DrawView(Detail::SelectedLights selected, bool main);
-    // Draws the six faces of the probe and blurs them into the light it gives, then goes back to the main view.
-    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected);
+    // Draws the faces of the probe from the first to before the end, and once the sixth is drawn blurs them into the
+    // light it gives, then goes back to the main view.
+    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected,
+                      std::uint32_t firstFace, std::uint32_t endFace);
     // Likewise for the irradiance volume's probes, smaller, and the distances they see.
-    void CaptureVolumeProbes(const std::vector<std::uint32_t>& pending, const Detail::SelectedLights& selected);
+    void CaptureVolumeProbes(const std::vector<std::uint32_t>& pending, const Detail::SelectedLights& selected,
+                             std::uint32_t firstFace, std::uint32_t endFace);
+    // Draws the frame's capture, if any: a probe never captured whole, so it lights the view at once, or else a face
+    // of a probe being refreshed. Drawing the scene six more times in one frame is what captures cost, and probes
+    // already lighting the view can take six frames to change.
+    void Capture(const Detail::SelectedLights& selected);
     // Sends the lights and the view's clusters of them to their buffers.
     bool UploadLights(const Detail::SelectedLights& lights);
     void BindLighting(RenderPass& pass, const Detail::SelectedLights& lights, const Detail::ShadowUniforms& shadows,
@@ -270,6 +277,11 @@ struct Renderer3D::Impl {
     std::optional<PreviousFrameData> previousFrame;
     std::optional<IrradianceVolumeData> volumeData;
     std::uint32_t frameIndex = 0;
+    // The probes being refreshed a face a frame, and the next face of each.
+    std::optional<ReflectionProbeData> refreshingProbe;
+    std::uint32_t probeFace = 0;
+    std::optional<std::uint32_t> refreshingVolumeProbe;
+    std::uint32_t volumeFace = 0;
     std::optional<Detail::SkyLighting> skyLighting;
     // Of the camera's rotation and projection only, which turns directions into clip-space positions, and back.
     Matrix4 skyViewProjection;
@@ -317,16 +329,54 @@ void Renderer3D::Impl::End() {
 
     probes.Select(probeData);
     probes.SelectVolume(volumeData);
-    // A frame takes either a reflection probe's capture or the volume's, each six views of the scene.
-    if (const std::optional<ReflectionProbeData> capture = probes.GetPendingCapture()) {
-        CaptureProbe(*capture, selected);
-    } else if (const std::vector<std::uint32_t> pending =
-                   probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
-               !pending.empty()) {
-        CaptureVolumeProbes(pending, selected);
-    }
+    Capture(selected);
     probes.Upload();
     DrawView(selected, true);
+}
+
+void Renderer3D::Impl::Capture(const Detail::SelectedLights& selected) {
+    // A frame takes either a reflection probe's capture or the volume's, the reflection probe's first.
+    const std::optional<ReflectionProbeData> capture = probes.GetPendingCapture();
+    if (capture && !probes.IsCaptured(*capture)) {
+        // It draws over the capture of the probe being refreshed, which starts over.
+        refreshingProbe.reset();
+        CaptureProbe(*capture, selected, 0, 6);
+        return;
+    }
+    if (!refreshingProbe && capture) {
+        refreshingProbe = capture;
+        probeFace = 0;
+    }
+    if (refreshingProbe) {
+        CaptureProbe(*refreshingProbe, selected, probeFace, probeFace + 1);
+        if (++probeFace == 6) {
+            refreshingProbe.reset();
+        }
+        return;
+    }
+    // Another volume, or one whose probes start over, ends the refresh.
+    if (refreshingVolumeProbe && !probes.IsVolumeProbeCaptured(*refreshingVolumeProbe)) {
+        refreshingVolumeProbe.reset();
+    }
+    std::vector<std::uint32_t> pending = probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
+    const auto refreshed = std::ranges::partition(
+        pending, [this](std::uint32_t probe) { return !probes.IsVolumeProbeCaptured(probe); });
+    if (refreshed.begin() != pending.begin()) {
+        pending.erase(refreshed.begin(), refreshed.end());
+        refreshingVolumeProbe.reset();
+        CaptureVolumeProbes(pending, selected, 0, 6);
+        return;
+    }
+    if (!refreshingVolumeProbe && !pending.empty()) {
+        refreshingVolumeProbe = pending.front();
+        volumeFace = 0;
+    }
+    if (refreshingVolumeProbe) {
+        CaptureVolumeProbes({*refreshingVolumeProbe}, selected, volumeFace, volumeFace + 1);
+        if (++volumeFace == 6) {
+            refreshingVolumeProbe.reset();
+        }
+    }
 }
 
 void Renderer3D::Impl::SetView(const Camera3D& camera, const RenderPassDesc& target, Vector2 viewSize) {
@@ -445,7 +495,8 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
     endTimer();
 }
 
-void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected) {
+void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected,
+                                    std::uint32_t firstFace, std::uint32_t endFace) {
     SPOT_PROFILE_SCOPE("Renderer3D::CaptureReflectionProbe");
     const std::optional<RenderPassDesc> faceTarget = probes.GetFaceTarget();
     if (!faceTarget) {
@@ -456,23 +507,28 @@ void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Deta
     const Vector2 viewSize = state.viewSize;
     constexpr auto FaceSize = static_cast<float>(Detail::ProbeCaptureSize);
     state.context->BeginGpuTimer("Reflection probe");
-    for (std::uint32_t face = 0; face < 6; ++face) {
+    state.capturing = true;
+    for (std::uint32_t face = firstFace; face < endFace; ++face) {
         SetView(Detail::ProbeRenderer::GetFaceCamera(probe, face, camera), *faceTarget, {FaceSize, FaceSize});
         DrawView(selected, false);
         probes.FinishFace(face);
     }
-    probes.FinishCapture(probe);
+    state.capturing = false;
+    if (endFace == 6) {
+        probes.FinishCapture(probe);
+    }
     state.context->EndGpuTimer();
     SetView(camera, target, viewSize);
     // The stats are the main view's.
     const std::uint32_t skyLightingUpdates = state.stats.skyLightingUpdates;
     state.stats = {};
     state.stats.skyLightingUpdates = skyLightingUpdates;
-    state.stats.reflectionProbeCaptures = 1;
+    state.stats.reflectionProbeCaptures = endFace == 6 ? 1 : 0;
 }
 
 void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pending,
-                                           const Detail::SelectedLights& selected) {
+                                           const Detail::SelectedLights& selected, std::uint32_t firstFace,
+                                           std::uint32_t endFace) {
     SPOT_PROFILE_SCOPE("Renderer3D::CaptureIrradianceProbes");
     const std::optional<RenderPassDesc> faceTarget = probes.GetVolumeFaceTarget();
     if (!faceTarget) {
@@ -484,9 +540,10 @@ void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pen
     const Renderer3DStats stats = state.stats;
     constexpr auto FaceSize = static_cast<float>(Detail::VolumeCaptureSize);
     state.context->BeginGpuTimer("Irradiance volume");
+    state.capturing = true;
     for (const std::uint32_t probe : pending) {
         const ReflectionProbeData at{.position = probes.GetVolumeProbePosition(probe)};
-        for (std::uint32_t face = 0; face < 6; ++face) {
+        for (std::uint32_t face = firstFace; face < endFace; ++face) {
             Camera3D faceCamera = Detail::ProbeRenderer::GetFaceCamera(at, face, camera);
             // Only what is near a probe changes its light much; the sky still shows past it. This keeps the six views
             // to the meshes around the probe, rather than the whole world.
@@ -498,8 +555,11 @@ void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pen
             }
             probes.FinishVolumeFace(probe, face, faceCamera);
         }
-        probes.FinishVolumeCapture(probe);
+        if (endFace == 6) {
+            probes.FinishVolumeCapture(probe);
+        }
     }
+    state.capturing = false;
     state.context->EndGpuTimer();
     SetView(camera, target, viewSize);
     // The stats are the main view's.

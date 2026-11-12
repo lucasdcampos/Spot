@@ -14,9 +14,9 @@ namespace Spot {
 // precise, keep theirs. Probes behind a wall from a surface are left out by the distances each probe sees, which keeps
 // light from leaking through walls thicker than the probes' spacing allows for.
 //
-// Renderer3D captures Renderer3DConfig::irradianceProbesPerFrame probes each frame, those never captured first, then
-// those captured before the volume's version last changed, as with the time of day, then, when it refreshes, the one
-// captured longest ago. Captures light what they see with the probes already captured, so light bounces once more each
+// Renderer3D captures Renderer3DConfig::irradianceProbesPerFrame probes never captured each frame. Then it refreshes
+// one probe at a time, a face a frame: those captured before the volume's version last changed, as with the time of
+// day, then, when it refreshes, the one captured longest ago. Captures light what they see with the probes already captured, so light bounces once more each
 // time they go round.
 struct IrradianceVolumeData {
     // Tells the volume apart from others from frame to frame, so its captures are kept.

@@ -241,6 +241,9 @@ struct Renderer3DState {
     Matrix4 viewProjection;
     Vector2 viewSize = {1.0f, 1.0f};
     float aspectRatio = 1.0f;
+    // A probe's capture is being drawn: its views are small and blurred, so they take one shadow cascade, and sky
+    // occlusion only as far as they see.
+    bool capturing = false;
     std::optional<FogData> fog;
     std::vector<DrawCommand> commands;
     std::vector<Matrix4> paletteData;

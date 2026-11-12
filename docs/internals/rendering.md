@@ -252,9 +252,12 @@ uses it. The `Impl` (`renderer_3d.cpp`) selects the frame's lights, uploads them
 the custom surfaces, the opaque and cutout meshes, the sky's clouds at their depth (see [The sky, clouds, stars and
 the moon](sky.md)) and last the transparent meshes, which blend over them. With `Renderer3DConfig::volumetricClouds`, the
 main view marches the clouds as a volume before that pass, against the camera's depth. A frame's main view
-is drawn once; a probe's capture draws six more views first, one per face of a cube around it, with the same meshes,
+is drawn once; a probe's capture draws more views first, one per face of a cube around it, with the same meshes,
 surfaces and lights, so everything that draws a view takes the view from the `Renderer3DState` rather than assuming
-the main camera.
+the main camera. `Renderer3D::Impl::Capture()` draws a probe never captured whole, so it lights the view at once, but
+refreshes one face a frame, which spreads a refresh over six frames: six more views of the scene, each with its
+shadows, are what made refreshing captures expensive. While `Renderer3DState::capturing` is set, the views draw one
+shadow cascade into the main view's atlas, and sky occlusion only as far as they see.
 
 ### Models and submeshes
 
@@ -365,7 +368,8 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 - **Reflection probes** (`Renderer3D::DrawReflectionProbe()`, `ReflectionProbeData`): the scene captured around a
   point, which lights what is inside the probe's box in place of the sky. That is the light that bounces off the
   walls of a room or a cave, where the sky does not reach. `ProbeRenderer` captures a probe the first time it is
-  drawn, and again when it moves or its `version` changes, one probe a frame, the nearest the camera first: six
+  drawn, and again a face a frame when it moves or its `version` changes, one probe at a time, the nearest the camera
+  first: six
   views of 128 pixels around it, through `DrawView()` with what the frame draws, lit by everything but probes, so a
   capture holds the light that reaches the probe from outside it. Each face is drawn by a camera, whose axes are
   right-handed, and copied mirrored into a cube map, whose faces are not; the cube is blurred for five roughnesses
@@ -378,8 +382,9 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 - **The irradiance volume** (`Renderer3D::DrawIrradianceVolume()`, `IrradianceVolumeData`, one a frame): a grid of
   probes across a box, up to `MaxIrradianceProbes` (1024), which takes over the sky's diffuse light for what the
   reflection probes leave, faded in over `blendDistance`; the sky's reflections stay. `ProbeRenderer` captures
-  `Renderer3DConfig::irradianceProbesPerFrame` probes a frame, never in a frame that captures a reflection probe:
-  those never captured, then those of an older `version`, then, with `refresh`, the one captured longest ago. Each
+  `Renderer3DConfig::irradianceProbesPerFrame` probes never captured a frame, then refreshes one face a frame, never
+  in a frame that captures a reflection probe: those of an older `version`, then, with `refresh`, the one captured
+  longest ago. Each
   probe is six 32-pixel views through `DrawView()`, which see four cell diagonals far, the sky standing in past that,
   so they draw the meshes around the probe rather than the whole world, as reflection probes are, but lit by the volume too, so light bounces once more each
   round of captures. Each face is copied into a small cube whose first four harmonics are projected into the probe's

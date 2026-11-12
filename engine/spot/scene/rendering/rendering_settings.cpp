@@ -91,17 +91,15 @@ RenderingSettings RenderingSettings::MaximumQuality() {
     RenderingSettings settings;
     settings.msaaSamples = 8;
     settings.temporalAntialiasing = true;
+    // Reflections and ambient occlusion keep their default steps: their maximums cost twice as much for little that
+    // shows once temporal antialiasing has filtered them.
     settings.screenReflections.enabled = true;
-    settings.screenReflections.steps = ScreenReflectionSettings::MaxSteps;
     settings.shadowMapSize = 4096;
     settings.shadowCascadeCount = 4;
     settings.shadowDistance = 120.0f;
     settings.localShadowMapSize = 1024;
     settings.skyOcclusionSize = 1024;
     settings.skyOcclusionDistance = 128.0f;
-    settings.ambientOcclusion.slices = AmbientOcclusionSettings::MaxSlices;
-    settings.ambientOcclusion.steps = AmbientOcclusionSettings::MaxSteps;
-    settings.ambientOcclusion.contactSteps = AmbientOcclusionSettings::MaxContactSteps;
     return settings;
 }
 
