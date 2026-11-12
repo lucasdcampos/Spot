@@ -10,6 +10,7 @@
 #include "spot/render/camera_3d.h"
 #include "spot/render/custom_surface.h"
 #include "spot/render/fog_data.h"
+#include "spot/render/irradiance_volume_data.h"
 #include "spot/render/light_data.h"
 #include "spot/render/material.h"
 #include "spot/render/mesh.h"
@@ -110,9 +111,14 @@ struct Renderer3DConfig {
     float skyOcclusionDistance = 64.0f;
     // In the main view, when given its previous frame (DrawPreviousFrame()); a march over it per smooth pixel.
     ScreenReflectionSettings screenReflections = {};
+    // How many probes of the irradiance volume are captured in a frame, each drawing everything six times at a small
+    // size, while some are missing or out of date, or always when it refreshes.
+    std::uint32_t irradianceProbesPerFrame = 1;
 };
 
 struct Renderer3DStats {
+    // Irradiance volume probes captured in the frame.
+    std::uint32_t irradianceProbeCaptures = 0;
     // In the view's pass. Meshes that share their mesh, material and pipeline are drawn together, as instances of one
     // draw call.
     std::uint32_t drawCalls = 0;
@@ -165,6 +171,7 @@ public:
     static constexpr std::size_t MaxShadowTiles = 32;
     // That light a frame; past them, those farthest from the camera are left out.
     static constexpr std::size_t MaxReflectionProbes = 16;
+    static constexpr std::size_t MaxIrradianceProbes = 1024;
 
     explicit Renderer3D(GraphicsDevice& device, const Renderer3DConfig& config = {});
     ~Renderer3D();
@@ -192,6 +199,9 @@ public:
     void DrawSky(const SkyData& sky);
     // Fogs everything drawn in the frame, the sky included; a later call replaces it.
     void DrawFog(const FogData& fog);
+    // Lights what is inside the volume's box with its probes in place of the sky's light from all around, once they
+    // are captured, over the frames from the first it is drawn in. One volume a frame; a later call replaces it.
+    void DrawIrradianceVolume(const IrradianceVolumeData& volume);
     // Gives screen-space reflections the view's previous frame, of the target's size; without one, or with them off,
     // surfaces reflect their probes and the sky only. A later call replaces it.
     void DrawPreviousFrame(const PreviousFrameData& frame);

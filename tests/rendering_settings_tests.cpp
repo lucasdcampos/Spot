@@ -20,6 +20,7 @@ TEST_CASE("Maximum rendering quality reaches the scene renderer", "[settings]") 
     CHECK(config.temporalAntialiasing);
     CHECK(config.screenReflections.enabled);
     CHECK(config.screenReflections.steps == Spot::ScreenReflectionSettings::MaxSteps);
+    CHECK(config.irradianceProbesPerFrame == 2);
     CHECK(config.volumetricClouds);
 }
 

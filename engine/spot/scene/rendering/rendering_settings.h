@@ -56,6 +56,8 @@ struct RenderingSettings {
     bool volumetricClouds = true;
     std::uint32_t skyOcclusionSize = 512;
     float skyOcclusionDistance = 64.0f;
+    // See Renderer3DConfig.
+    std::uint32_t irradianceProbesPerFrame = 1;
 
     // Highest built-in quality preset. The renderer still negotiates sample counts with the device.
     static RenderingSettings MaximumQuality();

@@ -62,21 +62,22 @@ SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& 
         device.SupportsSampleCount(TextureFormat::Depth32Float, config.sampleCount)) {
         m_sampleCount = config.sampleCount;
     }
-    m_renderer3D =
-        std::make_unique<Renderer3D>(device, Renderer3DConfig{.targetFormat = HdrFormat,
-                                                              .sampleCount = m_sampleCount,
-                                                              .hdr = true,
-                                                              .shadowMapSize = config.shadowMapSize,
-                                                              .shadowCascadeCount = config.shadowCascadeCount,
-                                                              .shadowDistance = config.shadowDistance,
-                                                              .localShadowMapSize = config.localShadowMapSize,
-                                                              .gpuCulling = config.gpuCulling,
-                                                              .depthPrepass = config.depthPrepass,
-                                                              .ambientOcclusion = config.ambientOcclusion,
-                                                              .volumetricClouds = config.volumetricClouds,
-                                                              .skyOcclusionSize = config.skyOcclusionSize,
-                                                              .skyOcclusionDistance = config.skyOcclusionDistance,
-                                                              .screenReflections = config.screenReflections});
+    m_renderer3D = std::make_unique<Renderer3D>(
+        device, Renderer3DConfig{.targetFormat = HdrFormat,
+                                 .sampleCount = m_sampleCount,
+                                 .hdr = true,
+                                 .shadowMapSize = config.shadowMapSize,
+                                 .shadowCascadeCount = config.shadowCascadeCount,
+                                 .shadowDistance = config.shadowDistance,
+                                 .localShadowMapSize = config.localShadowMapSize,
+                                 .gpuCulling = config.gpuCulling,
+                                 .depthPrepass = config.depthPrepass,
+                                 .ambientOcclusion = config.ambientOcclusion,
+                                 .volumetricClouds = config.volumetricClouds,
+                                 .skyOcclusionSize = config.skyOcclusionSize,
+                                 .skyOcclusionDistance = config.skyOcclusionDistance,
+                                 .screenReflections = config.screenReflections,
+                                 .irradianceProbesPerFrame = config.irradianceProbesPerFrame});
     m_sprites =
         std::make_unique<Renderer2D>(device, Renderer2DConfig{.targetFormat = HdrFormat, .sampleCount = m_sampleCount});
     m_particles = std::make_unique<ParticleRenderer>(

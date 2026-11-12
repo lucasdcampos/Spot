@@ -9,6 +9,7 @@
 #include "spot/scene/entity.h"
 #include "spot/scene/particles/particle_system.h"
 #include "spot/scene/rendering/fog.h"
+#include "spot/scene/rendering/irradiance_volume.h"
 #include "spot/scene/rendering/light.h"
 #include "spot/scene/rendering/mesh_renderer.h"
 #include "spot/scene/rendering/reflection_probe.h"
@@ -63,6 +64,8 @@ void DrawScene(Renderer3D& meshes, Scene& scene) {
     }
     scene.ForEachComponent<ReflectionProbe>(
         [&meshes](const ReflectionProbe& probe) { meshes.DrawReflectionProbe(probe.GetProbeData()); });
+    scene.ForEachComponent<IrradianceVolume>(
+        [&meshes](const IrradianceVolume& volume) { meshes.DrawIrradianceVolume(volume.GetVolumeData()); });
     scene.ForEachComponent<SkinnedMeshRenderer>([&meshes](const SkinnedMeshRenderer& renderer) {
         if (renderer.GetMesh() && !renderer.GetPalette().empty() &&
             ((meshes.GetCamera().cullingMask >> renderer.GetEntity().GetLayer()) & 1u)) {

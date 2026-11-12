@@ -174,6 +174,7 @@ add_library(spot_objects OBJECT
     spot/render/fullscreen_pass.cpp
     spot/render/fxaa.cpp
     spot/render/fxaa.h
+    spot/render/irradiance_volume_data.h
     spot/render/temporal_antialiasing.cpp
     spot/render/temporal_antialiasing.h
     spot/render/fullscreen_pass.h
@@ -381,6 +382,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/light.cpp
     spot/scene/rendering/post_processing.cpp
     spot/scene/rendering/post_processing.h
+    spot/scene/rendering/irradiance_volume.cpp
+    spot/scene/rendering/irradiance_volume.h
     spot/scene/rendering/reflection_probe.cpp
     spot/scene/rendering/reflection_probe.h
     spot/scene/prefab.h
@@ -489,6 +492,7 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/fxaa.frag.hlsl
     spot/render/shaders/temporal_antialiasing.frag.hlsl
     spot/render/shaders/temporal_sharpen.frag.hlsl
+    spot/render/shaders/volume_distance.frag.hlsl
     spot/render/shaders/hiz_reduce.frag.hlsl
     spot/render/shaders/world_cull.comp.hlsl
     spot/render/shaders/line.frag.hlsl

@@ -5,6 +5,7 @@
 #include "spot/scene/rendering/camera.h"
 #include "spot/scene/rendering/clouds.h"
 #include "spot/scene/rendering/fog.h"
+#include "spot/scene/rendering/irradiance_volume.h"
 #include "spot/scene/rendering/light.h"
 #include "spot/scene/rendering/mesh_renderer.h"
 #include "spot/scene/rendering/planar_mirror.h"
@@ -30,6 +31,7 @@ void RegisterRenderComponents() {
     RegisterComponent<Clouds>("Clouds");
     RegisterComponent<Fog>("Fog");
     RegisterComponent<ReflectionProbe>("ReflectionProbe");
+    RegisterComponent<IrradianceVolume>("IrradianceVolume");
     RegisterComponent<PostProcessing>("PostProcessing");
     RegisterComponent<TextRenderer>("TextRenderer");
     RegisterComponent<SpriteRenderer>("SpriteRenderer");

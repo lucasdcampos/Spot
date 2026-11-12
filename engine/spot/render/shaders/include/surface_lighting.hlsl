@@ -125,6 +125,11 @@ cbuffer Lighting : register(b0, space3) {
     float4 previousCamera;
     float4 previousForward;
     float4 screenReflections;
+    // The irradiance volume: its box with the blend distance and the intensity in w, and its probes along each axis,
+    // with their first row of probeIrradiance in w, 0 without one.
+    float4 volumeMin;
+    float4 volumeMax;
+    uint4 volumeCounts;
 };
 
 // The list of lights that may reach the pixel at the position, at the depth along the camera's forward axis.
@@ -470,6 +475,81 @@ float3 GetIrradiance(Texture2D<float4> harmonics, int row, float3 n) {
                0.0);
 }
 
+// The irradiance volume's light at the point, for a surface facing the normal, and in weight how much of the light
+// from all around it gives, fading in from its box's sides; 0 outside it or with no captured probe around the point.
+// The eight probes around the point are blended by how near they are, how much they face the surface, and whether
+// they see it: each probe keeps the mean distance and squared distance it sees across each face of its capture, and a
+// point farther than that is likely behind what it saw (Chebyshev's inequality, as DDGI weighs its probes).
+float3 GetVolumeIrradiance(float3 position, float3 normal, float3 toViewer, out float weight) {
+    weight = 0.0;
+    if (volumeCounts.w == 0) {
+        return 0.0;
+    }
+    const float3 low = volumeMin.xyz;
+    const float3 high = volumeMax.xyz;
+    const float3 cells = float3(volumeCounts.xyz) - 1.0;
+    const float3 spacing = (high - low) / cells;
+    const float shortest = min(spacing.x, min(spacing.y, spacing.z));
+    // Off the surface, toward its normal and the viewer, so it does not sit exactly at the probes' depth of it. A floor
+    // on the box's lower face is inside it this way.
+    const float3 biased = position + (normal * 0.3 + toViewer * 0.1) * shortest;
+    const float3 inside = min(biased - low, high - biased);
+    const float edge = min(inside.x, min(inside.y, inside.z));
+    if (edge <= 0.0) {
+        return 0.0;
+    }
+    const float3 local = clamp((biased - low) / spacing, 0.0, cells);
+    const int3 base = min(int3(floor(local)), int3(cells) - 1);
+    const float3 fraction = local - float3(base);
+    float3 sum = 0.0;
+    float total = 0.0;
+    [unroll] for (int corner = 0; corner < 8; ++corner) {
+        const int3 offset = int3(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+        const int3 at = base + offset;
+        const int row = (int)volumeCounts.w + at.x + (int)volumeCounts.x * (at.y + (int)volumeCounts.y * at.z);
+        const float3 probe = low + float3(at) * spacing;
+        const float3 trilinear = lerp(1.0 - fraction, fraction, float3(offset));
+        float probeWeight = trilinear.x * trilinear.y * trilinear.z;
+        // Probes behind the surface see the other side of what it is on.
+        const float3 toProbe = probe - position;
+        const float toProbeLength = length(toProbe);
+        const float facing = toProbeLength > 1e-4 ? (dot(toProbe / toProbeLength, normal) + 1.0) * 0.5 : 1.0;
+        probeWeight *= facing * facing + 0.2;
+        // The probe's distances along the faces the point is toward, weighed by how far the point is along each.
+        const float3 fromProbe = biased - probe;
+        const float distance = length(fromProbe);
+        const float3 direction = distance > 1e-4 ? fromProbe / distance : normal;
+        const float3 shares = direction * direction;
+        const float4 x = probeIrradiance.Load(int3(direction.x >= 0.0 ? 9 : 10, row, 0));
+        const float4 y = probeIrradiance.Load(int3(direction.y >= 0.0 ? 11 : 12, row, 0));
+        const float4 z = probeIrradiance.Load(int3(direction.z >= 0.0 ? 13 : 14, row, 0));
+        // Probes not captured yet light nothing.
+        if (x.a < 0.5) {
+            continue;
+        }
+        const float2 moments = x.rg * shares.x + y.rg * shares.y + z.rg * shares.z;
+        if (distance > moments.x) {
+            const float variance = abs(moments.y - moments.x * moments.x);
+            const float beyond = distance - moments.x;
+            const float visible = variance / (variance + beyond * beyond);
+            probeWeight *= max(visible * visible * visible, 0.0);
+        }
+        // Tiny weights would still blend in light from behind walls where nothing else reaches.
+        probeWeight = probeWeight < 0.001 ? 0.0 : probeWeight;
+        const float3 sh0 = probeIrradiance.Load(int3(0, row, 0)).rgb;
+        const float3 sh1 = probeIrradiance.Load(int3(1, row, 0)).rgb;
+        const float3 sh2 = probeIrradiance.Load(int3(2, row, 0)).rgb;
+        const float3 sh3 = probeIrradiance.Load(int3(3, row, 0)).rgb;
+        sum += max(sh0 * 0.282095 + (sh1 * normal.y + sh2 * normal.z + sh3 * normal.x) * 0.488603, 0.0) * probeWeight;
+        total += probeWeight;
+    }
+    if (total <= 0.0) {
+        return 0.0;
+    }
+    weight = volumeMin.w > 0.0 ? saturate(edge / volumeMin.w) : 1.0;
+    return sum / total * volumeMax.w;
+}
+
 // The light a surface facing the direction receives from the sky.
 float3 GetSkyIrradiance(float3 n) {
     return GetIrradiance(skyIrradiance, 0, n);
@@ -758,6 +838,14 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
             remaining -= weight;
         }
     }
+    // The irradiance volume takes over the sky's diffuse light where it reaches, as it holds what the sky leaves after
+    // what covers the point, and the light that bounced off what is around it. The sky's reflections stay.
+    float volumeWeight = 0.0;
+    if (remaining > 0.0) {
+        const float3 volumeLight = GetVolumeIrradiance(surface.position, seenNormal, toViewer, volumeWeight);
+        light.surroundings += volumeLight * (volumeWeight * remaining);
+    }
+    const float diffuseRemaining = remaining * (1.0 - volumeWeight);
     // What covers a point from the sky is not black: lit from below, it sends back some of the ground's light.
     float skyVisible = 1.0;
     if (skyLighting.x > 0.5 && remaining > 0.0) {
@@ -773,7 +861,8 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
         const float3 irradiance = lerp(directional, max(directional, GetSkyIrradiance(float3(0.0, 1.0, 0.0))), fill);
         // Outdoor sky fill compensates for the indirect bounces absent from the rasterized scene.
         const float diffuseGain = lerp(1.0, 2.5, saturate(seenNormal.y + 1.0));
-        light.surroundings += irradiance * (sky * diffuseGain) + covered;
+        light.surroundings += irradiance * (visible * diffuseRemaining * diffuseGain) +
+                              skyBounce.rgb * ((1.0 - visible) * diffuseRemaining);
         light.reflectedSurroundings +=
             skyReflections.SampleLevel(skyReflectionsSampler, mirrored, surface.roughness * skyLighting.y).rgb * sky +
             covered;

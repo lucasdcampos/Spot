@@ -60,6 +60,7 @@ struct SceneRendererConfig {
     bool volumetricClouds = true;
     std::uint32_t skyOcclusionSize = 512;
     float skyOcclusionDistance = 64.0f;
+    std::uint32_t irradianceProbesPerFrame = 1;
     bool autoExposure = true;
     AutoExposureSettings exposureSettings;
 };

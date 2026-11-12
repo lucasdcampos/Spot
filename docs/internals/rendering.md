@@ -375,6 +375,23 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
   that the probes before left, faded in over `blendDistance` from the box's faces; reflections are turned toward
   where they meet the box (box projection), so they line up with the walls they reflect. The sky lights what the
   probes leave.
+- **The irradiance volume** (`Renderer3D::DrawIrradianceVolume()`, `IrradianceVolumeData`, one a frame): a grid of
+  probes across a box, up to `MaxIrradianceProbes` (1024), which takes over the sky's diffuse light for what the
+  reflection probes leave, faded in over `blendDistance`; the sky's reflections stay. `ProbeRenderer` captures
+  `Renderer3DConfig::irradianceProbesPerFrame` probes a frame (2 at maximum quality): those never captured, then
+  those of an older `version`, then, with `refresh`, the one captured longest ago. Each probe is six 32-pixel
+  views through `DrawView()`, as reflection probes are, but lit by the volume too, so light bounces once more each
+  round of captures. Each face is copied into a small cube whose first four harmonics are projected into the probe's
+  row of the probes' irradiance texture, after the reflection probes' rows, so it needs no texture slot of its own.
+  A single-sample depth of the face (`MeshBatcher::RenderCameraDepth()` into the volume's own target) gives the mean
+  and mean squared distance the probe sees across it (`volume_distance.frag.hlsl`), clamped to a cell and a half,
+  in six more texels of the row; alpha 1 marks a captured probe, and a changed volume clears its rows to 0.
+  `GetVolumeIrradiance()` blends the eight probes around a point moved off its surface toward the normal and viewer,
+  weighed trilinearly, by how much each faces the surface, and by Chebyshev visibility against the distances the
+  probe saw along the faces the point lies toward (as DDGI does with octahedral depth), dropping weights under
+  0.001 and probes not captured. It evaluates first-order harmonics only. Probes inside geometry see through its
+  culled back faces and leak, and the per-face distances are coarse, so walls thinner than a probe cell can still
+  leak at their edges; place probes off walls and keep rooms in reflection probes, which take precedence.
 - **The sky**, captured as the `Sky` component describes below, as much as the point is in the open: the **sky's
   occlusion** (`Renderer3DConfig::skyOcclusionSize`) is the depth of the highest casters around the camera, seen
   from straight above through `ShadowRenderer` like one more shadow view, which moves in whole texels.
@@ -761,6 +778,9 @@ objects are reflected one frame late and things hidden in the previous frame are
 - `ReflectionProbe`: a reflection probe at its entity, lighting a box of `size` centered on it, along the world's
   axes, with its `blendDistance` and `intensity`; each component has an id of its own, which keeps its capture, and
   `Refresh()` captures it again, as when the time of day changed around it.
+- `IrradianceVolume`: an irradiance volume of `size` centered on its entity, with `probesX`, `probesY` and `probesZ`
+  probes, `blendDistance`, `intensity` and `refreshContinuously`; it starts over when its entity moves, and
+  `Refresh()` captures its probes again.
 - `Fog`: exponential height fog from its entity's height, thick below it and thinning above it as `heightFalloff`
   says, clear up to `start`; `density` is how much light it takes per unit of distance. Surfaces fade into its color
   (which may be above 1, as lit fog is) before tonemapping, and so does the sky toward the horizon, so the two meet

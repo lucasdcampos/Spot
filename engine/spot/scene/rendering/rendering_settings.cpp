@@ -80,6 +80,8 @@ void RenderingSettings::Serialize(Archive& archive) {
          .tooltip = "Pixels of the map that keeps the sky's light out of what is under cover; 0 turns it off"});
     archive.Field("skyOcclusionDistance", skyOcclusionDistance,
                   {.min = 1.0f, .max = 10000.0f, .speed = 0.5f, .tooltip = "How far from the camera it reaches"});
+    archive.Field("irradianceProbesPerFrame", irradianceProbesPerFrame,
+                  {.min = 1.0f, .max = 16.0f, .tooltip = "Irradiance volume probes captured each frame they need it"});
     if (archive.IsLoading()) {
         grading.lut = nullptr;
     }
@@ -91,6 +93,7 @@ RenderingSettings RenderingSettings::MaximumQuality() {
     settings.temporalAntialiasing = true;
     settings.screenReflections.enabled = true;
     settings.screenReflections.steps = ScreenReflectionSettings::MaxSteps;
+    settings.irradianceProbesPerFrame = 2;
     settings.shadowMapSize = 4096;
     settings.shadowCascadeCount = 4;
     settings.shadowDistance = 120.0f;
@@ -123,6 +126,7 @@ void RenderingSettings::Apply(SceneRendererConfig& config) const {
     config.volumetricClouds = volumetricClouds;
     config.skyOcclusionSize = skyOcclusionSize;
     config.skyOcclusionDistance = std::max(skyOcclusionDistance, 1.0f);
+    config.irradianceProbesPerFrame = std::max(irradianceProbesPerFrame, 1u);
 }
 
 } // namespace Spot

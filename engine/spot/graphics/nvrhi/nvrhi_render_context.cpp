@@ -452,14 +452,19 @@ void NvrhiContext::BeginGpuTimer(std::string_view name) {
     const std::size_t index = timers.used++;
     timers.timings[index] = {std::string(name), 0.0, static_cast<std::uint32_t>(timers.open.size())};
     timers.open.push_back(index);
-    commandList->beginTimerQuery(timers.queries[index]);
+    // Devices hold a limited pool of queries; past it, the timer is kept but not timed.
+    if (timers.queries[index]) {
+        commandList->beginTimerQuery(timers.queries[index]);
+    }
 }
 
 void NvrhiContext::EndGpuTimer() {
     SPOT_ASSERT(frameOpen && !passOpen, "GPU timers end in a frame, between passes");
     FrameTimers& timers = m_timers[frameSlot];
     SPOT_ASSERT(!timers.open.empty(), "EndGpuTimer() without a timer begun");
-    commandList->endTimerQuery(timers.queries[timers.open.back()]);
+    if (const nvrhi::TimerQueryHandle& query = timers.queries[timers.open.back()]) {
+        commandList->endTimerQuery(query);
+    }
     timers.open.pop_back();
 }
 
@@ -471,8 +476,10 @@ void NvrhiContext::CollectTimers(std::size_t slot, std::vector<GpuTiming>& timin
     timings.clear();
     for (std::size_t i = 0; i < timers.used; ++i) {
         GpuTiming timing = timers.timings[i];
-        timing.milliseconds = device->getTimerQueryTime(timers.queries[i]) * 1000.0;
-        device->resetTimerQuery(timers.queries[i]);
+        if (timers.queries[i]) {
+            timing.milliseconds = device->getTimerQueryTime(timers.queries[i]) * 1000.0;
+            device->resetTimerQuery(timers.queries[i]);
+        }
         timings.push_back(std::move(timing));
     }
     timers.used = 0;

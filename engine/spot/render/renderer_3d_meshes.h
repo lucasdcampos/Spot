@@ -41,7 +41,8 @@ public:
     void Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer);
     // Draws what the view's pass drew, but transparent surfaces, into readable single-sample depth. Repeated meshes
     // share instanced draws; GPU worlds reuse their compact visible lists when available.
-    const Texture* RenderCameraDepth(RenderContext& context);
+    // Into the target when given, which must be the view's size, rather than its own texture.
+    const Texture* RenderCameraDepth(RenderContext& context, Texture* into = nullptr);
     // What RenderCameraDepth() drew last.
     const Texture* GetCameraDepth() const { return m_cameraDepth.get(); }
 

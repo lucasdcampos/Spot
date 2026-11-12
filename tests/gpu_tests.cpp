@@ -3962,6 +3962,61 @@ TEST_CASE("Renderer3D lights what is inside a reflection probe's box with its ca
     CHECK(with[2] < 30);
 }
 
+TEST_CASE("An irradiance volume bleeds the color of nearby surfaces onto what faces them", "[gpu][volume]") {
+    RequireGpu();
+    // A white floor between a red glowing wall on the left and a green one on the right, in a dark room, seen from
+    // above: only light bouncing off the walls reaches the floor.
+    const auto render = [](bool volume) {
+        return TargetRender(
+            32, 32,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device,
+                                          {.targetFormat = Spot::TextureFormat::Rgba8, .irradianceProbesPerFrame = 32});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube != nullptr);
+                Spot::Camera3D camera;
+                camera.position = {0.0f, 3.0f, 0.0f};
+                camera.rotation = Spot::Quaternion::LookRotation({0.0f, -1.0f, 0.0f}, {0.0f, 0.0f, -1.0f});
+                renderer.Begin(context, target, camera);
+                renderer.DrawMesh(*cube, {.baseColor = Spot::Color::Black, .doubleSided = true},
+                                  Spot::Matrix4::Scale({12.0f, 12.0f, 12.0f}));
+                renderer.DrawMesh(*cube, {},
+                                  Spot::Matrix4::Translation({0.0f, -1.0f, 0.0f}) *
+                                      Spot::Matrix4::Scale({4.0f, 0.2f, 4.0f}));
+                for (const float side : {-1.0f, 1.0f}) {
+                    const Spot::Color glow =
+                        side < 0.0f ? Spot::Color{4.0f, 0.0f, 0.0f, 1.0f} : Spot::Color{0.0f, 4.0f, 0.0f, 1.0f};
+                    renderer.DrawMesh(*cube, {.baseColor = Spot::Color::Black, .emissive = glow},
+                                      Spot::Matrix4::Translation({2.2f * side, 0.0f, 0.0f}) *
+                                          Spot::Matrix4::Scale({0.2f, 2.0f, 4.0f}));
+                }
+                if (volume) {
+                    renderer.DrawIrradianceVolume(
+                        {.id = 1,
+                         .boxMin = {-1.8f, -0.8f, -1.8f},
+                         .boxMax = {1.8f, 0.8f, 1.8f},
+                         .counts = {4, 2, 4},
+                         .blendDistance = 0.1f});
+                }
+                renderer.End();
+                CHECK(renderer.GetStats().irradianceProbeCaptures == (volume ? 32u : 0u));
+            });
+    };
+    const TargetRender without = render(false);
+    const TargetRender with = render(true);
+    // The floor's left and right, away from the walls themselves.
+    const Pixel left = with.At(10, 16);
+    const Pixel right = with.At(21, 16);
+    INFO("Left " << int{left[0]} << ", " << int{left[1]} << "; right " << int{right[0]} << ", " << int{right[1]}
+                 << "; without " << int{without.At(10, 16)[0]} << ", " << int{without.At(21, 16)[1]});
+    CHECK(without.At(10, 16)[0] < 10);
+    CHECK(without.At(21, 16)[1] < 10);
+    CHECK(left[0] > 30);
+    CHECK(left[0] > left[1] + 20);
+    CHECK(right[1] > 30);
+    CHECK(right[1] > right[0] + 20);
+}
+
 TEST_CASE("Renderer3D captures a reflection probe again only when it moves or changes version", "[gpu]") {
     RequireGpu();
     std::vector<std::uint32_t> captures;

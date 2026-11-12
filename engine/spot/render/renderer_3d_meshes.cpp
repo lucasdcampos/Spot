@@ -639,15 +639,16 @@ bool MeshBatcher::DrawDepthPrepass(RenderContext& context) {
     return true;
 }
 
-const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
+const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* into) {
     SPOT_PROFILE_SCOPE("Renderer3D::RenderCameraDepth");
     const auto width = static_cast<std::uint32_t>(m_state.viewSize.x),
                height = static_cast<std::uint32_t>(m_state.viewSize.y);
-    if (!m_cameraDepth || m_cameraDepth->GetWidth() != width || m_cameraDepth->GetHeight() != height) {
+    if (!into && (!m_cameraDepth || m_cameraDepth->GetWidth() != width || m_cameraDepth->GetHeight() != height)) {
         m_cameraDepth = m_state.device->CreateTexture(
             {.width = width, .height = height, .format = TextureFormat::Depth32Float, .renderTarget = true});
     }
-    if (!m_cameraDepth)
+    Texture* const depth = into ? into : m_cameraDepth.get();
+    if (!depth || depth->GetWidth() != width || depth->GetHeight() != height)
         return nullptr;
     if (!m_cameraDepthPipelines[0]) {
         const auto vertex = m_state.device->CreateShader(Shaders::ShadowVert);
@@ -693,7 +694,7 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
     }
     const std::uint32_t surfaceView =
         m_state.PrepareSurfaces(context, SurfacePass::Depth, m_state.viewProjection, false);
-    auto pass = context.BeginRenderPass({.depthTarget = m_cameraDepth.get(), .clearDepth = 1.0f, .depthOnly = true});
+    auto pass = context.BeginRenderPass({.depthTarget = depth, .clearDepth = 1.0f, .depthOnly = true});
     if (!m_cameraDepthOrder.empty()) {
         pass.BindVertexStorageBuffer(0, *m_state.instances);
         pass.BindVertexStorageBuffer(1, *m_cameraDepthIndices);
@@ -773,7 +774,7 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
         Profiler::Count("Camera depth draw calls", draws);
     }
     m_state.DrawSurfaces(pass, SurfacePass::Depth, m_state.viewProjection, false, surfaceView);
-    return m_cameraDepth.get();
+    return depth;
 }
 
 } // namespace Spot::Detail

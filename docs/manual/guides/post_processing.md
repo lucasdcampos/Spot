@@ -48,3 +48,13 @@ polished metal and car paint, over the reflection probes and the sky. Surfaces r
 meters, `screenReflectionThickness` how deep an object is assumed to be, and `screenReflectionSteps` trades GPU time for
 fewer missed hits. What is off screen or hidden falls back to the probes, so place probes where reflections matter.
 The maximum quality turns both on.
+
+## Bounced light
+
+An `IrradianceVolume` component fills a box with probes that capture the light around them, so surfaces inside it
+pick up the color of what is near them and grow darker under cover, instead of taking the sky's even light. Size the
+box to the playable area around buildings and choose `probesX`, `probesY` and `probesZ` for about one probe every two
+to four meters. Keep probes out of walls and floors, where they see through them. Interiors still look best with a
+`ReflectionProbe`, which takes precedence inside its box. The volume captures a few probes each frame
+(`irradianceProbesPerFrame` in the rendering settings); call `Refresh()` when the lighting changes, as at another
+time of day, or turn on `refreshContinuously` so moving objects change the light around them.

@@ -14,6 +14,7 @@
 #include "spot/render/font_atlas.h"
 #include "spot/render/fullscreen_pass.h"
 #include "spot/render/fxaa.h"
+#include "spot/render/irradiance_volume_data.h"
 #include "spot/render/light_data.h"
 #include "spot/render/line_renderer.h"
 #include "spot/render/material.h"
