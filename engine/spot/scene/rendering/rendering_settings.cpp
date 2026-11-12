@@ -93,7 +93,6 @@ RenderingSettings RenderingSettings::MaximumQuality() {
     settings.temporalAntialiasing = true;
     settings.screenReflections.enabled = true;
     settings.screenReflections.steps = ScreenReflectionSettings::MaxSteps;
-    settings.irradianceProbesPerFrame = 2;
     settings.shadowMapSize = 4096;
     settings.shadowCascadeCount = 4;
     settings.shadowDistance = 120.0f;

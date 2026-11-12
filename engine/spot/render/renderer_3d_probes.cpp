@@ -366,6 +366,10 @@ Vector3 ProbeRenderer::GetVolumeProbePosition(std::uint32_t probe) const {
            Vector3{static_cast<float>(x) * step.x, static_cast<float>(y) * step.y, static_cast<float>(z) * step.z};
 }
 
+float ProbeRenderer::GetVolumeViewDistance() const {
+    return m_volume ? 4.0f * Length(GetSpacing(*m_volume)) : 0.0f;
+}
+
 std::optional<RenderPassDesc> ProbeRenderer::GetVolumeFaceTarget() {
     if (!CreateVolumeTargets()) {
         return std::nullopt;

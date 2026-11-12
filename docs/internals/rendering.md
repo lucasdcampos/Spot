@@ -378,9 +378,10 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 - **The irradiance volume** (`Renderer3D::DrawIrradianceVolume()`, `IrradianceVolumeData`, one a frame): a grid of
   probes across a box, up to `MaxIrradianceProbes` (1024), which takes over the sky's diffuse light for what the
   reflection probes leave, faded in over `blendDistance`; the sky's reflections stay. `ProbeRenderer` captures
-  `Renderer3DConfig::irradianceProbesPerFrame` probes a frame (2 at maximum quality): those never captured, then
-  those of an older `version`, then, with `refresh`, the one captured longest ago. Each probe is six 32-pixel
-  views through `DrawView()`, as reflection probes are, but lit by the volume too, so light bounces once more each
+  `Renderer3DConfig::irradianceProbesPerFrame` probes a frame, never in a frame that captures a reflection probe:
+  those never captured, then those of an older `version`, then, with `refresh`, the one captured longest ago. Each
+  probe is six 32-pixel views through `DrawView()`, which see four cell diagonals far, the sky standing in past that,
+  so they draw the meshes around the probe rather than the whole world, as reflection probes are, but lit by the volume too, so light bounces once more each
   round of captures. Each face is copied into a small cube whose first four harmonics are projected into the probe's
   row of the probes' irradiance texture, after the reflection probes' rows, so it needs no texture slot of its own.
   A single-sample depth of the face (`MeshBatcher::RenderCameraDepth()` into the volume's own target) gives the mean

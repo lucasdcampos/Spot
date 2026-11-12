@@ -71,6 +71,8 @@ public:
     // version, then, when it refreshes, those captured longest ago.
     std::vector<std::uint32_t> GetPendingVolumeCaptures(std::uint32_t count) const;
     Vector3 GetVolumeProbePosition(std::uint32_t probe) const;
+    // How far a volume probe's capture sees: a few cells, past which the sky stands in.
+    float GetVolumeViewDistance() const;
     // The pass a face of a volume probe's capture draws in, as Renderer3D's pipelines draw, and the single-sample depth
     // it then draws the face's depth into, for the distances the probe sees; null when they cannot be made.
     std::optional<RenderPassDesc> GetVolumeFaceTarget();

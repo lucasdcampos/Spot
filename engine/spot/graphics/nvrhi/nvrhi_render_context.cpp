@@ -383,8 +383,10 @@ std::size_t NvrhiContext::BindingSetKeyHash::operator()(const BindingSetKey& key
 void NvrhiContext::PushUniforms(std::size_t stage, std::uint32_t slot, const void* data, std::uint32_t size) {
     SPOT_ASSERT(slot < MaxStageUniforms, "Uniform slot {} is past the last one", slot);
     UniformArena& arena = m_uniformFrames[frameSlot][stage][slot];
+    // NVRHI frees a version only once it sees the GPU finish with it, so half of each ring is left for the versions
+    // this frame slot's last use may still hold.
     if (arena.current < arena.chunks.size() &&
-        arena.chunks[arena.current].writes == arena.chunks[arena.current].buffer->getDesc().maxVersions) {
+        arena.chunks[arena.current].writes >= arena.chunks[arena.current].buffer->getDesc().maxVersions / 2) {
         ++arena.current;
     }
     if (arena.current == arena.chunks.size()) {

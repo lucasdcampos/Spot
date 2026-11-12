@@ -317,11 +317,12 @@ void Renderer3D::Impl::End() {
 
     probes.Select(probeData);
     probes.SelectVolume(volumeData);
+    // A frame takes either a reflection probe's capture or the volume's, each six views of the scene.
     if (const std::optional<ReflectionProbeData> capture = probes.GetPendingCapture()) {
         CaptureProbe(*capture, selected);
-    }
-    const std::vector<std::uint32_t> pending = probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
-    if (!pending.empty()) {
+    } else if (const std::vector<std::uint32_t> pending =
+                   probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
+               !pending.empty()) {
         CaptureVolumeProbes(pending, selected);
     }
     probes.Upload();
@@ -486,7 +487,10 @@ void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pen
     for (const std::uint32_t probe : pending) {
         const ReflectionProbeData at{.position = probes.GetVolumeProbePosition(probe)};
         for (std::uint32_t face = 0; face < 6; ++face) {
-            const Camera3D faceCamera = Detail::ProbeRenderer::GetFaceCamera(at, face, camera);
+            Camera3D faceCamera = Detail::ProbeRenderer::GetFaceCamera(at, face, camera);
+            // Only what is near a probe changes its light much; the sky still shows past it. This keeps the six views
+            // to the meshes around the probe, rather than the whole world.
+            faceCamera.farPlane = std::clamp(probes.GetVolumeViewDistance(), faceCamera.nearPlane * 10.0f, camera.farPlane);
             SetView(faceCamera, *faceTarget, {FaceSize, FaceSize});
             DrawView(selected, false);
             if (!meshes.RenderCameraDepth(*state.context, probes.GetVolumeFaceDepth())) {
