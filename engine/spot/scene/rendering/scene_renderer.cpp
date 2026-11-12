@@ -55,8 +55,9 @@ struct SceneRenderer::Mirrors {
 SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& config)
     : m_device(device), m_format(config.targetFormat.value_or(device.GetWindowFormat())), m_sampleCount(1),
       m_background(config.background), m_tonemapping(config.tonemapping), m_grading(config.grading),
-      m_bloomSettings(config.bloom), m_fxaaEnabled(config.fxaa), m_autoExposureEnabled(config.autoExposure),
-      m_exposureSettings(config.exposureSettings) {
+      m_bloomSettings(config.bloom), m_fxaaEnabled(config.fxaa), m_temporalEnabled(config.temporalAntialiasing),
+      m_temporalSettings(config.temporalSettings), m_screenReflections(config.screenReflections.enabled),
+      m_autoExposureEnabled(config.autoExposure), m_exposureSettings(config.exposureSettings) {
     if (config.sampleCount > 1 && device.SupportsSampleCount(HdrFormat, config.sampleCount) &&
         device.SupportsSampleCount(TextureFormat::Depth32Float, config.sampleCount)) {
         m_sampleCount = config.sampleCount;
@@ -74,7 +75,8 @@ SceneRenderer::SceneRenderer(GraphicsDevice& device, const SceneRendererConfig& 
                                                               .ambientOcclusion = config.ambientOcclusion,
                                                               .volumetricClouds = config.volumetricClouds,
                                                               .skyOcclusionSize = config.skyOcclusionSize,
-                                                              .skyOcclusionDistance = config.skyOcclusionDistance});
+                                                              .skyOcclusionDistance = config.skyOcclusionDistance,
+                                                              .screenReflections = config.screenReflections});
     m_sprites =
         std::make_unique<Renderer2D>(device, Renderer2DConfig{.targetFormat = HdrFormat, .sampleCount = m_sampleCount});
     m_particles = std::make_unique<ParticleRenderer>(
@@ -106,6 +108,12 @@ void SceneRenderer::ResetExposure() {
     }
 }
 
+void SceneRenderer::ResetTemporalHistory() {
+    if (m_temporal) {
+        m_temporal->Reset();
+    }
+}
+
 bool SceneRenderer::IsValid() const {
     return m_renderer3D->IsValid() && m_sprites->IsValid() && m_interface->IsValid() && m_lines->IsValid() &&
            m_tonemapper && m_bloom && m_fxaa;
@@ -130,8 +138,19 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
         m_warnedNoCamera = true;
         Log::GetEngineLogger().Warning("The scene has no enabled Camera to be seen through; it shows from the origin");
     }
-    const Camera3D view = camera ? camera->GetCamera3D() : Camera3D{};
+    Camera3D view = camera ? camera->GetCamera3D() : Camera3D{};
     const bool pixelPerfect = view.orthographic && view.pixelPerfect.enabled && view.pixelPerfect.IsValid();
+    const Vector2 size{static_cast<float>(width), static_cast<float>(height)};
+    if (m_temporalEnabled && !pixelPerfect && !m_temporal) {
+        m_temporal = TemporalAntialiasing::Create(m_device);
+    }
+    // Everything drawn into the HDR image goes through the jittered camera, so its depth and colors agree.
+    const bool temporal = m_temporalEnabled && !pixelPerfect && m_temporal;
+    if (temporal) {
+        view = m_temporal->BeginFrame(view, size, camera ? static_cast<const void*>(camera) : &scene);
+    } else {
+        ResetTemporalHistory();
+    }
 
     const PostProcessing* look = PostProcessing::Find(std::array<Scene*, 1>{&scene});
     const bool meter = m_autoExposure && !pixelPerfect && (!view.orthographic || look) &&
@@ -154,7 +173,6 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
     // FXAA reads the finished image, so it is tonemapped into a texture first.
     const bool fxaa = !pixelPerfect && m_fxaaEnabled;
 
-    const Vector2 size{static_cast<float>(width), static_cast<float>(height)};
     RenderStageContext stage{.device = m_device,
                              .context = context,
                              .stage = RenderStage::BeforeOpaque,
@@ -285,6 +303,11 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
 
             m_renderer3D->Begin(context, pass, view);
             DrawScene(*m_renderer3D, scene);
+            if (temporal && m_screenReflections) {
+                if (const std::optional<PreviousFrameData> previous = m_temporal->GetPreviousFrame()) {
+                    m_renderer3D->DrawPreviousFrame(*previous);
+                }
+            }
             m_renderer3D->End();
             if (m_mirrors && m_mirrors->active > 0) {
                 auto mirrorPass = context.BeginRenderPass(pass);
@@ -333,6 +356,9 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
         "Post-processing",
         [&](RenderGraphBuilder& pass) {
             pass.Read(hdr);
+            if (temporal) {
+                pass.Read(depth);
+            }
             if (fxaa) {
                 tonemapped = pass.Create("Tonemapped",
                                          {.width = width, .height = height, .format = m_format, .renderTarget = true});
@@ -342,7 +368,18 @@ void SceneRenderer::Render(RenderContext& context, Scene& scene, Texture* target
             }
         },
         [&](RenderGraphResources& resources) {
-            const Texture& image = *resources.GetTexture(hdr);
+            const Texture* resolved = nullptr;
+            if (temporal) {
+                context.BeginGpuTimer("Temporal antialiasing");
+                // Multisampled depth is drawn again as one sample, or given as the ambient occlusion drew it.
+                const Texture* sceneDepth =
+                    m_sampleCount == 1 ? resources.GetTexture(depth) : m_renderer3D->RenderCameraDepth(context);
+                if (sceneDepth) {
+                    resolved = m_temporal->Render(context, *resources.GetTexture(hdr), *sceneDepth, m_temporalSettings);
+                }
+                context.EndGpuTimer();
+            }
+            const Texture& image = resolved ? *resolved : *resources.GetTexture(hdr);
             const Texture* metered =
                 meter ? m_autoExposure->Render(context, image, look ? look->exposureSettings : m_exposureSettings,
                                                Time::GetUnscaledDeltaTime())

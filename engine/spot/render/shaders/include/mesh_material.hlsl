@@ -151,7 +151,7 @@ float4 main(MeshFragmentInput input) : SV_Target0 {
     surface.roughness = FilterSpecularRoughness(roughness * metallicRoughness.g, normalVariance, mipVariance);
     surface.reflectance = lerp(float3(0.04, 0.04, 0.04), albedo.rgb, metalness);
     const float filteredCoatRoughness = FilterSpecularRoughness(surfaceLayer.z, normalVariance, mipVariance);
-    const SurfaceLight light = LightSurface(surface, surfaceLayer.x, surfaceLayer.y, filteredCoatRoughness);
+    const SurfaceLight light = LightSurface(surface, surfaceLayer.x, surfaceLayer.y, filteredCoatRoughness, false);
     SurfacePoint coatSurface = surface;
     coatSurface.roughness = filteredCoatRoughness;
     const float3 scattered = albedo.rgb * (1.0 - metalness);

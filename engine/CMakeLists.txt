@@ -174,6 +174,8 @@ add_library(spot_objects OBJECT
     spot/render/fullscreen_pass.cpp
     spot/render/fxaa.cpp
     spot/render/fxaa.h
+    spot/render/temporal_antialiasing.cpp
+    spot/render/temporal_antialiasing.h
     spot/render/fullscreen_pass.h
     spot/render/font_atlas.cpp
     spot/graphics/graphics_backend.h
@@ -485,6 +487,8 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/mip_downsample.frag.hlsl
     spot/render/shaders/mip_downsample_layer.frag.hlsl
     spot/render/shaders/fxaa.frag.hlsl
+    spot/render/shaders/temporal_antialiasing.frag.hlsl
+    spot/render/shaders/temporal_sharpen.frag.hlsl
     spot/render/shaders/hiz_reduce.frag.hlsl
     spot/render/shaders/world_cull.comp.hlsl
     spot/render/shaders/line.frag.hlsl

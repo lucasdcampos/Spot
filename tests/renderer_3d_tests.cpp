@@ -85,6 +85,37 @@ TEST_CASE("Camera3D maps the near and far planes to depth 0 and 1", "[renderer3d
     CHECK(ToClip(viewProjection, {0.0f, 0.0f, -50.0f}).z == Catch::Approx(1.0f).margin(Tolerance));
 }
 
+TEST_CASE("Camera jitter moves the image by pixels and temporal samples cover the pixel", "[renderer3d][taa]") {
+    for (const bool orthographic : {false, true}) {
+        Camera3D camera;
+        camera.orthographic = orthographic;
+        camera.position = {1.0f, 2.0f, 5.0f};
+        const Spot::Vector2 size{200.0f, 100.0f};
+        const Vector3 point{1.3f, 2.2f, -3.0f};
+        const Vector3 still = ToClip(camera.GetViewProjection(size), point);
+        camera.jitter = {0.25f, -0.5f};
+        const Vector3 moved = ToClip(camera.GetViewProjection(size), point);
+        // Clip space spans two units across the view's pixels, and screen rows go down.
+        CHECK((moved.x - still.x) * size.x * 0.5f == Catch::Approx(0.25f).margin(1e-3f));
+        CHECK((still.y - moved.y) * size.y * 0.5f == Catch::Approx(-0.5f).margin(1e-3f));
+        CHECK(moved.z == Catch::Approx(still.z).margin(Tolerance));
+        CHECK(IsNear(ToClip(camera.GetUnjitteredProjection(size) * camera.GetView(), point), still));
+    }
+    Spot::Vector2 sum;
+    for (std::uint32_t frame = 0; frame < 8; ++frame) {
+        const Spot::Vector2 jitter = Spot::TemporalAntialiasing::GetJitter(frame);
+        CHECK(std::abs(jitter.x) <= 0.5f);
+        CHECK(std::abs(jitter.y) <= 0.5f);
+        CHECK(jitter == Spot::TemporalAntialiasing::GetJitter(frame + 8));
+        for (std::uint32_t other = 0; other < frame; ++other) {
+            CHECK(jitter != Spot::TemporalAntialiasing::GetJitter(other));
+        }
+        sum = sum + jitter;
+    }
+    CHECK(std::abs(sum.x / 8.0f) < 0.07f);
+    CHECK(std::abs(sum.y / 8.0f) < 0.07f);
+}
+
 TEST_CASE("Orthographic cameras see things the same size however far they are", "[renderer3d]") {
     Camera3D camera;
     camera.orthographic = true;

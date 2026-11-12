@@ -43,7 +43,7 @@ SamplerState skyIrradianceSampler : register(s8, space2);
 Texture2D<float> skyOcclusion : register(t9, space2);
 SamplerComparisonState skyOcclusionSampler : register(s9, space2);
 // The view's ambient occlusion, by pixel, white where it is off.
-Texture2D<float> screenOcclusion : register(t10, space2);
+Texture2D<float4> screenOcclusion : register(t10, space2);
 SamplerState screenOcclusionSampler : register(s10, space2);
 // The reflection probes' light: their reflections, blurred for each roughness, in tiles of an atlas (see
 // GetProbeReflection()), and their irradiance as nine spherical harmonics, a row per probe, as the sky's.
@@ -54,6 +54,10 @@ SamplerState probeIrradianceSampler : register(s12, space2);
 // The noise the sky's clouds are shaped from (render/cloud_noise.h), for the shadows they cast.
 Texture2D<float4> cloudNoise : register(t13, space2);
 SamplerState cloudNoiseSampler : register(s13, space2);
+// The view's previous frame, resolved, with the view depth of each pixel in alpha, for screen-space reflections; white,
+// and unused, without them. Sampled textures come before storage buffers in every backend's layout.
+Texture2D<float4> previousScene : register(t14, space2);
+SamplerState previousSceneSampler : register(s14, space2);
 
 // Must match Detail::MaxShadowCascades and Renderer3D::MaxShadowTiles.
 #define MAX_CASCADES 4
@@ -86,10 +90,10 @@ struct Probe {
 // The frame's lights, directional ones first; the view's clusters, each the first of its lights in lightIndices and
 // how many there are; and those lists of lights, by their index in lights. See Detail::BuildLightClusters(). Then the
 // reflection probes, the smallest first, so a probe inside another lights what it holds.
-StructuredBuffer<Light> lights : register(t14, space2);
-StructuredBuffer<uint2> clusters : register(t15, space2);
-StructuredBuffer<uint> lightIndices : register(t16, space2);
-StructuredBuffer<Probe> probes : register(t17, space2);
+StructuredBuffer<Light> lights : register(t15, space2);
+StructuredBuffer<uint2> clusters : register(t16, space2);
+StructuredBuffer<uint> lightIndices : register(t17, space2);
+StructuredBuffer<Probe> probes : register(t18, space2);
 
 cbuffer Lighting : register(b0, space3) {
     float4 ambientColor;
@@ -114,6 +118,13 @@ cbuffer Lighting : register(b0, space3) {
     // them along X and Z, how many clouds wide their noise is, and their edge softness.
     float4 cloudShadow;
     float4 cloudMotion;
+    // Screen-space reflections: the previous frame's view projection, its camera's position (and 1 in w when there is a
+    // previous frame) and forward axis (and the rays' length in w), and the maximum roughness, the thickness, the steps
+    // and the frame index.
+    float4x4 previousViewProjection;
+    float4 previousCamera;
+    float4 previousForward;
+    float4 screenReflections;
 };
 
 // The list of lights that may reach the pixel at the position, at the depth along the camera's forward axis.
@@ -519,7 +530,14 @@ float GetSkyVisibility(float3 position, float3 normal) {
 // The view's ambient occlusion at the pixel, SV_Position.xy, from 1 for none. It is worked out from the camera's
 // depth, which holds only what hides what is behind it, so transparent surfaces leave it out.
 float GetScreenOcclusion(float2 pixel) {
-    return screenOcclusion.SampleLevel(screenOcclusionSampler, pixel / clusterDepth.zw, 0.0);
+    return screenOcclusion.SampleLevel(screenOcclusionSampler, pixel / clusterDepth.zw, 0.0).r;
+}
+
+// Only the directional light selected for the camera's shadow map owns the contact mask. Reflections and views
+// without occlusion bind white, preserving their lighting and avoiding another texture slot.
+float GetScreenContactShadow(float2 pixel, Light light) {
+    return light.positionAndType.w < 0.5 && light.cone.z >= 0.0
+               ? screenOcclusion.SampleLevel(screenOcclusionSampler, pixel / clusterDepth.zw, 0.0).a : 1.0;
 }
 
 // How much the probe lights the position: fully inside its box, fading in over its blend distance from the box's
@@ -568,6 +586,100 @@ float2 GetEnvironmentBrdf(float perceived, float nv) {
     return float2(-1.04, 1.04) * a004 + r.zw;
 }
 
+// View depths at or beyond this are the sky's in the previous frame.
+static const float PreviousSkyDepth = 50000.0;
+
+float2 GetPreviousUv(float4 clip) {
+    return float2(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
+}
+
+// Marches the reflected ray through the previous frame's depth, at even steps across its screen, and reads the color
+// where it passes just behind a surface. Returns that color and how much to trust it: rays near the screen's edges, near
+// their end, that leave the screen or that hit nothing fall back to the probes and the sky. Rays turn a little each
+// frame by the roughness, which temporal antialiasing averages into glossy reflections.
+float4 TraceScreenReflection(float3 position, float3 direction, float roughness, float2 pixel) {
+    if (previousCamera.w < 0.5 || roughness >= screenReflections.x) {
+        return 0.0;
+    }
+    const float noise =
+        frac(52.9829189 * frac(dot(pixel + screenReflections.w * 5.588238, float2(0.06711056, 0.00583715))));
+    const float turn = frac(noise * 7.0 + 0.5) * 6.2831853;
+    const float3 side = normalize(abs(direction.y) < 0.99 ? cross(direction, float3(0.0, 1.0, 0.0))
+                                                          : cross(direction, float3(1.0, 0.0, 0.0)));
+    const float3 across = cross(direction, side);
+    direction = normalize(direction + (side * cos(turn) + across * sin(turn)) * (roughness * roughness * noise));
+
+    // Rays toward the previous camera end before its near side, past which they would project behind it.
+    const float startDepth = dot(position - previousCamera.xyz, previousForward.xyz);
+    const float toward = dot(direction, previousForward.xyz);
+    float rayLength = previousForward.w;
+    if (toward < 0.0) {
+        rayLength = min(rayLength, max(startDepth - 0.05, 0.0) / -toward);
+    }
+    const float3 end = position + direction * rayLength;
+    const float4 startClip = mul(previousViewProjection, float4(position, 1.0));
+    const float4 endClip = mul(previousViewProjection, float4(end, 1.0));
+    if (startClip.w <= 0.0 || endClip.w <= 0.0) {
+        return 0.0;
+    }
+    const float2 startUv = GetPreviousUv(startClip);
+    const float2 endUv = GetPreviousUv(endClip);
+    // Depth over w and 1 / w are linear across the screen, which gives the ray's depth at any step.
+    const float2 depthOverW =
+        float2(startDepth / startClip.w, dot(end - previousCamera.xyz, previousForward.xyz) / endClip.w);
+    const float2 inverseW = float2(1.0 / startClip.w, 1.0 / endClip.w);
+    const float2 size = clusterDepth.zw;
+    const float pixels = length((endUv - startUv) * size);
+    if (pixels < 2.0) {
+        return 0.0;
+    }
+    const float steps = screenReflections.z;
+    // The first step clears the starting pixel, so surfaces do not hit themselves.
+    const float first = min(1.5 / pixels, 1.0);
+    float before = first;
+    float beforeDepth = startDepth;
+    for (float i = 0.0; i < steps; i += 1.0) {
+        const float t = lerp(first, 1.0, (i + noise) / steps);
+        const float2 uv = lerp(startUv, endUv, t);
+        if (any(uv <= 0.0) || any(uv >= 1.0)) {
+            break;
+        }
+        const float rayDepth = lerp(depthOverW.x, depthOverW.y, t) / lerp(inverseW.x, inverseW.y, t);
+        const float sceneDepth = previousScene.Load(int3(uv * size, 0)).a;
+        const float thickness = screenReflections.y * max(sceneDepth * 0.1, 1.0);
+        // The ray's span since the last step must overlap the surface's assumed thickness, so long steps do not
+        // jump past what they cross.
+        if (sceneDepth < PreviousSkyDepth && rayDepth > sceneDepth && beforeDepth < sceneDepth + thickness) {
+            // Halves back toward the last step in front, to where the ray meets the surface.
+            float low = before;
+            float high = t;
+            [unroll] for (int refine = 0; refine < 4; ++refine) {
+                const float middle = 0.5 * (low + high);
+                const float2 at = lerp(startUv, endUv, middle);
+                const float depthAt = lerp(depthOverW.x, depthOverW.y, middle) / lerp(inverseW.x, inverseW.y, middle);
+                if (depthAt > previousScene.Load(int3(at * size, 0)).a) {
+                    high = middle;
+                } else {
+                    low = middle;
+                }
+            }
+            const float2 hit = lerp(startUv, endUv, high);
+            const float2 border = min(hit, 1.0 - hit);
+            const float edges = saturate(min(border.x, border.y) * 10.0);
+            const float reach = 1.0 - saturate((high - 0.75) * 4.0);
+            return float4(previousScene.SampleLevel(previousSceneSampler, hit, 0.0).rgb, edges * reach);
+        }
+        before = t;
+        beforeDepth = rayDepth;
+    }
+    return 0.0;
+}
+
+// How much of a traced reflection a layer of the roughness takes, fading out toward the maximum.
+float GetScreenReflectionWeight(float roughness) {
+    return saturate((screenReflections.x - roughness) / max(screenReflections.x * 0.35, 1e-3));
+}
+
 // A point of a surface as lighting needs it.
 struct SurfacePoint {
     float3 position;
@@ -598,7 +710,8 @@ struct SurfaceLight {
     float3 clearcoatSurroundings;
 };
 
-SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearcoat, float clearcoatRoughness) {
+SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearcoat, float clearcoatRoughness,
+                           bool contactShadows) {
     transmission = surface.doubleSided ? saturate(transmission) : 0.0;
     clearcoat = saturate(clearcoat);
     const float alpha = surface.roughness * surface.roughness;
@@ -612,9 +725,10 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
         const Lit lit = GetLightOfKind(lights[i], surface.position, surface.normal, toViewer, alpha,
                                        surface.reflectance, surface.doubleSided, false, transmission,
                                        clearcoat, clearcoatRoughness);
-        light.diffuse += lit.diffuse;
-        light.highlights += lit.specular;
-        light.clearcoatHighlights += lit.clearcoat;
+        const float contact = contactShadows ? GetScreenContactShadow(surface.pixel, lights[i]) : 1.0;
+        light.diffuse += lit.diffuse * contact;
+        light.highlights += lit.specular * contact;
+        light.clearcoatHighlights += lit.clearcoat * contact;
     }
     const uint2 cluster = GetCluster(surface.pixel, dot(surface.position - cameraPosition.xyz, viewForward.xyz));
     for (uint j = 0; j < cluster.y; ++j) {
@@ -664,6 +778,13 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
             skyReflections.SampleLevel(skyReflectionsSampler, mirrored, surface.roughness * skyLighting.y).rgb * sky +
             covered;
     }
+    // What the screen shows replaces the probes' and sky's reflections where a ray finds it. One ray serves the base
+    // and the coat, traced for the smoother of them.
+    const float tracedRoughness =
+        clearcoat > 0.0 ? min(surface.roughness, clamp(clearcoatRoughness, 0.05, 1.0)) : surface.roughness;
+    const float4 traced = TraceScreenReflection(surface.position, mirrored, tracedRoughness, surface.pixel);
+    light.reflectedSurroundings =
+        lerp(light.reflectedSurroundings, traced.rgb, traced.a * GetScreenReflectionWeight(surface.roughness));
     const float nv = saturate(dot(seenNormal, toViewer));
     // The lacquer layer reflects its own sharp surroundings, blurred for its roughness, over what the base layer
     // reflected.
@@ -687,6 +808,7 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
                     (skyVisible * coatRemaining) +
                 skyBounce.rgb * ((1.0 - skyVisible) * coatRemaining);
         }
+        coatSurroundings = lerp(coatSurroundings, traced.rgb, traced.a * GetScreenReflectionWeight(coatRoughness));
         const float2 coatBrdf = GetEnvironmentBrdf(coatRoughness, nv);
         light.clearcoatSurroundings = coatSurroundings * ((0.04 * coatBrdf.x + coatBrdf.y) * clearcoat);
     }
@@ -708,6 +830,10 @@ SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearc
     light.environmentReflectance =
         singleScattering + singleScattering * average * (1.0 - kept) / (1.0 - (1.0 - kept) * average);
     return light;
+}
+
+SurfaceLight LightSurface(SurfacePoint surface, float transmission, float clearcoat, float clearcoatRoughness) {
+    return LightSurface(surface, transmission, clearcoat, clearcoatRoughness, true);
 }
 
 SurfaceLight LightSurface(SurfacePoint surface) {

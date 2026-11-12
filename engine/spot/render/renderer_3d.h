@@ -30,6 +30,32 @@ class Model;
 class RenderWorld;
 struct Material;
 
+struct ScreenReflectionSettings {
+    static constexpr std::uint32_t MaxSteps = 32;
+    // Reflects what the view's previous frame shows on smooth surfaces, over the reflection probes and the sky, which
+    // still reflect what it misses: what is off screen, hidden or beyond maxDistance.
+    bool enabled = false;
+    // Rougher surfaces reflect their probes and the sky only; reflections fade out up to it.
+    float maxRoughness = 0.45f;
+    // In world units.
+    float maxDistance = 40.0f;
+    // How far behind what the depth holds a ray still hits it, in world units at a distance of 10 units from the
+    // camera and in proportion beyond, since depth is coarser there.
+    float thickness = 0.4f;
+    // Samples along each ray, up to MaxSteps.
+    std::uint32_t steps = 16;
+
+    bool operator==(const ScreenReflectionSettings&) const = default;
+};
+
+// The view's previous frame, which screen-space reflections trace and sample: its HDR color with the view depth of
+// each pixel in alpha, as TemporalAntialiasing's history holds it, and the camera it was drawn through, whose jitter is
+// ignored.
+struct PreviousFrameData {
+    const Texture* image = nullptr;
+    Camera3D camera;
+};
+
 struct Renderer3DConfig {
     TextureFilter filter = TextureFilter::Linear;
     // See SamplerDesc::maxAnisotropy; 3D views see most surfaces at an angle.
@@ -82,6 +108,8 @@ struct Renderer3DConfig {
     std::uint32_t skyOcclusionSize = 0;
     // How far it reaches from the camera along the ground, and up and down.
     float skyOcclusionDistance = 64.0f;
+    // In the main view, when given its previous frame (DrawPreviousFrame()); a march over it per smooth pixel.
+    ScreenReflectionSettings screenReflections = {};
 };
 
 struct Renderer3DStats {
@@ -164,6 +192,9 @@ public:
     void DrawSky(const SkyData& sky);
     // Fogs everything drawn in the frame, the sky included; a later call replaces it.
     void DrawFog(const FogData& fog);
+    // Gives screen-space reflections the view's previous frame, of the target's size; without one, or with them off,
+    // surfaces reflect their probes and the sky only. A later call replaces it.
+    void DrawPreviousFrame(const PreviousFrameData& frame);
     // Lights what is inside the probe's box with its capture of the scene, from this frame on when it was captured
     // before, or once End() captured it: one probe a frame, the nearest the camera first, drawing everything drawn in
     // the frame six times, around the probe. See ReflectionProbeData.

@@ -2,6 +2,8 @@
 
 #include "spot/render/ambient_occlusion.h"
 #include "spot/render/bloom.h"
+#include "spot/render/renderer_3d.h"
+#include "spot/render/temporal_antialiasing.h"
 #include "spot/render/tonemapper.h"
 
 #include <cstdint>
@@ -35,6 +37,11 @@ struct RenderingSettings {
     // Grading without a LUT, which only PostProcessing components hold.
     GradingSettings grading = {};
     bool fxaa = false;
+    // See SceneRendererConfig; the maximum quality turns it on.
+    bool temporalAntialiasing = false;
+    TemporalAntialiasingSettings temporal = {};
+    // See SceneRendererConfig; they need temporal antialiasing.
+    ScreenReflectionSettings screenReflections = {};
     // Samples per pixel for multisampled antialiasing: 1, 2, 4 or 8, as the GPU allows.
     std::uint32_t msaaSamples = 4;
     // See Renderer3DConfig.

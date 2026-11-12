@@ -8,6 +8,8 @@
 #include "spot/render/bloom.h"
 #include "spot/render/fxaa.h"
 #include "spot/render/render_stage.h"
+#include "spot/render/renderer_3d.h"
+#include "spot/render/temporal_antialiasing.h"
 #include "spot/render/tonemapper.h"
 #include "spot/scene/rendering/rendering_settings.h"
 
@@ -40,6 +42,12 @@ struct SceneRendererConfig {
     BloomSettings bloom = {};
     // Smooths the steps of edges after tonemapping, next to multisampling or instead of it; see Fxaa.
     bool fxaa = false;
+    // Jitters the camera and accumulates frames, resolving the shimmer of highlights and foliage that multisampling
+    // leaves; see TemporalAntialiasing. Not for pixel-perfect cameras, which it leaves out.
+    bool temporalAntialiasing = false;
+    TemporalAntialiasingSettings temporalSettings = {};
+    // See Renderer3DConfig; they read temporal antialiasing's history, so only show with it on.
+    ScreenReflectionSettings screenReflections = {};
     // See Renderer3DConfig.
     std::uint32_t shadowMapSize = 2048;
     std::uint32_t shadowCascadeCount = 4;
@@ -77,10 +85,16 @@ public:
     void SetBloom(const BloomSettings& bloom) { m_bloomSettings = bloom; }
     bool IsFxaaEnabled() const { return m_fxaaEnabled; }
     void SetFxaaEnabled(bool enabled) { m_fxaaEnabled = enabled; }
+    bool IsTemporalAntialiasingEnabled() const { return m_temporalEnabled; }
+    void SetTemporalAntialiasingEnabled(bool enabled) { m_temporalEnabled = enabled; }
+    const TemporalAntialiasingSettings& GetTemporalSettings() const { return m_temporalSettings; }
+    void SetTemporalSettings(const TemporalAntialiasingSettings& settings) { m_temporalSettings = settings; }
     const DisplayAdjustments& GetDisplayAdjustments() const { return m_adjustments; }
     void SetDisplayAdjustments(const DisplayAdjustments& adjustments) { m_adjustments = adjustments; }
     // Call after a cinematic cut too small for automatic camera-cut detection.
     void ResetExposure();
+    // Drops temporal antialiasing's history, after a cut its depth comparison could miss.
+    void ResetTemporalHistory();
 
     // Draws the scene into the target, or the window when null. Runs its hooks before the scene hooks at each stage.
     void Render(RenderContext& context, Scene& scene, Texture* target = nullptr);
@@ -101,6 +115,9 @@ private:
     GradingSettings m_grading;
     BloomSettings m_bloomSettings;
     bool m_fxaaEnabled;
+    bool m_temporalEnabled;
+    TemporalAntialiasingSettings m_temporalSettings;
+    bool m_screenReflections;
     bool m_autoExposureEnabled;
     AutoExposureSettings m_exposureSettings;
     DisplayAdjustments m_adjustments;
@@ -114,6 +131,8 @@ private:
     std::unique_ptr<Bloom> m_bloom;
     std::unique_ptr<Fxaa> m_fxaa;
     std::unique_ptr<AutoExposure> m_autoExposure;
+    // Made the first time a frame asks for it.
+    std::unique_ptr<TemporalAntialiasing> m_temporal;
     // Describes each frame, and keeps its HDR, depth and other targets from frame to frame, at the frame's size.
     RenderGraph m_graph;
     bool m_warnedNoCamera = false;

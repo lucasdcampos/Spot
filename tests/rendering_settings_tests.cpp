@@ -13,6 +13,13 @@ TEST_CASE("Maximum rendering quality reaches the scene renderer", "[settings]") 
     CHECK(config.skyOcclusionSize == 1024);
     CHECK(config.skyOcclusionDistance == 128.0f);
     CHECK(config.ambientOcclusion.enabled);
+    CHECK(config.ambientOcclusion.slices == Spot::AmbientOcclusionSettings::MaxSlices);
+    CHECK(config.ambientOcclusion.steps == Spot::AmbientOcclusionSettings::MaxSteps);
+    CHECK(config.ambientOcclusion.contactShadows);
+    CHECK(config.ambientOcclusion.contactSteps == Spot::AmbientOcclusionSettings::MaxContactSteps);
+    CHECK(config.temporalAntialiasing);
+    CHECK(config.screenReflections.enabled);
+    CHECK(config.screenReflections.steps == Spot::ScreenReflectionSettings::MaxSteps);
     CHECK(config.volumetricClouds);
 }
 
@@ -31,6 +38,50 @@ TEST_CASE("Rendering defaults use AgX and saved tonemappers retain their selecti
         REQUIRE(loaded);
         CHECK(loaded->sections.rendering.tonemapping.op == op);
     }
+}
+
+TEST_CASE("GTAO quality and contact controls survive saved rendering settings", "[settings][gtao]") {
+    Spot::GameSettings settings;
+    settings.sections.rendering.ambientOcclusion = {.enabled = true,
+                                                    .radius = 0.75f,
+                                                    .intensity = 0.8f,
+                                                    .slices = 4,
+                                                    .steps = 6,
+                                                    .thickness = 0.15f,
+                                                    .contactShadows = false,
+                                                    .contactLength = 0.4f,
+                                                    .contactThickness = 0.02f,
+                                                    .contactSteps = 16};
+    const auto loaded = Spot::GameSettings::LoadFromString(settings.SaveToString());
+    REQUIRE(loaded);
+    CHECK(loaded->sections.rendering.ambientOcclusion == settings.sections.rendering.ambientOcclusion);
+    Spot::SceneRendererConfig config;
+    loaded->sections.rendering.Apply(config);
+    CHECK(config.ambientOcclusion == settings.sections.rendering.ambientOcclusion);
+    const auto legacy = Spot::GameSettings::LoadFromString(R"({"format":"spot-game","formatVersion":1})");
+    REQUIRE(legacy);
+    CHECK(legacy->sections.rendering.ambientOcclusion == Spot::RenderingSettings{}.ambientOcclusion);
+}
+
+TEST_CASE("Temporal antialiasing stays off by default and its controls survive saved settings", "[settings][taa]") {
+    CHECK_FALSE(Spot::RenderingSettings{}.temporalAntialiasing);
+    CHECK_FALSE(Spot::RenderingSettings{}.screenReflections.enabled);
+    CHECK_FALSE(Spot::SceneRendererConfig{}.temporalAntialiasing);
+    Spot::GameSettings settings;
+    settings.sections.rendering.temporalAntialiasing = true;
+    settings.sections.rendering.temporal = {.historyWeight = 0.85f, .sharpness = 0.5f};
+    settings.sections.rendering.screenReflections = {
+        .enabled = true, .maxRoughness = 0.3f, .maxDistance = 20.0f, .thickness = 0.2f, .steps = 24};
+    const auto loaded = Spot::GameSettings::LoadFromString(settings.SaveToString());
+    REQUIRE(loaded);
+    CHECK(loaded->sections.rendering.temporalAntialiasing);
+    CHECK(loaded->sections.rendering.temporal == settings.sections.rendering.temporal);
+    CHECK(loaded->sections.rendering.screenReflections == settings.sections.rendering.screenReflections);
+    Spot::SceneRendererConfig config;
+    loaded->sections.rendering.Apply(config);
+    CHECK(config.temporalAntialiasing);
+    CHECK(config.temporalSettings == settings.sections.rendering.temporal);
+    CHECK(config.screenReflections == settings.sections.rendering.screenReflections);
 }
 
 TEST_CASE("Metered exposure defaults and scene controls survive serialization", "[settings][exposure]") {

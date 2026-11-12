@@ -145,6 +145,7 @@ Camera3D ProbeRenderer::GetFaceCamera(const ReflectionProbeData& probe, std::uin
     // The main camera's planes and layers, so a capture holds what the view would show.
     Camera3D faceCamera = camera;
     faceCamera.projectionOverride.reset();
+    faceCamera.jitter = {};
     faceCamera.position = probe.position;
     faceCamera.rotation = Quaternion::LookRotation(CubeFaces[face][0], CubeFaces[face][2]);
     faceCamera.fieldOfView = ToRadians(90.0f);

@@ -22,3 +22,29 @@ without compute retain the sky-based fallback.
 
 Use energy-conserving bloom at a low intensity for a restrained lens glow, and adjust grading after lighting and
 exposure. Keep vignette off while evaluating illumination so it does not obscure dark corners.
+
+Rendering settings use GTAO to ground nearby surfaces in creases. `ambientOcclusionRadius` sets its world-space
+reach, `ambientOcclusionIntensity` its strength, and `ambientOcclusionThickness` restrains the assumed depth of thin
+occluders. Start with the defaults before raising intensity. `ambientOcclusionSlices` and `ambientOcclusionSteps`
+trade GPU time for less noise; the maximum quality selects four slices and eight radial steps per side.
+
+With ambient occlusion enabled, `contactShadows` supplements the sun's shadow map with short screen-space rays.
+`contactShadowLength` controls their reach in meters and `contactShadowThickness` the assumed depth of occluders.
+Small thickness reduces false shadows but can miss thin objects. `contactShadowSteps` defaults to 12 and reaches 16
+at maximum quality. These shadows fade at screen edges and affect the selected sun's direct lighting.
+
+## Temporal antialiasing and reflections
+
+`temporalAntialiasing` jitters the camera a fraction of a pixel each frame and blends the frames, which steadies
+shimmering highlights, thin foliage and distant fences that multisampling leaves. Things that move on their own or
+come into view take the current frame where the depth shows they changed. `temporalHistoryWeight` sets how much of
+the past is kept: higher is smoother, lower responds faster. `temporalSharpness` restores the detail blending softens;
+zero leaves it soft. Call `SceneRenderer::ResetTemporalHistory()` after a cut to a similar view, which the depth
+comparison could take for the same one.
+
+With temporal antialiasing on, `screenReflections` reflects what is on screen in smooth surfaces such as wet floors,
+polished metal and car paint, over the reflection probes and the sky. Surfaces rougher than
+`screenReflectionRoughness` reflect probes and the sky only. `screenReflectionDistance` limits how far rays reach in
+meters, `screenReflectionThickness` how deep an object is assumed to be, and `screenReflectionSteps` trades GPU time for
+fewer missed hits. What is off screen or hidden falls back to the probes, so place probes where reflections matter.
+The maximum quality turns both on.

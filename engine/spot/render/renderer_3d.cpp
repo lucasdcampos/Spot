@@ -153,6 +153,12 @@ struct LightingUniforms {
     Color skyBounce;
     // The sky's clouds, which shade surfaces from the sun and the moon.
     std::array<Vector4, 2> cloudShadow;
+    // Screen-space reflections: the previous frame's view projection, its camera's position (and 1 when there is a
+    // previous frame) and forward axis (and the rays' length), and the maximum roughness, thickness, steps and frame.
+    Matrix4 previousViewProjection;
+    Vector4 previousCamera;
+    Vector4 previousForward;
+    Vector4 screenReflections;
 };
 
 // Ambient lights are summed. Past MaxLights, the other lights that matter least to what is near the camera are dropped.
@@ -257,6 +263,8 @@ struct Renderer3D::Impl {
     std::vector<LightData> lights;
     std::vector<ReflectionProbeData> probeData;
     std::optional<SkyData> skyData;
+    std::optional<PreviousFrameData> previousFrame;
+    std::uint32_t frameIndex = 0;
     std::optional<Detail::SkyLighting> skyLighting;
     // Of the camera's rotation and projection only, which turns directions into clip-space positions, and back.
     Matrix4 skyViewProjection;
@@ -339,11 +347,20 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
         state.context->EndGpuTimer();
     }
     const Texture* occlusion = nullptr;
-    if (main && ambientOcclusion && state.config.ambientOcclusion.intensity > 0.0f) {
+    if (main && ambientOcclusion &&
+        (state.config.ambientOcclusion.intensity > 0.0f || state.config.ambientOcclusion.contactShadows)) {
         state.context->BeginGpuTimer("Ambient occlusion");
         if (const Texture* depth = meshes.RenderCameraDepth(*state.context)) {
             cameraDepthDrawn = true;
-            occlusion = ambientOcclusion->Render(*state.context, *depth, state.camera, state.config.ambientOcclusion);
+            Vector3 toLight;
+            for (std::size_t i = 0; i < selected.lights.size(); ++i) {
+                if (selected.lights[i]->type == LightType::Directional && selected.shadows[i] >= 0.0f) {
+                    toLight = -selected.lights[i]->direction;
+                    break;
+                }
+            }
+            occlusion =
+                ambientOcclusion->Render(*state.context, *depth, state.camera, state.config.ambientOcclusion, toLight);
         }
         state.context->EndGpuTimer();
     }
@@ -458,6 +475,13 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
                                     const Detail::ShadowUniforms& shadowUniforms, bool main, const Texture* occlusion) {
     pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera));
     const Vector3 forward = state.camera.GetForward();
+    const ScreenReflectionSettings& reflections = state.config.screenReflections;
+    const PreviousFrameData* previous =
+        main && reflections.enabled && previousFrame && previousFrame->image &&
+                previousFrame->image->GetWidth() == static_cast<std::uint32_t>(state.viewSize.x) &&
+                previousFrame->image->GetHeight() == static_cast<std::uint32_t>(state.viewSize.y)
+            ? &*previousFrame
+            : nullptr;
     const LightingUniforms lighting{
         .ambient = selected.ambient,
         .cameraPosition = Detail::ToVector4(state.camera.position, 1.0f),
@@ -470,6 +494,16 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
         .probeAtlas = probes.GetAtlasUniforms(),
         .skyBounce = sky.IsLit() && skyLighting ? skyLighting->bounce : Color::Black,
         .cloudShadow = sky.GetCloudShadowUniforms(skyData ? &*skyData : nullptr),
+        .previousViewProjection =
+            previous ? previous->camera.GetUnjitteredProjection(state.viewSize) * previous->camera.GetView()
+                     : Matrix4{},
+        .previousCamera = previous ? Detail::ToVector4(previous->camera.position, 1.0f) : Vector4{},
+        .previousForward =
+            previous ? Detail::ToVector4(previous->camera.GetForward(), std::max(reflections.maxDistance, 0.0f))
+                     : Vector4{},
+        .screenReflections = {std::clamp(reflections.maxRoughness, 0.0f, 1.0f), std::max(reflections.thickness, 0.001f),
+                              static_cast<float>(std::clamp(reflections.steps, 1u, ScreenReflectionSettings::MaxSteps)),
+                              static_cast<float>(frameIndex % 64)},
     };
     pass.PushFragmentUniforms(0, lighting);
     if (lightBuffer && clusterBuffer && lightIndexBuffer) {
@@ -482,6 +516,7 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
     shadows.Bind(pass);
     sky.Bind(pass);
     pass.BindFragmentTexture(10, occlusion ? *occlusion : *state.whiteTexture, *state.clampSampler);
+    pass.BindFragmentTexture(14, previous ? *previous->image : *state.whiteTexture, *state.clampSampler);
     probes.Bind(pass, main);
     // The surfaces' own texture slots, white until a surface binds its own.
     for (const std::uint32_t slot : {0u, 3u, 4u, 5u, 6u}) {
@@ -528,6 +563,7 @@ void Renderer3D::Begin(RenderContext& context, const RenderPassDesc& target, con
     m_impl->lights.clear();
     m_impl->probeData.clear();
     m_impl->skyData.reset();
+    m_impl->previousFrame.reset();
     m_impl->cameraDepthDrawn = false;
 }
 
@@ -547,6 +583,7 @@ void Renderer3D::End() {
     Profiler::Count("Shadow draw calls", state.stats.shadowDrawCalls);
     state.context = nullptr;
     ++state.endCount;
+    ++m_impl->frameIndex;
     m_impl->worlds.ReleaseUnused();
 }
 
@@ -572,6 +609,11 @@ void Renderer3D::DrawSky(const SkyData& sky) {
 void Renderer3D::DrawFog(const FogData& fog) {
     SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
     m_impl->state.fog = fog;
+}
+
+void Renderer3D::DrawPreviousFrame(const PreviousFrameData& frame) {
+    SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
+    m_impl->previousFrame = frame;
 }
 
 void Renderer3D::DrawReflectionProbe(const ReflectionProbeData& probe) {

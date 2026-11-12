@@ -391,16 +391,27 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 **Ambient occlusion** (`Renderer3DConfig::ambientOcclusion`, `AmbientOcclusion`) darkens all three in creases,
 corners and where things touch, on top of the materials' occlusion maps. Before the lit pass, `End()` draws the
 camera's depth (`MeshBatcher::RenderCameraDepth()`, which `RenderCameraDepth()` then gives as it is) and
-`AmbientOcclusion` works out the occlusion of each pixel from it, scalable ambient obscurance (McGuire et al. 2012):
-points on a spiral within `radius` of the pixel, the spiral turned differently at each pixel, compared with the plane
-of the pixel's surface, whose normal the depth gives too, then blurred along each axis across pixels at about the
-same depth. Opaque surfaces read it by pixel (`GetScreenOcclusion()`, which `ShadeOpaqueSurface()` multiplies their
+`AmbientOcclusion` integrates cosine-weighted horizons in view-space slices (GTAO), with squared radial steps on
+both sides. Depth neighbors closest to the receiving plane reconstruct geometric normals. Each slice is normalized
+by its open horizon so finite angular sampling does not darken tilted planes. World-space radius falloff, a receiving
+plane bias and an assumed occluder thickness restrain silhouette halos. A full-resolution RGBA8 target holds AO in
+red, an octahedral view normal in green/blue and contact visibility in alpha. Two separable reconstruction passes
+weight neighbors by normal agreement and symmetric receiving-plane distance, preserving foreground edges.
+`AmbientOcclusionSettings` clamps sampling to four slices/eight steps per side; maximum quality selects both limits.
+Opaque surfaces read it by pixel (`GetScreenOcclusion()`, which `ShadeOpaqueSurface()` multiplies their
 occlusion by); transparent ones, which the depth does not hold, do not. Light bounces between the surfaces of a crease
 before it leaves, which occlusion alone leaves out, so the light surfaces scatter is darkened less the brighter they
 are (`GetDiffuseOcclusion()`, Jimenez et al. 2016): a white crease stays light, a dark one goes dark. Occlusion also hides more of the reflections
 of smooth surfaces and at grazing angles (`GetReflectionOcclusion()`). Only what the camera's depth holds hides
 anything, so custom surfaces take part through `CustomSurface::DrawDepth()`, as they cover the sky through
 `DrawShadow()`.
+
+Contact shadows march short view-space rays toward the directional light selected for cascaded shadows, using
+the same depth and output. Independent length, depth-thickness and step controls bound the cost (12 steps by
+default, maximum 16). Receiving-plane rejection prevents flat-surface self-shadowing; ray ends and screen borders
+fade. Only that light's direct diffuse/specular/clearcoat lobes read alpha (`GetScreenContactShadow`), never ambient
+illumination or other lights. Transparent materials omit it, and custom opaque shaders can use the shared helper.
+Probe views and disabled AO bind white. Screen-space depth still cannot represent hidden/back-face geometry.
 
 The gray-card lighting regression measures a neutral 0.18-albedo surface under the default clear sky, with AO,
 sky occlusion and directional shadows. Linear 8-bit luminance on the GTX 1660 is approximately 46.1 in the open,
@@ -514,8 +525,8 @@ multisampled where the GPU allows). A tonemapper turns it into the target's colo
 go over it (`UiSystem::DrawUi()`, which calls each active component's `OnDrawUi()` in pixels from the view's
 bottom-left corner). An application's `RenderModule` (`scene/rendering/render_module.h`) draws its active scene this way
 unless `RenderModuleConfig::drawScene` is off; the editor's game view uses the same renderer. Each frame is a render graph (see
-[Render graphs](#render-graphs)): scene, sprites, particles, post-processing, FXAA and interface passes, whose
-HDR, depth and tonemapped targets the graph keeps at the frame's size.
+[Render graphs](#render-graphs)): scene, sprites, particles, post-processing (temporal antialiasing first, when on), FXAA
+and interface passes, whose HDR, depth and tonemapped targets the graph keeps at the frame's size.
 
 ### Render hooks
 
@@ -594,7 +605,8 @@ as an `Rgba8` texture, which keeps its values as they are. `SceneRendererConfig:
 ### The look and the rendering settings
 
 `RenderingSettings::MaximumQuality()` defines the highest built-in quality tier, with 8x MSAA, four 4096-pixel
-shadow cascades over 120 meters, 1024-pixel local shadows and 1024-pixel sky occlusion over 128 meters. AO and
+shadow cascades over 120 meters, 1024-pixel local shadows and 1024-pixel sky occlusion over 128 meters. AO at its
+maximum slices and steps, contact shadows, temporal antialiasing, screen-space reflections at their maximum steps and
 volumetric clouds are enabled. Devices negotiate supported MSAA sample counts when targets are created.
 
 The look of a game comes from the first active `PostProcessing` component in the scene: its tonemapper and exposure,
@@ -622,6 +634,48 @@ Multisampling smooths the edges of what is drawn into the HDR image, where the G
 does not reach, such as thin highlights and the edges inside textures, after tonemapping, for little cost and a
 slightly softer image: `SceneRendererConfig::fxaa`, `SceneRenderer::SetFxaaEnabled()` and `ViewportOptions::fxaa`
 turn it on, next to multisampling or instead of it. The interfaces are drawn after it, so text stays sharp.
+
+`TemporalAntialiasing` (`SceneRendererConfig::temporalAntialiasing`, off by default, on at maximum quality) resolves
+what neither reaches: specular shimmer, alpha-tested foliage and the noise of screen-space effects. `BeginFrame()` gives
+the camera `Camera3D::jitter`, an offset of a fraction of a pixel from an eight-sample Halton (2, 3) sequence, which
+`GetProjection()` applies over any projection override; `GetUnjitteredProjection()` leaves it out. Everything drawn into
+the HDR image goes through the jittered camera, render hooks included, so depth and color agree; reflection probe faces
+and planar mirrors clear it. Shadow cascades are fit from the field of view, not the projection, so they do not shimmer.
+
+The resolve runs before metering, bloom and tonemapping, on the resolved single-sample HDR image and single-sample
+camera depth: the depth target itself without multisampling, `Renderer3D::RenderCameraDepth()` with it (drawn already
+when ambient occlusion is on). Motion comes from reprojecting each pixel's depth through camera-relative matrices into
+the previous unjittered camera; it is taken from the nearest depth in the 3x3 neighborhood, so the edges of what is in
+front move with it. History is sampled with five-tap Catmull-Rom and clipped toward the variance box of the current
+neighborhood in YCoCg, in a range compressed by `1 / (1 + max(rgb))` that keeps bright pixels from flickering. The
+history's alpha holds each pixel's view depth: where the expected previous depth disagrees with the closest of the four
+reprojected texels by more than 1% plus the pixel's own depth slope, the pixel is a disocclusion or something that moved
+on its own, and takes the current frame. This is what keeps a car followed by a chase camera from smearing, since there
+are no per-object motion vectors yet; parallel motion over a surface at the same depth falls to variance clipping.
+Fast motion takes more of the current frame. A second pass applies contrast-adaptive sharpening (`sharpness`), or
+copies at 0, into a separate texture so it never feeds back, restoring the scene's alpha over history's depth.
+History resets for a different camera identity, a changed projection or size, or `SceneRenderer::ResetTemporalHistory()`.
+Transparent surfaces are not in the depth and reproject with what is behind them, which clipping bounds. Pixel-perfect
+views and the editor's scene views (`ViewportRenderer`) do not use it.
+
+### Screen-space reflections
+
+`ScreenReflectionSettings` (`Renderer3DConfig::screenReflections`) reflect the previous frame on smooth surfaces in the
+forward pass: `LightSurface()` traces the mirror direction of each surface smoother than `maxRoughness` through `PreviousFrameData`, given with `Renderer3D::DrawPreviousFrame()`. That is temporal
+antialiasing's history, whose alpha already holds view depth, so tracing needs no depth binding or copy, and its
+camera; `SceneRenderer` passes it when both are on, which is why they need temporal antialiasing. The ray is clipped to
+the previous camera's near side and marched at even steps across the previous screen, its depth interpolated through
+`depth / w` and `1 / w`, which holds for orthographic views too. A step behind the stored depth by less than `thickness`
+(scaled past 10 units, where depth is coarser) is refined by four bisections and read with linear filtering. Confidence
+fades near the screen's edges, toward the ray's end and toward `maxRoughness`; where it is low, the probes' and the sky's
+reflections remain, so what is off screen, hidden or out of reach falls back to them. One ray serves the base layer and
+the clear coat, traced for the smoother. The mirror direction turns by the roughness and a per-frame noise, which
+temporal antialiasing averages into glossy reflections. The previous frame is in HDR before exposure, as the current
+lighting is, and includes last frame's reflections, which gives further bounces over frames.
+
+The previous image is bound at `t14`; the four storage buffers follow at `t15` to `t18`, since sampled textures come
+first in every backend's layout. Probe faces, mirrors and views without it bind white and skip the trace. Moving
+objects are reflected one frame late and things hidden in the previous frame are missing, which the fallback covers.
 
 ## Scene components
 
