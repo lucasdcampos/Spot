@@ -15,6 +15,15 @@
 
 namespace Spot {
 
+namespace {
+
+float GetGroupOpacity(const Entity& entity) {
+    const auto* group = entity.GetComponent<UiGroup>();
+    return group && group->IsEnabled() && !group->IsFaulted() ? std::clamp(group->opacity, 0.0f, 1.0f) : 1.0f;
+}
+
+} // namespace
+
 const UiLayoutEntry* UiSystem::Find(EntityId entity) const {
     const auto found = std::ranges::find(m_entries, entity, &UiLayoutEntry::entity);
     return found == m_entries.end() ? nullptr : &*found;
@@ -42,8 +51,9 @@ void UiSystem::Layout(Vector2 viewSize) {
         const auto& settings = entity.GetComponent<Canvas>()->settings;
         const float scale = ComputeUiScale(settings, viewSize);
         const UiBounds viewport{{}, viewSize};
-        m_entries.push_back({id, id, viewport, viewport, scale});
-        LayoutChildren(entity, id, viewport, viewport, scale);
+        const float opacity = GetGroupOpacity(entity);
+        m_entries.push_back({id, id, viewport, viewport, scale, opacity});
+        LayoutChildren(entity, id, viewport, viewport, scale, opacity);
     }
 }
 
@@ -94,7 +104,8 @@ Vector2 UiSystem::Measure(Entity& entity) {
     return size;
 }
 
-void UiSystem::LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, UiBounds clip, float scale) {
+void UiSystem::LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, UiBounds clip, float scale,
+                              float opacity) {
     auto* group = parent.GetComponent<UiLayoutGroup>();
     if (group && group->IsActiveAndEnabled()) {
         ArrangeUiLayoutGroup(group->settings, {bounds.min / scale, bounds.max / scale}, group->m_sizes,
@@ -105,6 +116,7 @@ void UiSystem::LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, 
         auto* child = &childEntity;
         if (!child->IsActiveInHierarchy() || child->GetComponent<Canvas>())
             return;
+        const float childOpacity = opacity * GetGroupOpacity(*child);
         UiBounds childBounds = bounds;
         if (const auto* rect = child->GetComponent<UiRect>(); rect && rect->IsEnabled() && !rect->IsFaulted()) {
             auto layout = rect->layout;
@@ -124,7 +136,7 @@ void UiSystem::LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, 
                     childBounds = group->m_bounds[static_cast<std::size_t>(found - group->m_children.begin())];
             }
             childBounds = {childBounds.min * scale, childBounds.max * scale};
-            m_entries.push_back({child->GetId(), canvas, childBounds, clip, scale});
+            m_entries.push_back({child->GetId(), canvas, childBounds, clip, scale, childOpacity});
         }
         UiBounds childClip = clip;
         if (auto* scroll = child->GetComponent<UiScrollView>(); scroll && scroll->IsActiveAndEnabled()) {
@@ -132,7 +144,7 @@ void UiSystem::LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, 
             childClip = IntersectUiBounds(clip, childBounds);
             childBounds = scroll->GetContentBounds(childBounds, scale);
         }
-        LayoutChildren(*child, canvas, childBounds, childClip, scale);
+        LayoutChildren(*child, canvas, childBounds, childClip, scale, childOpacity);
     });
 }
 
@@ -169,9 +181,14 @@ void UiSystem::DrawUi(Renderer2D& renderer, Vector2 viewSize) {
             });
     }
     for (const auto& entry : GetEntries()) {
+        // Faded out, nothing of it would show.
+        if (entry.opacity <= 0.0f)
+            continue;
+        renderer.SetOpacity(entry.opacity);
         if (auto* entity = scene.GetEntity(entry.entity))
             entity->ForEachComponent<Component>(draw);
     }
+    renderer.SetOpacity(1.0f);
     renderer.SetScissor({0, 0, static_cast<std::int32_t>(viewSize.x), static_cast<std::int32_t>(viewSize.y)});
 }
 } // namespace Spot

@@ -76,6 +76,9 @@ public:
     // Draws what follows through the transform, applied before the view projection Begin() was given, such as to
     // place world text or lift sprites along Z; quads queued before it are drawn first. Begin() resets it.
     void SetTransform(const Matrix4& transform);
+    // Multiplies the alpha of everything drawn after it, as a widget's fading group; Begin() puts it back to 1.
+    void SetOpacity(float opacity) { m_opacity = opacity; }
+    float GetOpacity() const { return m_opacity; }
     // Whether Begin() was given a 3D view, where what is drawn keeps its depth.
     bool IsDrawingInWorld() const { return m_worldDepth; }
 
@@ -111,6 +114,7 @@ private:
     // As Begin() set it, before SetTransform().
     Matrix4 m_baseViewProjection;
     bool m_worldDepth = false;
+    float m_opacity = 1.0f;
     PixelPerfectSettings m_pixelPerfect;
     std::optional<ScissorRect> m_scissor;
     Renderer2DStats m_stats;

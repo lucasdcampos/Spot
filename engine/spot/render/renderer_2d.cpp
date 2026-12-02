@@ -66,6 +66,7 @@ void Renderer2D::Begin(RenderPass& pass, const Camera2D& camera, Vector2 viewSiz
     m_baseViewProjection = m_viewProjection;
     m_worldDepth = false;
     m_pixelPerfect = camera.pixelPerfect;
+    m_opacity = 1.0f;
     m_batch.Clear();
     m_stats = {};
     m_scissor.reset();
@@ -78,6 +79,7 @@ void Renderer2D::Begin(RenderPass& pass, const Matrix4& viewProjection) {
     m_baseViewProjection = viewProjection;
     m_worldDepth = true;
     m_pixelPerfect = {};
+    m_opacity = 1.0f;
     m_batch.Clear();
     m_stats = {};
     m_scissor.reset();
@@ -117,6 +119,7 @@ void Renderer2D::DrawRotatedQuad(Vector2 position, Vector2 size, float rotation,
     SPOT_ASSERT(m_pass, "Draw calls must come between Begin() and End()");
     if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid())
         position = m_pixelPerfect.SnapQuad(position, size);
+    color.a *= m_opacity;
     m_batch.AddQuad(position, size, rotation, nullptr, color);
 }
 
@@ -125,6 +128,7 @@ void Renderer2D::DrawRotatedQuad(Vector2 position, Vector2 size, float rotation,
     SPOT_ASSERT(m_pass, "Draw calls must come between Begin() and End()");
     if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid())
         position = m_pixelPerfect.SnapQuad(position, size);
+    tint.a *= m_opacity;
     m_batch.AddQuad(position, size, rotation, &texture, tint, region);
 }
 
@@ -136,6 +140,7 @@ void Renderer2D::DrawString(const Font& font, std::string_view text, Vector2 pos
 void Renderer2D::DrawGlyphs(const Font& font, std::span<const GlyphQuad> glyphs, Vector2 position, Color color,
                             float scale) {
     SPOT_ASSERT(m_pass, "Draw calls must come between Begin() and End()");
+    color.a *= m_opacity;
     for (const auto& glyph : glyphs) {
         const Vector2 center = position + (glyph.min + glyph.max) * (scale / 2.0f);
         const Vector2 size = (glyph.max - glyph.min) * scale;

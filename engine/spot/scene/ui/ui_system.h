@@ -22,6 +22,8 @@ struct UiLayoutEntry {
     UiBounds bounds;
     UiBounds clip;
     float scale = 1.0f;
+    // The product of the opacities of the UiGroups on it and above it.
+    float opacity = 1.0f;
 };
 
 // Layout is transient and holds ids, so scene edits and game reloads cannot leave dangling pointers.
@@ -40,7 +42,7 @@ private:
     Vector2 Measure(Entity& entity);
     Vector2 GetPreferredSize(EntityId entity) const;
     std::vector<std::pair<EntityId, Vector2>> m_preferred;
-    void LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, UiBounds clip, float scale);
+    void LayoutChildren(Entity& parent, EntityId canvas, UiBounds bounds, UiBounds clip, float scale, float opacity);
     Vector2 m_viewSize;
     std::vector<UiLayoutEntry> m_entries;
     struct CanvasEntry {
