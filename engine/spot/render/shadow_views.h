@@ -1,5 +1,6 @@
 #pragma once
 
+#include "spot/core/math/bounds.h"
 #include "spot/core/math/matrix.h"
 #include "spot/core/math/vector.h"
 #include "spot/render/camera_3d.h"
@@ -31,6 +32,11 @@ std::array<float, MaxShadowCascades> GetCascadeEnds(float nearPlane, float shado
 // a sphere around that slice of the view, so its size does not change as the camera turns, and it moves in steps of
 // whole texels, so shadow edges do not crawl as the camera moves. Its depth only spans that sphere: the passes that
 // draw it clamp the depth of casters closer to the light instead of clipping them.
+// The smallest sphere around the slice of the camera's view between two view distances, its radius rounded up a little
+// so it does not change at every small change of the slice.
+BoundingSphere GetCascadeBounds(const Camera3D& camera, float aspectRatio, float nearDistance, float farDistance);
+// A cascade holding the sphere, from a light shining in the direction; see GetCascadeView().
+ShadowView GetCascadeView(const BoundingSphere& bounds, Vector3 lightDirection, std::uint32_t mapSize);
 ShadowView GetCascadeView(const Camera3D& camera, float aspectRatio, float nearDistance, float farDistance,
                           Vector3 lightDirection, std::uint32_t mapSize);
 

@@ -35,6 +35,9 @@ struct AmbientOcclusionSettings {
     float contactLength = 0.25f;
     float contactThickness = 0.03f;
     std::uint32_t contactSteps = 12;
+    // Works out occlusion and contact shadows for every other pixel along each axis, a quarter of the pixels, then
+    // brings them to every pixel by depth, for about a quarter of the cost; edges of thin things soften a little.
+    bool halfResolution = false;
 
     bool operator==(const AmbientOcclusionSettings&) const = default;
 };
@@ -61,10 +64,13 @@ private:
     GraphicsDevice* m_device = nullptr;
     std::unique_ptr<FullscreenPass> m_occlusionPass;
     std::unique_ptr<FullscreenPass> m_blurPass;
+    std::unique_ptr<FullscreenPass> m_upsamplePass;
     std::unique_ptr<Sampler> m_sampler;
     // The occlusion, and the same blurred along one axis, which the other axis blurs back into it.
     std::unique_ptr<Texture> m_occlusion;
     std::unique_ptr<Texture> m_blurred;
+    // At half resolution, the occlusion brought to the depth's size.
+    std::unique_ptr<Texture> m_upsampled;
 };
 
 } // namespace Spot

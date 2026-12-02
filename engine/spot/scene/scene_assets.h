@@ -10,6 +10,7 @@ namespace Spot {
 class AssetManager;
 class Scene;
 
+// Prefabs, and the heightmaps of scenes' terrains.
 void RegisterSceneAssets(AssetManager& assets);
 
 // Scenes are not shared assets: each call makes a new scene from the asset, whose asset references load through the

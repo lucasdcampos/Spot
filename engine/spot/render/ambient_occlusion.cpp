@@ -9,6 +9,7 @@
 
 #include "ambient_occlusion.frag.h"
 #include "ambient_occlusion_blur.frag.h"
+#include "ambient_occlusion_upsample.frag.h"
 
 #include <algorithm>
 #include <array>
@@ -44,9 +45,11 @@ std::unique_ptr<AmbientOcclusion> AmbientOcclusion::Create(GraphicsDevice& devic
         FullscreenPass::Create(device, Detail::Shaders::AmbientOcclusionFrag, {.targetFormat = TextureFormat::Rgba8});
     occlusion->m_blurPass = FullscreenPass::Create(device, Detail::Shaders::AmbientOcclusionBlurFrag,
                                                    {.targetFormat = TextureFormat::Rgba8});
+    occlusion->m_upsamplePass = FullscreenPass::Create(device, Detail::Shaders::AmbientOcclusionUpsampleFrag,
+                                                       {.targetFormat = TextureFormat::Rgba8});
     // The shaders load texels; filtering would blend depths across edges.
     occlusion->m_sampler = device.CreateSampler({.filter = TextureFilter::Nearest});
-    if (!occlusion->m_occlusionPass || !occlusion->m_blurPass || !occlusion->m_sampler) {
+    if (!occlusion->m_occlusionPass || !occlusion->m_blurPass || !occlusion->m_upsamplePass || !occlusion->m_sampler) {
         Log::GetEngineLogger().Error("Could not create ambient occlusion");
         return nullptr;
     }
@@ -60,8 +63,13 @@ const Texture* AmbientOcclusion::Render(RenderContext& context, const Texture& d
     if (width == 0 || height == 0) {
         return nullptr;
     }
-    if (!m_occlusion || m_occlusion->GetWidth() != width || m_occlusion->GetHeight() != height) {
-        const TextureDesc desc{.width = width, .height = height, .format = TextureFormat::Rgba8, .renderTarget = true};
+    // Pixels of the depth per texel of the occlusion along each axis.
+    const std::uint32_t scale = settings.halfResolution ? 2 : 1;
+    const std::uint32_t occlusionWidth = (width + scale - 1) / scale;
+    const std::uint32_t occlusionHeight = (height + scale - 1) / scale;
+    if (!m_occlusion || m_occlusion->GetWidth() != occlusionWidth || m_occlusion->GetHeight() != occlusionHeight) {
+        const TextureDesc desc{
+            .width = occlusionWidth, .height = occlusionHeight, .format = TextureFormat::Rgba8, .renderTarget = true};
         m_occlusion = m_device->CreateTexture(desc);
         m_blurred = m_device->CreateTexture(desc);
         if (!m_occlusion || !m_blurred) {
@@ -69,8 +77,16 @@ const Texture* AmbientOcclusion::Render(RenderContext& context, const Texture& d
             return nullptr;
         }
     }
+    if (scale > 1 && (!m_upsampled || m_upsampled->GetWidth() != width || m_upsampled->GetHeight() != height)) {
+        m_upsampled = m_device->CreateTexture(
+            {.width = width, .height = height, .format = TextureFormat::Rgba8, .renderTarget = true});
+        if (!m_upsampled) {
+            return nullptr;
+        }
+    }
     SPOT_PROFILE_SCOPE("AmbientOcclusion::Render");
     const Vector2 size{static_cast<float>(width), static_cast<float>(height)};
+    const Vector2 occlusionSize{static_cast<float>(occlusionWidth), static_cast<float>(occlusionHeight)};
     const Matrix4 projection = camera.GetProjection(size);
     const Matrix4 inverseProjection = Inverse(projection);
     const float orthographic = camera.orthographic ? 1.0f : 0.0f;
@@ -89,7 +105,7 @@ const Texture* AmbientOcclusion::Render(RenderContext& context, const Texture& d
                               orthographic},
                    .quality = {static_cast<float>(std::clamp(settings.slices, 1u, AmbientOcclusionSettings::MaxSlices)),
                                static_cast<float>(std::clamp(settings.steps, 1u, AmbientOcclusionSettings::MaxSteps)),
-                               std::max(settings.thickness, 0.001f), 0.0f},
+                               std::max(settings.thickness, 0.001f), static_cast<float>(scale)},
                    .contactDirection = {toLight.x, toLight.y, toLight.z,
                                         contacts ? std::max(settings.contactLength, 0.0f) : 0.0f},
                    .contactParams = {std::max(settings.contactThickness, 0.001f),
@@ -104,13 +120,26 @@ const Texture* AmbientOcclusion::Render(RenderContext& context, const Texture& d
         auto pass = context.BeginRenderPass({.target = across ? m_blurred.get() : m_occlusion.get()});
         pass.PushFragmentUniforms(
             0, BlurUniforms{.inverseProjection = inverseProjection,
-                            .stepAndSize = {across ? 1.0f : 0.0f, across ? 0.0f : 1.0f, size.x, size.y},
-                            .params = {radius, 0.0f, 0.0f, 0.0f}});
+                            .stepAndSize = {across ? 1.0f : 0.0f, across ? 0.0f : 1.0f, occlusionSize.x,
+                                            occlusionSize.y},
+                            .params = {radius, static_cast<float>(scale), size.x, size.y}});
         const std::array inputs{FullscreenInput{across ? m_occlusion.get() : m_blurred.get(), m_sampler.get()},
                                 FullscreenInput{&depth, m_sampler.get()}};
         m_blurPass->Draw(pass, inputs);
     }
-    return m_occlusion.get();
+    if (scale == 1) {
+        return m_occlusion.get();
+    }
+    {
+        auto pass = context.BeginRenderPass({.target = m_upsampled.get()});
+        pass.PushFragmentUniforms(0, BlurUniforms{.inverseProjection = inverseProjection,
+                                                  .stepAndSize = {0.0f, 0.0f, occlusionSize.x, occlusionSize.y},
+                                                  .params = {radius, static_cast<float>(scale), size.x, size.y}});
+        const std::array inputs{FullscreenInput{m_occlusion.get(), m_sampler.get()},
+                                FullscreenInput{&depth, m_sampler.get()}};
+        m_upsamplePass->Draw(pass, inputs);
+    }
+    return m_upsampled.get();
 }
 
 } // namespace Spot

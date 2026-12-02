@@ -65,6 +65,10 @@ struct Material {
     float worldTextureSize = 0.0f;
     // Samples exact texels for pixel art, overriding the renderer's default filtering in all passes.
     bool nearestFiltering = false;
+    // Lies on another surface, as paint, a stain or a decal does: a transparent material drawn over the surface
+    // under it, pulled toward the viewer by the depth format's smallest steps so the two never fight at any
+    // distance, however close their planes. Ignored for opaque and cutout materials.
+    bool decal = false;
 
     void Serialize(Archive& archive);
     friend bool operator==(const Material&, const Material&) = default;

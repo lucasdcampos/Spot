@@ -21,6 +21,17 @@ inline constexpr std::uint32_t CloudNoiseTile = 8;
 //   alpha  weather: smooth noise far wider than a cloud, where clouds gather or thin out
 std::span<const std::uint8_t> GetCloudNoise();
 
+// The side of the square texture of noise for the thin, high layers of clouds, in texels.
+inline constexpr std::uint32_t CloudLayerNoiseSize = 256;
+
+// Noise the high, thin layers of clouds are shaped from, as Rgba8 texels like GetCloudNoise(), tiling and spread
+// evenly from 0 to 1 in each channel.
+//   red    fibers: streaks many times longer than wide, along X, waved across, for cirrus
+//   green  cells: small rounded puffs, sixteen across, for altocumulus
+//   blue   veils: smooth noise, for the even sheets of altostratus and cirrostratus
+//   alpha  patches: smooth noise wider than the rest, where the layers are and where they break up
+std::span<const std::uint8_t> GetCloudLayerNoise();
+
 // The side of the cube of volume noise, in texels.
 inline constexpr std::uint32_t CloudVolumeSize = 32;
 

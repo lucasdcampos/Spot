@@ -169,7 +169,7 @@ const char* GetEntityIcon(const Entity& entity) {
 }
 
 const char* GetComponentIcon(std::string_view typeName) {
-    static constexpr std::array<std::pair<std::string_view, const char*>, 46> Icons{{
+    static constexpr std::array<std::pair<std::string_view, const char*>, 47> Icons{{
         {"Canvas", ICON_FA_DESKTOP},
         {"UiRect", ICON_FA_OBJECT_GROUP},
         {"UiImage", ICON_FA_IMAGE},
@@ -210,6 +210,7 @@ const char* GetComponentIcon(std::string_view typeName) {
         {"SpotLight", ICON_FA_LIGHTBULB},
         {"Sky", ICON_FA_CLOUD_SUN},
         {"Clouds", ICON_FA_CLOUD},
+        {"Weather", ICON_FA_CLOUD_SUN_RAIN},
         {"Fog", ICON_FA_SMOG},
         {"ReflectionProbe", ICON_FA_CUBES},
         {"IrradianceVolume", ICON_FA_CUBES_STACKED},

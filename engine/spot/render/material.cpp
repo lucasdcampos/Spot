@@ -32,6 +32,7 @@ void Material::Serialize(Archive& archive) {
     archive.Field("macroVariation", macroVariation, {.min = 0.0f, .max = 1.0f});
     archive.Field("worldTextureSize", worldTextureSize, {.min = 0.0f, .max = 1000.0f});
     archive.Field("nearestFiltering", nearestFiltering);
+    archive.Field("decal", decal);
 }
 
 } // namespace Spot

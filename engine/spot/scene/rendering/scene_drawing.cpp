@@ -9,6 +9,7 @@
 #include "spot/scene/entity.h"
 #include "spot/scene/particles/particle_system.h"
 #include "spot/scene/rendering/fog.h"
+#include "spot/scene/rendering/terrain.h"
 #include "spot/scene/rendering/irradiance_volume.h"
 #include "spot/scene/rendering/light.h"
 #include "spot/scene/rendering/mesh_renderer.h"
@@ -78,6 +79,13 @@ void DrawScene(Renderer3D& meshes, Scene& scene) {
     scene.ForEachComponent<SurfaceRenderer>([&meshes](const SurfaceRenderer& renderer) {
         if (renderer.GetSurface() && ((meshes.GetCamera().cullingMask >> renderer.GetEntity().GetLayer()) & 1u)) {
             meshes.DrawSurface(*renderer.GetSurface());
+        }
+    });
+    scene.ForEachComponent<Terrain>([&meshes](Terrain& terrain) {
+        if ((meshes.GetCamera().cullingMask >> terrain.GetEntity().GetLayer()) & 1u) {
+            if (TerrainSurface* surface = terrain.GetSurface()) {
+                meshes.DrawSurface(*surface);
+            }
         }
     });
     RenderWorldSystem* world = scene.GetSystem<RenderWorldSystem>();

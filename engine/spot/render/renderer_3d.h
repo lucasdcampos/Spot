@@ -209,6 +209,10 @@ public:
     // before, or once End() captured it: one probe a frame, the nearest the camera first, drawing everything drawn in
     // the frame six times, around the probe. See ReflectionProbeData.
     void DrawReflectionProbe(const ReflectionProbeData& probe);
+    // Lights this renderer's views with the reflection probes and irradiance volume the other renderer captured, as
+    // they were after its last End(), rather than capturing its own, as a view of the same scene from elsewhere, such
+    // as a mirror's, can; null captures its own again. The other renderer must outlive this one's use of it.
+    void UseProbesOf(const Renderer3D* source);
     // Meshes that do not cast shadows are still shadowed by the others.
     // Draws one of the mesh's submeshes, or all of it. Transforms that mirror, with a negative scale, are drawn the
     // right way out.

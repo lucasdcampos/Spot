@@ -9,7 +9,7 @@ cbuffer Occlusion : register(b0, space3) {
     float4 viewSize;
     // World radius, intensity, projected pixels per world unit, orthographic flag.
     float4 params;
-    // Slice count, steps per side, assumed occluder thickness.
+    // Slice count, steps per side, assumed occluder thickness, and pixels of depth per pixel drawn.
     float4 quality;
     // View-space direction to the selected sun, and contact ray length (zero disables it).
     float4 contactDirection;
@@ -145,7 +145,8 @@ float GetContactVisibility(float3 position, float3 normal) {
 }
 
 float4 main(Input input) : SV_Target0 {
-    const int2 pixel = int2(input.position.xy);
+    // At half resolution, every other pixel of the depth stands for the four around it.
+    const int2 pixel = min(int2(input.position.xy) * (int)quality.w, int2(viewSize.xy) - 1);
     if (depth.Load(int3(pixel, 0)) >= 1.0) {
         return float4(1.0, 0.5, 0.5, 1.0);
     }

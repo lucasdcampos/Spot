@@ -47,6 +47,8 @@ ImporterInfo FindImporter(AssetType type) {
         return {&ImportSound, 2};
     case AssetType::Font:
         return {&ImportFont, 2};
+    case AssetType::Heightmap:
+        return {&ImportHeightmap, 1};
     default:
         return {};
     }

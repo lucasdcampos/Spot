@@ -15,6 +15,7 @@ void RegisterPhysicsComponents() {
     RegisterComponent<SphereCollider>("SphereCollider");
     RegisterComponent<CapsuleCollider>("CapsuleCollider");
     RegisterComponent<MeshCollider>("MeshCollider");
+    RegisterComponent<TerrainCollider>("TerrainCollider");
     RegisterComponent<FixedJoint>("FixedJoint");
     RegisterComponent<HingeJoint>("HingeJoint");
     RegisterComponent<DistanceJoint>("DistanceJoint");

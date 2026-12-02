@@ -161,6 +161,74 @@ std::vector<std::uint8_t> MakeCloudNoise() {
     return texels;
 }
 
+// Gradient noise at a point of the texture, from 0 to 1 across it, on a grid of periodX by periodY cells: streaks
+// where one period is much finer than the other. The grid's directions come from the seed; it tiles across the texture.
+float StretchedPerlin(float x, float y, int periodX, int periodY, std::uint32_t seed) {
+    const float px = x * static_cast<float>(periodX);
+    const float py = y * static_cast<float>(periodY);
+    const float cellX = std::floor(px);
+    const float cellY = std::floor(py);
+    const float fx = px - cellX;
+    const float fy = py - cellY;
+    const auto corner = [&](int dx, int dy) {
+        const int gx = ((static_cast<int>(cellX) + dx) % periodX + periodX) % periodX;
+        const int gy = ((static_cast<int>(cellY) + dy) % periodY + periodY) % periodY;
+        const float angle = Random(gx, gy, seed) * 2.0f * std::numbers::pi_v<float>;
+        return std::cos(angle) * (fx - static_cast<float>(dx)) + std::sin(angle) * (fy - static_cast<float>(dy));
+    };
+    const float u = Fade(fx);
+    return std::lerp(std::lerp(corner(0, 0), corner(1, 0), u), std::lerp(corner(0, 1), corner(1, 1), u), Fade(fy));
+}
+
+std::vector<std::uint8_t> MakeCloudLayerNoise() {
+    // Worley() places its cells over a texture of the clouds' noise's size.
+    static_assert(CloudLayerNoiseSize == CloudNoiseSize);
+    constexpr int LayerSize = static_cast<int>(CloudLayerNoiseSize);
+    const std::array cells{MakeGrid(16, 41, false), MakeGrid(32, 42, false)};
+    constexpr auto Texels = static_cast<std::size_t>(LayerSize * LayerSize);
+    std::array<std::vector<float>, 4> channels;
+    for (auto& channel : channels) {
+        channel.resize(Texels);
+    }
+    for (int y = 0; y < LayerSize; ++y) {
+        for (int x = 0; x < LayerSize; ++x) {
+            const auto i = static_cast<std::size_t>(y * LayerSize + x);
+            const float u = (static_cast<float>(x) + 0.5f) / static_cast<float>(LayerSize);
+            const float v = (static_cast<float>(y) + 0.5f) / static_cast<float>(LayerSize);
+            // Fibers wave across their length, and gather into tufts, as ice falling from cirrus is drawn out by the
+            // wind into hooks and strands.
+            const float wave = 0.06f * StretchedPerlin(u, v, 2, 3, 43) + 0.025f * StretchedPerlin(u, v, 5, 6, 44);
+            const float across = v + wave;
+            float fibers = 0.0f;
+            float ridges = 0.0f;
+            float amplitude = 1.0f;
+            for (int octave = 0; octave < 4; ++octave) {
+                const int along = 3 << octave;
+                const int width = 24 << octave;
+                const float n = StretchedPerlin(u, across, along, width, 45 + static_cast<std::uint32_t>(octave));
+                fibers += n * amplitude;
+                ridges += (1.0f - std::abs(n) * 2.0f) * amplitude;
+                amplitude *= 0.55f;
+            }
+            channels[0][i] = fibers + 0.5f * ridges;
+            const float puff = Worley(cells[0], x, y) + 0.25f * Worley(cells[1], x, y);
+            channels[1][i] = puff + 0.25f * StretchedPerlin(u, v, 4, 4, 50);
+            channels[2][i] = StretchedPerlin(u, v, 3, 3, 51) + 0.5f * StretchedPerlin(u, v, 6, 6, 52) +
+                             0.25f * StretchedPerlin(u, v, 12, 12, 53) + 0.125f * StretchedPerlin(u, v, 24, 24, 54);
+            channels[3][i] = StretchedPerlin(u, v, 2, 2, 55) + 0.5f * StretchedPerlin(u, v, 4, 4, 56) +
+                             0.25f * StretchedPerlin(u, v, 8, 8, 57);
+        }
+    }
+    std::vector<std::uint8_t> texels(Texels * 4);
+    for (std::size_t c = 0; c < channels.size(); ++c) {
+        Equalize(channels[c]);
+        for (std::size_t i = 0; i < Texels; ++i) {
+            texels[i * 4 + c] = static_cast<std::uint8_t>(std::lround(channels[c][i] * 255.0f));
+        }
+    }
+    return texels;
+}
+
 constexpr int VolumeSize = static_cast<int>(CloudVolumeSize);
 
 // A grid of period cells along each axis of the volume, wrapping around it, with three numbers for each cell: a
@@ -261,8 +329,8 @@ std::vector<std::uint8_t> MakeCloudVolumeNoise() {
                 const float round = Worley(cells[0], x, y, z) + 0.5f * Worley(cells[1], x, y, z);
                 channels[0][i] = 0.5f * (Perlin(smooth[0], x, y, z) + 0.5f * Perlin(smooth[1], x, y, z)) + round;
                 channels[1][i] = Worley(billows[0], x, y, z) + 0.5f * Worley(billows[1], x, y, z);
-                channels[2][i] = Perlin(swells[0], x, y, z) + 0.5f * Perlin(swells[1], x, y, z) +
-                                 0.25f * Perlin(swells[2], x, y, z);
+                channels[2][i] =
+                    Perlin(swells[0], x, y, z) + 0.5f * Perlin(swells[1], x, y, z) + 0.25f * Perlin(swells[2], x, y, z);
             }
         }
     }
@@ -281,6 +349,11 @@ std::vector<std::uint8_t> MakeCloudVolumeNoise() {
 
 std::span<const std::uint8_t> GetCloudNoise() {
     static const std::vector<std::uint8_t> noise = MakeCloudNoise();
+    return noise;
+}
+
+std::span<const std::uint8_t> GetCloudLayerNoise() {
+    static const std::vector<std::uint8_t> noise = MakeCloudLayerNoise();
     return noise;
 }
 

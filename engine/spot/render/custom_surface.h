@@ -77,7 +77,8 @@ struct SurfaceDrawContext {
 // In the lit pass, Renderer3D has bound the view (vertex uniforms at b0 of space1, see surface_frame.hlsl) and the
 // lighting (see surface_lighting.hlsl, whose ShadeOpaqueSurface() shades a point as the engine's meshes are shaded)
 // before the surface draws. The surface binds its own pipeline, buffers, the textures of its own slots and its own
-// uniforms; what it binds does not outlast its turn. Surfaces draw after the sky, before Renderer3D's meshes.
+// uniforms; what it binds does not outlast its turn. Surfaces draw before Renderer3D's meshes and the sky, which shows
+// only where nothing drawn before it wrote depth: a blended surface needs something opaque behind it.
 class CustomSurface {
 public:
     virtual ~CustomSurface() = default;
@@ -86,6 +87,10 @@ public:
     virtual void DrawLit(const SurfaceDrawContext& context) = 0;
     // Each view of a shadow-casting light; surfaces that cast no shadow draw nothing.
     virtual void DrawShadow(const SurfaceDrawContext& /*context*/) {}
+    // A value that changes whenever DrawShadow() would draw something else into the same light's view, so point and
+    // spot light shadows that nothing changed in are kept rather than drawn again. Without one, the default, every
+    // frame with the surface draws them all, as shadows that move with time or the camera must be.
+    virtual std::optional<std::uint64_t> GetShadowRevision() const { return std::nullopt; }
     // The camera's depth, for effects that read it after the frame.
     virtual void DrawDepth(const SurfaceDrawContext& /*context*/) {}
 };

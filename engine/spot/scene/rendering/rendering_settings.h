@@ -23,6 +23,8 @@ struct DisplayAdjustments {
     float contrast = 1.0f;
     // Multiplies the intensity of bloom; 0 turns it off.
     float bloom = 1.0f;
+    // Darkens the corners over the scene's own vignette, from 0 to 1.
+    float vignette = 0.0f;
 
     bool operator==(const DisplayAdjustments&) const = default;
 };
@@ -58,6 +60,8 @@ struct RenderingSettings {
     float skyOcclusionDistance = 64.0f;
     // See Renderer3DConfig.
     std::uint32_t irradianceProbesPerFrame = 1;
+    // See SceneRendererConfig.
+    float renderScale = 1.0f;
 
     // Highest built-in quality preset. The renderer still negotiates sample counts with the device.
     static RenderingSettings MaximumQuality();

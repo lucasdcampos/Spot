@@ -3,24 +3,17 @@
 #include "sky.hlsl"
 #include "clouds.hlsl"
 
-// The sky's layer of clouds, drawn over the view after its opaque surfaces. Each pixel's ray meets the layer, a sphere
-// around the planet at the clouds' altitude, wherever the camera is: from below, or from above when flying over them.
-// The noise there shapes the clouds and the light lights them as the sky is lit. The shader gives the depth where the
-// ray meets them, so what is nearer hides them, and they hide what is beyond, such as the ground seen from above.
+// The sky's low clouds as a layer, drawn over the view after its opaque surfaces, where the volume is not drawn. The
+// same shapes as the volume's stand on the layer's altitude as columns as tall as the volume's clouds rise, a
+// heightfield each pixel's ray steps through, wherever the camera is: from below it meets the bases overhead and the
+// sides of the clouds beside them, from above their tops. They are lit as the volume's are: the light reaches the point
+// the viewer sees through the columns between it and the light, and is scattered toward the viewer through as much
+// cloud as the view crosses. The shader gives the depth of that point, so what is nearer hides them, and they hide what
+// is beyond, such as the ground seen from above.
 
 // render/cloud_noise.h tells what each channel holds.
 Texture2D<float4> cloudNoise : register(t0, space2);
 SamplerState cloudSampler : register(s0, space2);
-
-float4 SampleNoise(float2 uv, float2 dx, float2 dy) {
-    return cloudNoise.SampleGrad(cloudSampler, uv, dx, dy);
-}
-
-// The clouds' shape at a point of their noise, from its formations and its single clouds.
-float GetShape(float2 uv, float2 dx, float2 dy) {
-    return CombineShapes(SampleNoise(ToFormationUv(uv), ToFormationUv(dx), ToFormationUv(dy)).r,
-                         SampleNoise(uv, dx, dy).r);
-}
 
 struct Input {
     float4 position : SV_Position;
@@ -32,20 +25,15 @@ struct Output {
     float depth : SV_Depth;
 };
 
-// The optical depth of a cloud where it is densest: all but a trace of the light going straight through it is
-// scattered, as in real clouds, which still let a share of it through, scattered.
-static const float CloudOpticalDepth = 20.0;
-// How tall a cloud stands, as a share of its width, where it is densest: those around one toward a low light shade it.
-static const float CloudHeight = 0.5;
-// How far toward the light, in clouds, they are looked for, and how much a cloud standing a cloud's width above the
-// light's way to another hides it, in powers of e.
-static const float ShadowReach = 1.0;
-static const float ShadowStrength = 4.0;
+// As the volume's (clouds_volume.frag.hlsl): how much light a meter of cloud at its densest takes, how much more the
+// light's way through it dims it, and the share of sunlight scattered about the cloud field.
+static const float Extinction = 0.06;
+static const float LightExtinction = 1.6;
+static const float BouncedSunlight = 0.08;
+// The view never crosses more of a cloud than about this many clouds across, however slanted.
+static const float MaxCrossing = 0.8;
 #define LIGHT_SAMPLES 4
-// Thin parts of clouds in front of the light glow with what they scatter forward, like the lining of a cloud in front
-// of the sun.
-static const float ForwardAnisotropy = 0.6;
-static const float ForwardBrightness = 0.25;
+#define COLUMN_STEPS 8
 // Within this many meters of the layer's altitude, a camera crossing it sees the layer fade out, as there is no inside
 // to fly through.
 static const float CrossingDistance = 30.0;
@@ -73,90 +61,210 @@ float GetLayerDistance(float height, float altitude, float mu) {
     return mu < 0.0 ? c / (-b + root) : -1.0;
 }
 
+// How much finer than the billows the second octave of them is, and how far toward the light, in clouds, a billow is
+// looked for that would shade the one the viewer sees, and how deep that shade is: the relief of a cloud's lumps.
+static const float FineScale = 3.3;
+static const float ReliefReach = 0.06;
+static const float ReliefDepth = 12.0;
+
+// How much of their height the volume's clouds fill before they round off, which the columns stand as tall as, and
+// how far in from the edge of their shapes the volume's billows and swells carve them, which the columns start at.
+static const float DomeHeight = 0.65;
+static const float ColumnErosion = 0.25;
+
+// How tall, in meters, and how dense the cloud standing at a point of the noise is, for the weather around it: a dome
+// that rises from nothing at its edge, lumpy with billows.
+float GetColumn(float2 uv, inout CloudWeather weather, float level, out float density) {
+    const float shape = GetCloudColumn(cloudNoise, cloudSampler, uv, weather, volume.w, level);
+    // An overcast sky is one sheet, as dense in its thin parts as nearly in its thick ones, as the volume's is.
+    const float overcast = pow(weather.local, 4.0);
+    const float erosion = ColumnErosion * (1.0 - overcast);
+    density = saturate((shape - erosion) / (1.0 - erosion));
+    density = shape > 0.0 ? lerp(density, 0.4 + 0.6 * density, overcast) : 0.0;
+    const float dome =
+        GetCloudTop(density, weather.kind, weather.local) * volume.x * DomeHeight * smoothstep(0.0, 0.5, density);
+    if (dome <= 0.0) {
+        return 0.0;
+    }
+    const float billow = cloudNoise.SampleLevel(cloudSampler, uv * DetailScale, level).g;
+    return dome * lerp(0.7, 1.15, billow);
+}
+
+// The billows, two octaves deep, so each lump of a cloud is lumpy too, and the wisps of soft ones.
+float4 GetDetail(float2 uv, float2 dx, float2 dy) {
+    const float4 coarse = cloudNoise.SampleGrad(cloudSampler, uv * DetailScale, dx * DetailScale, dy * DetailScale);
+    const float scale = DetailScale * FineScale;
+    const float4 fine = cloudNoise.SampleGrad(cloudSampler, uv * scale + 0.37, dx * scale, dy * scale);
+    return lerp(coarse, fine, 0.35);
+}
+
 Output main(Input input) {
     Output output;
     const float3 direction = normalize(input.direction.xyz / input.direction.w);
     const float3 camera = view.xyz;
-    const float altitude = view.w;
-    const float distance = GetLayerDistance(camera.y, altitude, direction.y);
+    const float base = view.w;
+    const float size = cloudShape.w;
+    const float coverage = cloudShape.x;
+    // The ray meets the columns' slab through its base from below, through the top of the tallest clouds the weather
+    // there makes from above them, and starts in it from among them.
+    const bool below = camera.y < base;
+    const float slabDistance = camera.y > base + volume.x
+                                   ? GetLayerDistance(camera.y, base + volume.x, direction.y)
+                                   : (below ? GetLayerDistance(camera.y, base, direction.y) : 0.0);
+    CloudWeather weather =
+        GetCloudWeather(cloudNoise, cloudSampler,
+                        (camera.xz + direction.xz * max(slabDistance, 0.0) - cloudMotion.xy) / (size * cloudMotion.z),
+                        coverage, volume.z, volume.w);
+    const float tallest = min(GetCloudTop(1.0, weather.kind, weather.local) * DomeHeight * 1.05, 1.0) * volume.x;
+    const bool above = !below && camera.y > base + tallest;
+    const float distance = below ? GetLayerDistance(camera.y, base, direction.y)
+                                 : (above ? GetLayerDistance(camera.y, base + tallest, direction.y) : 0.0);
+    const float entryHeight = below ? 0.0 : (above ? tallest : camera.y - base);
 
-    // Where the ray meets the layer, in clouds and in the noise's texture, whose derivatives are taken before any
-    // pixel leaves, for every sample to filter by.
-    const float2 position = (camera.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy) / cloudShape.w;
+    // Where the ray meets the slab, in clouds and in the noise's texture, whose derivatives are taken before any pixel
+    // leaves, for every sample to filter by.
+    const float2 position = (camera.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy) / size;
     const float2 uv = position / cloudMotion.z;
     const float2 dx = ddx(uv);
     const float2 dy = ddy(uv);
-    const float coverage = cloudShape.x;
-    if (distance <= 0.0 || coverage <= 0.0) {
+    if (distance < 0.0 || (distance == 0.0 && below) || coverage <= 0.0 || weather.local <= 0.0) {
         discard;
     }
-
-    const float softness = cloudShape.z;
-    const float local = GetLocalCoverage(coverage, SampleNoise(ToWeatherUv(uv), ToWeatherUv(dx), ToWeatherUv(dy)).a);
-    const float threshold = GetThreshold(local);
-    const float shape = GetShape(uv, dx, dy);
-    const float4 detail = SampleNoise(uv * DetailScale, dx * DetailScale, dy * DetailScale);
-    const float density = GetDensity(shape, detail, threshold, local, softness);
-    // Where a pixel spans much of a cloud, it shows their average instead, which does not shimmer.
+    // The clouds a pixel spans, which picks the noise's mip level.
     const float footprint = max(length(dx), length(dy)) * cloudMotion.z;
-    const float far = smoothstep(0.1, 0.5, footprint);
-    // Each billow is a puff thicker in its middle, which shows, from below, as darker lumps across a cloud.
-    const float sharpDepth = CloudOpticalDepth * pow(density, lerp(0.5, 1.5, softness)) * (0.4 + 1.2 * detail.g);
-    const float averageDepth = CloudOpticalDepth * 0.35;
-    // Seen at a slant, the view crosses more of the layer: it sees less through it, and more of the light it scatters.
-    const float layerCos = abs((PlanetRadiusMeters + camera.y) * direction.y + distance) /
-                           (PlanetRadiusMeters + altitude);
-    const float slant = 1.0 / max(layerCos, 0.2);
-    const float opticalDepth = lerp(sharpDepth, averageDepth, far) * slant;
-    const float opacity = lerp(1.0 - exp(-sharpDepth * slant), local * (1.0 - exp(-averageDepth * slant)), far);
-    if (opacity <= 0.0) {
+    const float level = log2(max(footprint * cloudMotion.w, 1.0));
+
+    // Along the ray through the slab, up to a couple of clouds across, the first point inside a column: from below,
+    // the base of the cloud overhead or the side of one beside it the ray rises past; from above, a top. Found between
+    // the steps where the ray goes in, and looked up again there twice, so the steps do not show as bands.
+    const float rayCos = (PlanetRadiusMeters + camera.y) * direction.y / (PlanetRadiusMeters + base + entryHeight) +
+                         distance / (PlanetRadiusMeters + base + entryHeight);
+    const float rise = sign(rayCos) * max(abs(rayCos), 1e-3);
+    const float across = max(length(direction.xz), 1e-3);
+    const float span = min(max(rise > 0.0 ? tallest - entryHeight : entryHeight, 0.0) / abs(rise), 2.5 * size / across);
+    const float toNoise = 1.0 / (size * cloudMotion.z);
+    float along = -1.0;
+    float outsideAlong = 0.0;
+    float outside = -1.0;
+    for (int i = 0; i < COLUMN_STEPS; ++i) {
+        const float step = span * i / (COLUMN_STEPS - 1);
+        float stepColumn;
+        const float inside =
+            GetColumn(uv + direction.xz * step * toNoise, weather, level, stepColumn) - (entryHeight + rise * step);
+        if (inside > 0.0) {
+            along = step;
+            if (i > 0) {
+                for (int k = 0; k < 2; ++k) {
+                    const float between = lerp(outsideAlong, along, saturate(outside / (outside - inside)));
+                    float betweenColumn;
+                    const float betweenInside =
+                        GetColumn(uv + direction.xz * between * toNoise, weather, level, betweenColumn) -
+                        (entryHeight + rise * between);
+                    if (betweenInside > 0.0) {
+                        along = between;
+                    } else {
+                        outsideAlong = between;
+                        outside = betweenInside;
+                    }
+                }
+            }
+            break;
+        }
+        outside = inside;
+        outsideAlong = step;
+    }
+    // Where a pixel spans much of a cloud, it shows their average instead, which does not shimmer.
+    const float far = smoothstep(0.15, 0.6, footprint);
+    if (along < 0.0 && far <= 0.0) {
+        discard;
+    }
+    along = max(along, 0.0);
+    float column;
+    const float2 seen = uv + direction.xz * along * toNoise;
+    const float height = GetColumn(seen, weather, level, column);
+    const float seenHeight = clamp(entryHeight + rise * along, 0.0, height);
+    const float4 detail = GetDetail(seen, dx, dy);
+    const float density = GetDensity(column, detail, weather.local, cloudShape.z) * smoothstep(0.05, 0.4, column);
+
+    // The cloud the view crosses from there, at a few points beyond it, so thin edges let the sky through and dense
+    // middles do not; they move with the point, so they do not show as bands either.
+    const float sigma = Extinction * cloudShape.y;
+    const float reachInside = min(max(rise > 0.0 ? tallest - seenHeight : seenHeight, 0.0) / abs(rise) + 50.0,
+                                  MaxCrossing * size / across);
+    float opticalDepth = 0.0;
+    float previousShare = 0.0;
+    for (int m = 1; m <= 3; ++m) {
+        const float share = m * m / 9.0;
+        const float beyond = along + reachInside * (previousShare + share) * 0.5;
+        const float2 at = uv + direction.xz * beyond * toNoise;
+        float atColumn;
+        const float atHeight = GetColumn(at, weather, level, atColumn);
+        const float inside = saturate((atHeight - (entryHeight + rise * beyond)) / max(atHeight * 0.2, 30.0));
+        const float4 atDetail = cloudNoise.SampleLevel(cloudSampler, at * DetailScale, level);
+        const float atDensity =
+            GetDensity(atColumn, atDetail, weather.local, cloudShape.z) * smoothstep(0.05, 0.4, atColumn);
+        opticalDepth += sigma * atDensity * inside * reachInside * (share - previousShare);
+        previousShare = share;
+    }
+    // The billows the view meets make the cloud thicker in some places than others.
+    const float averageDepth = sigma * 0.35 * min(volume.x * 0.3 / abs(rise), MaxCrossing * size);
+    const float opacity = lerp(1.0 - exp(-opticalDepth * lerp(0.6, 1.3, detail.g)),
+                               weather.local * (1.0 - exp(-averageDepth)), far);
+    if (opacity <= 0.001) {
         discard;
     }
 
     float3 toLight;
     const float3 light = GetCloudLight(toLight);
+    const float cosAngle = dot(direction, toLight);
 
-    // The clouds stand as tall as they are dense, so those toward a low light shade the sides of the others facing
-    // away from it, while a high light reaches all their tops.
-    const float across = length(toLight.xz);
-    float occlusion = 0.0;
-    if (across > 1e-3) {
-        const float rise = toLight.y / across;
-        const float2 stride = toLight.xz / across * (ShadowReach / LIGHT_SAMPLES);
-        const float top = density * CloudHeight;
-        for (int i = 1; i <= LIGHT_SAMPLES; ++i) {
-            const float2 toward = (position + stride * i) / cloudMotion.z;
-            const float neighbor = GetInside(GetShape(toward, dx, dy), threshold) * CloudHeight;
-            occlusion += max(neighbor - top - rise * ShadowReach * i / LIGHT_SAMPLES, 0.0);
-        }
+    // The light reaches the point the viewer sees through the columns toward it, in steps growing away from it:
+    // through its own column under a high light, and through those beside it under a low one, so the sides of clouds
+    // facing the light are lit and the others in their shade.
+    const float reach = min(volume.x / max(toLight.y, 0.15), size * lerp(0.6, 1.5, saturate(toLight.y * 3.0)));
+    float lightDepth = 0.0;
+    float previous = 0.0;
+    for (int j = 1; j <= LIGHT_SAMPLES; ++j) {
+        const float farther = reach * (j * j) / (LIGHT_SAMPLES * LIGHT_SAMPLES);
+        const float middle = (previous + farther) * 0.5;
+        float neighbor;
+        const float neighborTop =
+            GetColumn(seen + toLight.xz * middle * toNoise, weather, level + 0.5, neighbor);
+        const float lifted = seenHeight + toLight.y * middle;
+        // Inside the column while below its top, fading over the last tenth of it rather than ending at a step.
+        lightDepth += neighbor * saturate((neighborTop - lifted) / max(neighborTop * 0.1, 1.0)) * (farther - previous);
+        previous = farther;
     }
-    const float visibility = lerp(exp(-occlusion * ShadowStrength), 1.0, far);
+    // A lump toward the light shades the one beside it, which shows the lumps in relief.
+    const float sideways = max(length(toLight.xz), 1e-3);
+    const float2 toward = toLight.xz / sideways * (ReliefReach / cloudMotion.z);
+    const float4 shading = GetDetail(seen + toward, dx, dy);
+    const float upper = height > 0.0 ? saturate(seenHeight / height) : 0.5;
+    const float relief = max(shading.g - detail.g, 0.0) * ReliefDepth * density * (1.0 - far) * lerp(1.0, 0.7, upper);
+    // The billows over the point thin or thicken the cloud the light crosses to it, which mottles their bases, and a
+    // little their sunlit sides.
+    const float mottling = lerp(1.0, lerp(1.5, 0.55, detail.g), (1.0 - far) * lerp(1.0, 0.6, upper));
+    lightDepth = lerp(lightDepth, reach * 0.3, far) * sigma * LightExtinction * mottling + relief;
 
-    // What a cloud sends toward the viewer for each part of the light it takes from behind, on the side the light
-    // falls on and on the other: thick clouds reflect most of it and let a share through, and thin ones let most
-    // through. Seen from below, the sun and the sky above light them through, and the ground lights their bases.
-    const float extinction = max(1.0 - exp(-opticalDepth), 1e-4);
-    const float transmitted = max(GetDiffuseTransmittance(opticalDepth) - exp(-opticalDepth), 0.0) / extinction;
-    const float reflected = (1.0 - GetDiffuseTransmittance(opticalDepth)) / extinction;
-    const float above = camera.y > altitude ? 1.0 : 0.0;
-    const float facing = lerp(transmitted, reflected, above);
-    const float backing = lerp(reflected, transmitted, above);
-    // A low light still lights the sides of clouds, which are not flat.
-    const float3 sunlit = light * lerp(0.5, 1.0, saturate(toLight.y)) * visibility;
-    const float forward = max(GetPhase(dot(direction, toLight), ForwardAnisotropy) - 1.0, 0.0) * ForwardBrightness *
-                          exp(-opticalDepth * 0.5) * (1.0 - above);
+    // Seen away from the light, the sunlit side darkens in its folds ("powder"), as in the volume.
+    const float folds = 1.0 - exp(-2.0 * (lightDepth + sigma * density * 60.0));
+    const float powder = lerp(1.0, folds, 0.6 * saturate(0.5 - 0.5 * cosAngle));
+    // The sky lights their tops, and the ground, more faintly, their bases; sunlight scattered about the clouds adds to
+    // it, so no side of a cloud by day is black.
     const float3 ground = groundColor.rgb * groundLight.rgb;
-    const float3 cloudLight =
-        cloudColor.rgb * (sunlit * (facing + forward) + skylight.rgb * facing + ground * backing);
+    const float3 ambient =
+        lerp(ground, skylight.rgb, lerp(0.4, 1.0, upper)) * lerp(0.8, 1.0, upper) + light * BouncedSunlight;
+    const float3 cloudLight = cloudColor.rgb * (light * GetScattering(lightDepth, cosAngle) * powder + ambient);
 
+    const float seenDistance = distance + along;
     float3 color = Expose(cloudLight);
-    color = ApplyFog(color, direction * distance);
+    color = ApplyFog(color, direction * seenDistance);
     // Far away they fade into the haze, which the sky behind them shows.
-    const float haze = exp(-distance * max(settings.y, 0.05) / HazeDistance);
-    const float crossing = saturate(abs(camera.y - altitude) / CrossingDistance);
-    const float alpha = opacity * cloudShape.y * haze * crossing;
+    const float haze = exp(-seenDistance * max(settings.y, 0.05) / HazeDistance);
+    const float fade = saturate(abs(camera.y - base) / CrossingDistance);
+    const float alpha = opacity * haze * fade;
     output.color = float4(Dither(color, input.position.xy) * alpha, alpha);
-    const float4 clip = mul(viewProjection, float4(direction * distance, 1.0));
+    const float4 clip = mul(viewProjection, float4(direction * seenDistance, 1.0));
     output.depth = saturate(clip.z / clip.w);
     return output;
 }

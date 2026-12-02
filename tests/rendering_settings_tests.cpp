@@ -13,12 +13,30 @@ TEST_CASE("Maximum rendering quality reaches the scene renderer", "[settings]") 
     CHECK(config.skyOcclusionSize == 1024);
     CHECK(config.skyOcclusionDistance == 128.0f);
     CHECK(config.ambientOcclusion.enabled);
-    CHECK(config.ambientOcclusion == Spot::AmbientOcclusionSettings{});
+    // On, with the standard sampling otherwise.
+    CHECK(config.ambientOcclusion == Spot::AmbientOcclusionSettings{.enabled = true});
     CHECK(config.temporalAntialiasing);
     CHECK(config.screenReflections.enabled);
     CHECK(config.screenReflections.steps == Spot::ScreenReflectionSettings{}.steps);
     CHECK(config.irradianceProbesPerFrame == 1);
     CHECK(config.volumetricClouds);
+}
+
+TEST_CASE("The render scale reaches the scene renderer within its range and is saved", "[settings]") {
+    Spot::SceneRendererConfig config;
+    Spot::RenderingSettings settings;
+    CHECK(settings.renderScale == 1.0f);
+    settings.renderScale = 0.1f;
+    settings.Apply(config);
+    CHECK(config.renderScale == 0.25f);
+    settings.renderScale = 0.75f;
+    settings.Apply(config);
+    CHECK(config.renderScale == 0.75f);
+    Spot::GameSettings game;
+    game.sections.rendering.renderScale = 0.5f;
+    const auto loaded = Spot::GameSettings::LoadFromString(game.SaveToString());
+    REQUIRE(loaded);
+    CHECK(loaded->sections.rendering.renderScale == 0.5f);
 }
 
 TEST_CASE("Rendering defaults use AgX and saved tonemappers retain their selection", "[settings]") {

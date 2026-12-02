@@ -41,6 +41,8 @@ struct MaterialSource {
     float macroVariation = 0.0f;
     float worldTextureSize = 0.0f;
     bool nearestFiltering = false;
+    // A transparent material drawn over the surface it lies on, as paint is; see Material.
+    bool decal = false;
 
     void Serialize(Archive& archive);
 

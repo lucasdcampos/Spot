@@ -63,6 +63,10 @@ struct SceneRendererConfig {
     std::uint32_t irradianceProbesPerFrame = 1;
     bool autoExposure = true;
     AutoExposureSettings exposureSettings;
+    // The share of the target's width and height the scene is drawn at, from 0.25 to 1, before tonemapping brings it
+    // to the target's size; interfaces are drawn at the target's. Under 1, every pass of the scene costs about its
+    // square as much, for a softer image.
+    float renderScale = 1.0f;
 };
 
 // Draws a scene through its first main camera: meshes, debug shapes, sprites and particles into HDR,
@@ -121,6 +125,7 @@ private:
     bool m_screenReflections;
     bool m_autoExposureEnabled;
     AutoExposureSettings m_exposureSettings;
+    float m_renderScale = 1.0f;
     DisplayAdjustments m_adjustments;
     std::unique_ptr<Renderer3D> m_renderer3D;
     // Sprites are drawn into the HDR image with the meshes, interfaces into the target after it.

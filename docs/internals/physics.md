@@ -52,6 +52,8 @@ API uses the same backend as `PhysicsWorld`; scene components translate their se
   that move freely. The mesh is an `AssetRef<MeshData>`: a mesh asset's triangles, which
   `AssetManager::LoadMeshData()` (or `Load<MeshData>()`) reads without a graphics device, or a `MeshData` made in
   code. The backend builds each mesh's shape once and shares it while the mesh lives.
+- `TerrainCollider` takes a heightmap's surface, as a `Terrain` with the same heightmap and size draws it, through a
+  Jolt height field; bodies with one cannot be dynamic. See [Terrain](terrain.md).
 - `Rigidbody` makes the entity's body move. **Dynamic** bodies fall with gravity and are pushed by forces and
   collisions; **kinematic** ones (`SetKinematic()`) move with their entity's transform and push dynamic bodies away
   without being pushed back. It has a mass, a gravity scale, linear and angular damping, velocities, forces and

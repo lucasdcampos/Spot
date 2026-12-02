@@ -50,16 +50,29 @@ struct SkyUniforms {
 struct CloudUniforms {
     // Of the camera's rotation and projection only.
     Matrix4 viewProjection;
-    // The camera's position, and the layer's altitude.
+    // The camera's position, and the low layer's altitude.
     Vector4 view;
-    // The clouds' coverage, density, softness and size.
+    // The low clouds' coverage, density, softness and size.
     Vector4 shape;
     // Their offset along X and Z, how many clouds wide the noise is, and how many of its texels a cloud spans.
     Vector4 motion;
     Color color;
     Color skylight;
-    // The thickness of their volume, and the frame.
+    // The thickness of their volume, the frame, how heaped they are and how far a field moving at 1 m/s has moved in
+    // their noise.
     Vector4 volume;
+    // The light that reaches the low clouds, and the direction toward it.
+    Color light;
+    Vector4 toLight;
+    // The thin layers' coverage, altocumulus and cirrus, and where the wind blows.
+    Vector4 layers;
+    // Their altitudes.
+    Vector4 layerPlacement;
+    // The light that reaches each.
+    Color midLight;
+    Color highLight;
+    // The light an overcast sky's bases send down, and how overcast it is.
+    Color overcast;
 };
 
 struct PrefilterUniforms {
@@ -135,12 +148,58 @@ Atmosphere GetAtmosphere(const SkyData& sky) {
     return {.thickness = std::max(sky.atmosphereThickness, 0.0f), .skyTint = sky.skyTint};
 }
 
+// The thin layers of clouds lie this high at least, in meters, and higher above low clouds that rise into them.
+constexpr float AltocumulusAltitude = 5000.0f;
+constexpr float CirrusAltitude = 9500.0f;
+// How much of the moon's light, before the air, reaches the clouds.
+constexpr float MoonlightOnClouds = 0.6f;
+
+Vector2 GetLayerAltitudes(const SkyClouds& clouds) {
+    const float top = std::max(clouds.height, 0.0f) + std::max(clouds.thickness, 1.0f);
+    const float middle = std::max(AltocumulusAltitude, top + 1000.0f);
+    return {middle, std::max(CirrusAltitude, middle + 3000.0f)};
+}
+
+// The optical depth the thin layers high above put between the sun and what is below them, on average: the gray
+// veils altocumulus spread into, and the faint one of cirrus.
+float GetAltocumulusVeil(const SkyClouds& clouds) {
+    return 3.5f * Smoothstep(0.4f, 1.0f, std::clamp(clouds.altocumulus, 0.0f, 1.0f));
+}
+
+float GetCirrusVeil(const SkyClouds& clouds) {
+    return 0.15f * std::clamp(clouds.cirrus, 0.0f, 1.0f);
+}
+
+// The sky's light is captured again whenever how overcast it is crosses one of this many steps, rather than with each
+// change of the clouds' coverage.
+constexpr float OvercastSteps = 16.0f;
+
 // What of the sky changes how it lights the scene: not its clouds or stars, which move every frame, nor how the moon
-// looks, only whether it is shown and how bright it is.
+// looks, only whether it is shown and how bright it is, and how overcast the clouds leave it, in steps, kept as the
+// clouds' coverage.
 SkyData GetLightingSky(SkyData sky) {
-    sky.clouds = {};
+    const float overcast = std::round(GetCloudOvercast(sky.clouds) * OvercastSteps) / OvercastSteps;
+    sky.clouds = {.coverage = overcast};
     sky.night = {.moonSize = sky.night.moonSize > 0.0f ? 1.0f : 0.0f, .moonBrightness = sky.night.moonBrightness};
     return sky;
+}
+
+// The cosine of the angle the sun moves before the sky's light is captured again. A day cycle moves it every frame,
+// and each capture is dozens of passes, for a change in the light no one sees until it adds up to a quarter degree.
+constexpr float RecaptureSunCosine = 0.99999f;
+
+bool HasSameLighting(const SkyData& captured, const SkyData& sky) {
+    SkyData moved = sky;
+    moved.sunDirection = captured.sunDirection;
+    if (!(moved == captured)) {
+        return false;
+    }
+    if (sky.sunDirection == captured.sunDirection) {
+        return true;
+    }
+    const float from = Length(captured.sunDirection);
+    const float to = Length(sky.sunDirection);
+    return from > 0.0f && to > 0.0f && Dot(captured.sunDirection, sky.sunDirection) >= RecaptureSunCosine * from * to;
 }
 
 // The full moon's light above the air: as bright as it looks to eyes used to the dark, as the real moon's, hundreds of
@@ -182,19 +241,75 @@ SkyUniforms GetSkyUniforms(const SkyData& sky, const SkyLighting& lighting, bool
     };
 }
 
+// The light the sun or, once it lights none of them, the moon casts on each layer of clouds: through the air down to
+// its altitude, which sees the sun redden later and set after the ground does, and through the thin layers above it,
+// whose veils scatter much of the light on down rather than taking it.
+struct CloudLighting {
+    Vector3 toLight = {0.0f, 1.0f, 0.0f};
+    Color low = Color::Black;
+    Color middle = Color::Black;
+    Color high = Color::Black;
+};
+
+float GetVeilTransmittance(float depth) {
+    return std::lerp(std::exp(-depth), 1.0f / (1.0f + 0.1125f * depth), 0.7f);
+}
+
+CloudLighting GetCloudLighting(const SkyData& sky, const SkyLighting& lighting) {
+    const Vector3 toSun = -Normalize(sky.sunDirection);
+    if (!sky.hasSun || toSun == Vector3{}) {
+        return {};
+    }
+    const SkyClouds& clouds = sky.clouds;
+    const Atmosphere atmosphere = GetAtmosphere(sky);
+    const Vector2 altitudes = GetLayerAltitudes(clouds);
+    const float low = std::max(clouds.height, 0.0f) + std::max(clouds.thickness, 1.0f) * 0.3f;
+    const float underCirrus = GetVeilTransmittance(GetCirrusVeil(clouds));
+    const float underBoth = GetVeilTransmittance(GetCirrusVeil(clouds) + GetAltocumulusVeil(clouds));
+    const auto lit = [&](Color light, Vector3 toLight, float size) {
+        return CloudLighting{
+            .toLight = toLight,
+            .low = light * atmosphere.GetSunTransmittance(toLight, size, low) * underBoth,
+            .middle = light * atmosphere.GetSunTransmittance(toLight, size, altitudes.x) * underCirrus,
+            .high = light * atmosphere.GetSunTransmittance(toLight, size, altitudes.y),
+        };
+    };
+    const CloudLighting sun = lit(sky.sunColor * sky.sunIntensity, toSun, sky.sunSize);
+    const CloudLighting moon = lit(lighting.moonlight * MoonlightOnClouds, -toSun, sky.night.moonSize);
+    return GetLuminance(sun.high) >= GetLuminance(moon.high) ? sun : moon;
+}
+
 CloudUniforms GetCloudUniforms(const SkyData& sky, const SkyLighting& lighting, Vector3 camera,
                                const Matrix4& viewProjection, std::uint32_t frame) {
     const SkyClouds& clouds = sky.clouds;
+    const float size = std::max(clouds.size, 1.0f);
+    const CloudLighting light = GetCloudLighting(sky, lighting);
+    const Vector2 altitudes = GetLayerAltitudes(clouds);
+    const Vector2 wind =
+        LengthSquared(clouds.windDirection) > 1e-8f ? Normalize(clouds.windDirection) : Vector2{1.0f, 0.0f};
+    // The bases of an overcast sky let a share of the light falling on their tops through, scattered, and gray.
+    const Color above = light.low * std::max(light.toLight.y, 0.0f) + lighting.skylight;
+    const Color base = above * 0.3f;
+    const float gray = GetLuminance(base);
+    const Color overcast = base * 0.25f + Color{gray, gray, gray, 1.0f} * 0.75f;
     return {
         .viewProjection = viewProjection,
         .view = ToVector4(camera, std::max(clouds.height, 0.0f)),
         .shape = {std::clamp(clouds.coverage, 0.0f, 1.0f), std::clamp(clouds.density, 0.0f, 1.0f),
-                  std::clamp(clouds.softness, 0.0f, 1.0f), std::max(clouds.size, 1.0f)},
+                  std::clamp(clouds.softness, 0.0f, 1.0f), size},
         .motion = {clouds.offset.x, clouds.offset.y, static_cast<float>(CloudNoiseTile),
                    static_cast<float>(CloudNoiseSize / CloudNoiseTile)},
         .color = clouds.color,
         .skylight = lighting.skylight,
-        .volume = {std::max(clouds.thickness, 1.0f), static_cast<float>(frame % 1024), 0.0f, 0.0f},
+        .volume = {std::max(clouds.thickness, 1.0f), static_cast<float>(frame % 1024),
+                   std::clamp(clouds.cumulus, 0.0f, 1.0f), clouds.time / (size * static_cast<float>(CloudNoiseTile))},
+        .light = light.low,
+        .toLight = ToVector4(light.toLight),
+        .layers = {std::clamp(clouds.altocumulus, 0.0f, 1.0f), std::clamp(clouds.cirrus, 0.0f, 1.0f), wind.x, wind.y},
+        .layerPlacement = {altitudes.x, altitudes.y, 0.0f, 0.0f},
+        .midLight = light.middle,
+        .highLight = light.high,
+        .overcast = {overcast.r, overcast.g, overcast.b, GetCloudOvercast(clouds)},
     };
 }
 
@@ -396,7 +511,7 @@ bool SkyRenderer::PrepareTables(const SkyData& sky) {
 bool SkyRenderer::Update(const SkyData& seen, const SkyLighting& lighting) {
     SPOT_PROFILE_SCOPE("Renderer3D::UpdateSkyLighting");
     const SkyData sky = GetLightingSky(seen);
-    if (m_capturedSky == sky) {
+    if (m_capturedSky && HasSameLighting(*m_capturedSky, sky)) {
         return true;
     }
     if (!PrepareTables(sky)) {
@@ -426,6 +541,9 @@ bool SkyRenderer::Update(const SkyData& seen, const SkyLighting& lighting) {
 
     // Each face is drawn with the sky's directions for its texels: clip-space x and y run along its right and up.
     const SkyUniforms uniforms = GetSkyUniforms(sky, lighting, true, true);
+    // The lighting sky keeps how overcast the clouds leave it as their coverage (GetLightingSky()).
+    CloudUniforms cloudUniforms = GetCloudUniforms(seen, lighting, {}, Matrix4{}, 0);
+    cloudUniforms.overcast.a = sky.clouds.coverage;
     for (std::uint32_t face = 0; face < 6; ++face) {
         const auto& [forward, right, up] = CubeFaces[face];
         Matrix4 directions;
@@ -435,8 +553,10 @@ bool SkyRenderer::Update(const SkyData& seen, const SkyLighting& lighting) {
         pass.PushVertexUniforms(0, directions);
         pass.PushFragmentUniforms(0, uniforms);
         pass.PushFragmentUniforms(1, GetFogUniforms(std::nullopt, {}));
+        pass.PushFragmentUniforms(2, cloudUniforms);
         pass.BindFragmentTexture(0, *m_transmittanceTable, *m_state.clampSampler);
         pass.BindFragmentTexture(1, *m_scatteringTable, *m_state.clampSampler);
+        pass.BindFragmentTexture(2, m_layerNoise ? *m_layerNoise : *m_state.whiteTexture, *m_cloudSampler);
         pass.Draw(3);
     }
     context.GenerateMipmaps(*m_environment);
@@ -477,29 +597,47 @@ void SkyRenderer::Draw(RenderPass& pass, const SkyData& sky, const SkyLighting& 
     pass.BindPipeline(*m_pipeline);
     pass.BindFragmentTexture(0, *m_transmittanceTable, *m_state.clampSampler);
     pass.BindFragmentTexture(1, *m_scatteringTable, *m_state.clampSampler);
+    pass.BindFragmentTexture(2, m_layerNoise ? *m_layerNoise : *m_state.whiteTexture, *m_cloudSampler);
     pass.PushVertexUniforms(0, inverseViewProjection);
     pass.PushFragmentUniforms(0, GetSkyUniforms(sky, lighting, m_state.config.hdr, false));
     pass.PushFragmentUniforms(1, GetFogUniforms(m_state.fog, m_state.camera.position));
+    pass.PushFragmentUniforms(2, GetCloudUniforms(sky, lighting, m_state.camera.position, Matrix4{}, 0));
     pass.Draw(3);
     ++m_state.stats.drawCalls;
     ++m_state.stats.triangleCount;
 }
 
-std::array<Vector4, 2> SkyRenderer::GetCloudShadowUniforms(const SkyData* sky) const {
-    if (!sky || !m_cloudNoise || sky->clouds.coverage <= 0.0f || sky->clouds.density <= 0.0f) {
-        return {};
+std::array<Vector4, 3> SkyRenderer::GetCloudShadowUniforms(const SkyData* sky) const {
+    if (!sky) {
+        return {Vector4{}, Vector4{}, Vector4{0.0f, 0.0f, 0.0f, 1.0f}};
     }
     const SkyClouds& clouds = sky->clouds;
-    // As a volume, clouds are densest in the lower part of their layer.
-    const float altitude =
-        std::max(clouds.height, 0.0f) + (m_volumetric ? std::max(clouds.thickness, 1.0f) * 0.35f : 0.0f);
-    return {Vector4{std::clamp(clouds.coverage, 0.0f, 1.0f), std::clamp(clouds.density, 0.0f, 1.0f), altitude,
-                    std::max(clouds.size, 1.0f)},
+    // The veils high above dim the light as it comes straight through, not scattered.
+    const float veil = std::exp(-GetAltocumulusVeil(clouds) - GetCirrusVeil(clouds));
+    if (!m_cloudNoise || clouds.coverage <= 0.0f || clouds.density <= 0.0f) {
+        return {Vector4{}, Vector4{}, Vector4{0.0f, 0.0f, 0.0f, veil}};
+    }
+    const float size = std::max(clouds.size, 1.0f);
+    // Clouds are densest in the lower part of their layer, which the layer stands for too.
+    const float altitude = std::max(clouds.height, 0.0f) + std::max(clouds.thickness, 1.0f) * 0.2f;
+    return {Vector4{std::clamp(clouds.coverage, 0.0f, 1.0f), std::clamp(clouds.density, 0.0f, 1.0f), altitude, size},
             Vector4{clouds.offset.x, clouds.offset.y, static_cast<float>(CloudNoiseTile),
-                    std::clamp(clouds.softness, 0.0f, 1.0f)}};
+                    std::clamp(clouds.softness, 0.0f, 1.0f)},
+            Vector4{std::clamp(clouds.cumulus, 0.0f, 1.0f), clouds.time / (size * static_cast<float>(CloudNoiseTile)),
+                    GetCloudOvercast(clouds), veil}};
 }
 
 bool SkyRenderer::PrepareClouds(const SkyData& sky) {
+    if (!m_layerNoise && (sky.clouds.altocumulus > 0.0f || sky.clouds.cirrus > 0.0f)) {
+        GraphicsDevice& device = *m_state.device;
+        m_layerNoise = device.CreateTexture({.width = CloudLayerNoiseSize,
+                                             .height = CloudLayerNoiseSize,
+                                             .format = TextureFormat::Rgba8,
+                                             .mipmaps = true});
+        if (m_layerNoise) {
+            device.UploadToTexture(*m_layerNoise, GetCloudLayerNoise());
+        }
+    }
     if (sky.clouds.coverage <= 0.0f || sky.clouds.density <= 0.0f) {
         return false;
     }
@@ -630,6 +768,17 @@ void SkyRenderer::Bind(RenderPass& pass) const {
 } // namespace Spot::Detail
 
 namespace Spot {
+
+float GetCloudOvercast(const SkyClouds& clouds) {
+    const auto smoothstep = [](float from, float to, float x) {
+        const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    const float low =
+        smoothstep(0.3f, 1.0f, std::clamp(clouds.coverage, 0.0f, 1.0f)) * std::clamp(clouds.density, 0.0f, 1.0f);
+    const float middle = 0.6f * smoothstep(0.5f, 1.0f, std::clamp(clouds.altocumulus, 0.0f, 1.0f));
+    return 1.0f - (1.0f - low) * (1.0f - middle);
+}
 
 namespace {
 

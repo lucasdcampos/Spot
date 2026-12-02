@@ -26,6 +26,7 @@ struct AnimationClip;
 struct AnimatorController;
 struct SpriteAtlas;
 struct ScriptSource;
+struct Heightmap;
 class Font;
 class Mesh;
 struct MeshData;
@@ -96,6 +97,11 @@ struct AssetTypeOf<SpriteAtlas> {
 template <>
 struct AssetTypeOf<ScriptSource> {
     static constexpr AssetType Value = AssetType::Script;
+};
+
+template <>
+struct AssetTypeOf<Heightmap> {
+    static constexpr AssetType Value = AssetType::Heightmap;
 };
 
 namespace Detail {

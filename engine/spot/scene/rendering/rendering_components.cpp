@@ -15,20 +15,24 @@
 #include "spot/scene/rendering/sprite_animator.h"
 #include "spot/scene/rendering/sprite_renderer.h"
 #include "spot/scene/rendering/surface_renderer.h"
+#include "spot/scene/rendering/terrain.h"
 #include "spot/scene/rendering/text_renderer.h"
 #include "spot/scene/rendering/tilemap.h"
+#include "spot/scene/rendering/weather.h"
 
 namespace Spot {
 
 void RegisterRenderComponents() {
     RegisterComponent<MeshRenderer>("MeshRenderer");
     RegisterComponent<SurfaceRenderer>("SurfaceRenderer");
+    RegisterComponent<Terrain>("Terrain");
     RegisterComponent<AmbientLight>("AmbientLight");
     RegisterComponent<DirectionalLight>("DirectionalLight");
     RegisterComponent<PointLight>("PointLight");
     RegisterComponent<SpotLight>("SpotLight");
     RegisterComponent<Sky>("Sky");
     RegisterComponent<Clouds>("Clouds");
+    RegisterComponent<Weather>("Weather");
     RegisterComponent<Fog>("Fog");
     RegisterComponent<ReflectionProbe>("ReflectionProbe");
     RegisterComponent<IrradianceVolume>("IrradianceVolume");

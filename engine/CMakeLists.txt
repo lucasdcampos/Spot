@@ -32,6 +32,8 @@ add_library(spot_objects OBJECT
     spot/animation/animation_assets.cpp
     spot/assets/script_assets.h
     spot/assets/script_assets.cpp
+    spot/assets/heightmap.h
+    spot/assets/heightmap.cpp
 
     version.h
     version.cpp
@@ -276,6 +278,8 @@ add_library(spot_objects OBJECT
     spot/render/sky_data.h
     spot/render/text_layout.h
     spot/render/text_layout.cpp
+    spot/render/terrain_surface.h
+    spot/render/terrain_surface.cpp
     spot/graphics/texture.h
     spot/graphics/texture_table.h
     spot/render/tonemapper.cpp
@@ -392,6 +396,8 @@ add_library(spot_objects OBJECT
     spot/scene/prefab_serialization.cpp
     spot/scene/rendering/mesh_renderer.h
     spot/scene/rendering/surface_renderer.h
+    spot/scene/rendering/terrain.h
+    spot/scene/rendering/terrain.cpp
     spot/scene/rendering/render_world_system.h
     spot/scene/missing_component.h
     spot/scene/rendering/mesh_renderer.cpp
@@ -417,6 +423,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/sky.cpp
     spot/scene/rendering/clouds.h
     spot/scene/rendering/clouds.cpp
+    spot/scene/rendering/weather.h
+    spot/scene/rendering/weather.cpp
     spot/scene/rendering/sprite_renderer.h
     spot/scene/rendering/sprite_renderer.cpp
     spot/scene/ui/ui_text_layout.cpp
@@ -475,6 +483,8 @@ add_library(spot_objects OBJECT
 spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/ambient_occlusion.frag.hlsl
     spot/render/shaders/ambient_occlusion_blur.frag.hlsl
+    spot/render/shaders/ambient_occlusion_upsample.frag.hlsl
+    spot/render/shaders/depth_copy.frag.hlsl
     spot/render/shaders/exposure_clear.comp.hlsl
     spot/render/shaders/exposure_histogram.comp.hlsl
     spot/render/shaders/exposure_reduce.comp.hlsl
@@ -492,6 +502,8 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/fxaa.frag.hlsl
     spot/render/shaders/temporal_antialiasing.frag.hlsl
     spot/render/shaders/temporal_sharpen.frag.hlsl
+    spot/render/shaders/terrain.vert.hlsl
+    spot/render/shaders/terrain.frag.hlsl
     spot/render/shaders/volume_distance.frag.hlsl
     spot/render/shaders/hiz_reduce.frag.hlsl
     spot/render/shaders/world_cull.comp.hlsl

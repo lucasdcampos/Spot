@@ -97,6 +97,9 @@ void MaterialSource::Serialize(Archive& archive) {
                    .speed = 0.01f,
                    .tooltip = "When above 0, the textures repeat every this many units in the world instead of "
                               "following the UVs, keeping their size however the mesh is scaled"});
+    archive.Field("decal", decal,
+                  {.tooltip = "Draws a transparent surface over the one it lies on, as paint or a stain, without "
+                              "fighting it for depth at any distance"});
 }
 
 std::string MaterialSource::SaveToString() const {

@@ -4,6 +4,7 @@
 #include "spot/scene/rendering/scene_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 
 namespace Spot {
@@ -66,6 +67,8 @@ void RenderingSettings::Serialize(Archive& archive) {
     archive.Field("ambientOcclusionSteps", ambientOcclusion.steps, {.min = 1.0f, .max = 8.0f});
     archive.Field("ambientOcclusionThickness", ambientOcclusion.thickness,
                   {.min = 0.001f, .max = 10.0f, .speed = 0.01f});
+    archive.Field("ambientOcclusionHalfResolution", ambientOcclusion.halfResolution,
+                  {.tooltip = "Works ambient occlusion out at half resolution, for about a quarter of its cost"});
     archive.Field("contactShadows", ambientOcclusion.contactShadows);
     archive.Field("contactShadowLength", ambientOcclusion.contactLength, {.min = 0.0f, .max = 2.0f, .speed = 0.01f});
     archive.Field("contactShadowThickness", ambientOcclusion.contactThickness,
@@ -80,6 +83,11 @@ void RenderingSettings::Serialize(Archive& archive) {
          .tooltip = "Pixels of the map that keeps the sky's light out of what is under cover; 0 turns it off"});
     archive.Field("skyOcclusionDistance", skyOcclusionDistance,
                   {.min = 1.0f, .max = 10000.0f, .speed = 0.5f, .tooltip = "How far from the camera it reaches"});
+    archive.Field("renderScale", renderScale,
+                  {.min = 0.25f,
+                   .max = 1.0f,
+                   .speed = 0.01f,
+                   .tooltip = "The share of the window's size the scene is drawn at; lower is faster and softer"});
     archive.Field("irradianceProbesPerFrame", irradianceProbesPerFrame,
                   {.min = 1.0f, .max = 16.0f, .tooltip = "Irradiance volume probes captured each frame they need it"});
     if (archive.IsLoading()) {
@@ -124,6 +132,7 @@ void RenderingSettings::Apply(SceneRendererConfig& config) const {
     config.skyOcclusionSize = skyOcclusionSize;
     config.skyOcclusionDistance = std::max(skyOcclusionDistance, 1.0f);
     config.irradianceProbesPerFrame = std::max(irradianceProbesPerFrame, 1u);
+    config.renderScale = std::isfinite(renderScale) ? std::clamp(renderScale, 0.25f, 1.0f) : 1.0f;
 }
 
 } // namespace Spot

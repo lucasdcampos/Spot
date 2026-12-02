@@ -679,7 +679,8 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
                                 .detailNormalSize = 0.4f,
                                 .macroVariation = 0.25f,
                                 .worldTextureSize = 2.0f,
-                                .nearestFiltering = true};
+                                .nearestFiltering = true,
+                                .decal = true};
     const auto reloaded = Spot::MaterialSource::LoadFromString(source.SaveToString());
     REQUIRE(reloaded.has_value());
     CHECK(reloaded->baseColorTexture == pixelsId);
@@ -703,7 +704,9 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(reloaded->macroVariation == source.macroVariation);
     CHECK(reloaded->worldTextureSize == 2.0f);
     CHECK(reloaded->nearestFiltering);
+    CHECK(reloaded->decal);
     CHECK_FALSE(Spot::MaterialSource::LoadFromString("{}")->nearestFiltering);
+    CHECK_FALSE(Spot::MaterialSource::LoadFromString("{}")->decal);
 
     REQUIRE(source.SaveToFile(sources / "red.material"));
     CHECK(database.Refresh() == 1);
@@ -721,6 +724,7 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(material->macroVariation == source.macroVariation);
     CHECK(material->worldTextureSize == 2.0f);
     CHECK(material->nearestFiltering);
+    CHECK(material->decal);
     CHECK(material->metallic == 1.0f);
     CHECK(material->roughness == 0.25f);
     CHECK(material->normalScale == 0.5f);
@@ -1118,7 +1122,8 @@ TEST_CASE("Imported material layers retain legacy projection and reject incomple
                                       .detailNormalSize = 0.2f,
                                       .macroVariation = 0.3f,
                                       .worldTextureSize = 3.0f,
-                                      .nearestFiltering = true};
+                                      .nearestFiltering = true,
+                                      .decal = true};
     Spot::Detail::BinaryWriter writer;
     Spot::Detail::Encode(writer, source);
     const auto bytes = writer.GetData();
@@ -1128,14 +1133,20 @@ TEST_CASE("Imported material layers retain legacy projection and reject incomple
     CHECK(current->transmission == source.transmission);
     CHECK(current->detailNormalSize == source.detailNormalSize);
     CHECK(current->worldTextureSize == source.worldTextureSize);
-    // Imported materials predating layers end before the six new floats.
-    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 6 * sizeof(float)));
+    CHECK(current->decal);
+    // Imported materials predating decals end with the layers; those predating layers before the six new floats.
+    const auto layered = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1));
+    REQUIRE(layered);
+    CHECK(layered->macroVariation == source.macroVariation);
+    CHECK_FALSE(layered->decal);
+    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1 - 6 * sizeof(float)));
     REQUIRE(legacy);
     CHECK(legacy->transmission == 0.0f);
     CHECK(legacy->clearcoat == 0.0f);
     CHECK(legacy->worldTextureSize == source.worldTextureSize);
     CHECK(legacy->nearestFiltering);
-    CHECK_FALSE(Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1)));
+    CHECK_FALSE(legacy->decal);
+    CHECK_FALSE(Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 2)));
 }
 
 TEST_CASE("Materials saved before PBR get a roughness from their specular and shininess", "[assets]") {

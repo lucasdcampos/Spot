@@ -99,7 +99,8 @@ void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
                          .detailNormalSize = material.detailNormalSize,
                          .macroVariation = material.macroVariation,
                          .worldTextureSize = material.worldTextureSize,
-                         .nearestFiltering = material.nearestFiltering});
+                         .nearestFiltering = material.nearestFiltering,
+                         .decal = material.decal});
         });
     materialLoader.references = [](const void* data) {
         return MaterialReferences(*static_cast<const MaterialSource*>(data));

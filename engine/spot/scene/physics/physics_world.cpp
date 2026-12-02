@@ -1,6 +1,7 @@
 #include "spot/scene/physics/physics_world.h"
 
 #include "spot/core/debug/assert.h"
+#include "spot/core/debug/log.h"
 #include "spot/scene/physics/character_controller.h"
 #include "spot/scene/physics/collider.h"
 #include "spot/scene/physics/rigidbody.h"
@@ -249,12 +250,17 @@ void PhysicsWorld::Rebuild(EntityId entityId) {
     desc.position = transform.GetWorldPosition();
     desc.rotation = Normalize(transform.GetWorldRotation());
     desc.layer = entity->GetLayer();
-    // Dynamic bodies cannot be made of triangles, so their mesh colliders take their convex hull.
+    // Dynamic bodies cannot be made of triangles, so their mesh colliders take their convex hull; nor of height fields,
+    // which have none and are left out.
     if (rigidbody && !rigidbody->m_kinematic) {
         for (Shape3D& shape : desc.shapes) {
             if (shape.kind == ShapeKind3D::Mesh) {
                 shape.kind = ShapeKind3D::ConvexHull;
             }
+        }
+        if (std::erase_if(desc.shapes, [](const Shape3D& shape) { return shape.kind == ShapeKind3D::HeightField; })) {
+            Log::GetEngineLogger().Warning("'{}' moves by physics, which terrain colliders cannot; it leaves them out",
+                                           entity->GetName());
         }
     }
     if (rigidbody) {

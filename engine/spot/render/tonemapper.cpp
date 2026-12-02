@@ -23,6 +23,7 @@ std::unique_ptr<Tonemapper> Tonemapper::Create(GraphicsDevice& device, TextureFo
     tonemapper->m_sampler = device.CreateSampler({.filter = TextureFilter::Nearest});
     // The bloom is smaller than the target, and smooth, so it is filtered.
     tonemapper->m_bloomSampler = device.CreateSampler();
+    tonemapper->m_scaledSampler = device.CreateSampler();
     tonemapper->m_lutSampler = device.CreateSampler();
     tonemapper->m_black = device.CreateTexture({.width = 1, .height = 1, .format = TextureFormat::Rgba16Float});
     if (tonemapper->m_black) {
@@ -32,7 +33,8 @@ std::unique_ptr<Tonemapper> Tonemapper::Create(GraphicsDevice& device, TextureFo
     if (tonemapper->m_unitExposure) {
         device.UploadToTexture(*tonemapper->m_unitExposure, std::array<std::uint8_t, 4>{255, 255, 255, 255});
     }
-    if (!tonemapper->m_pass || !tonemapper->m_sampler || !tonemapper->m_bloomSampler || !tonemapper->m_lutSampler ||
+    if (!tonemapper->m_pass || !tonemapper->m_sampler || !tonemapper->m_bloomSampler || !tonemapper->m_scaledSampler ||
+        !tonemapper->m_lutSampler ||
         !tonemapper->m_black || !tonemapper->m_unitExposure) {
         Log::GetEngineLogger().Error("Could not create the tonemapper");
         return nullptr;
@@ -42,7 +44,7 @@ std::unique_ptr<Tonemapper> Tonemapper::Create(GraphicsDevice& device, TextureFo
 
 void Tonemapper::Draw(RenderPass& pass, const Texture& hdr, const TonemapSettings& settings,
                       const GradingSettings& grading, const Texture* bloom, const BloomSettings& bloomSettings,
-                      const Texture* automaticExposure) const {
+                      const Texture* automaticExposure, bool filtered) const {
     // Warmer light has more red and less blue, magenta less green; scaled back to keep the brightness.
     const float temperature = std::clamp(grading.temperature, -1.0f, 1.0f) * 0.3f;
     const float tint = std::clamp(grading.tint, -1.0f, 1.0f) * 0.3f;
@@ -69,7 +71,8 @@ void Tonemapper::Draw(RenderPass& pass, const Texture& hdr, const TonemapSetting
                                    bloomSettings.conserveEnergy ? 1.0f : 0.0f, 0.0f, 0.0f},
            });
     const std::array inputs{
-        FullscreenInput{&hdr, m_sampler.get()}, FullscreenInput{bloom ? bloom : m_black.get(), m_bloomSampler.get()},
+        FullscreenInput{&hdr, filtered ? m_scaledSampler.get() : m_sampler.get()},
+        FullscreenInput{bloom ? bloom : m_black.get(), m_bloomSampler.get()},
         FullscreenInput{lut ? lut : m_black.get(), m_lutSampler.get()},
         FullscreenInput{automaticExposure ? automaticExposure : m_unitExposure.get(), m_sampler.get()}};
     m_pass->Draw(pass, inputs);

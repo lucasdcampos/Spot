@@ -88,6 +88,8 @@ struct DrawCommand {
     const Buffer* arguments = nullptr;
     std::uint32_t batch = 0;
     bool nearestFiltering = false;
+    // Transparent and drawn over the surface it lies on, pulled toward the viewer; see Material::decal.
+    bool decal = false;
 };
 
 // The view, and its planes, which batches whose instances the shaders cull test them against.

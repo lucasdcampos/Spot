@@ -158,6 +158,35 @@ void MeshCollider::Serialize(Archive& archive) {
         {.tooltip = "The convex hull around the mesh, which bodies that move need, rather than its triangles"});
 }
 
+void TerrainCollider::SetHeightmap(AssetRef<Heightmap> heightmap) {
+    m_heightmap = std::move(heightmap);
+    MarkChanged();
+}
+
+void TerrainCollider::SetSize(Vector3 size) {
+    m_size = size;
+    MarkChanged();
+}
+
+void TerrainCollider::Serialize(Archive& archive) {
+    Collider::Serialize(archive);
+    archive.Field("heightmap", m_heightmap, {.tooltip = "The heightmap asset whose surface it takes"});
+    archive.Field("size", m_size,
+                  {.min = 0.0f,
+                   .max = 100000.0f,
+                   .speed = 0.5f,
+                   .tooltip = "Meters along X and Z from the entity, and up for the highest samples"});
+}
+
+Shape3D TerrainCollider::GetShape(Vector3) const {
+    return {
+        .kind = ShapeKind3D::HeightField,
+        .center = GetCenter(),
+        .heightmap = m_heightmap.GetShared(),
+        .heightFieldSize = m_size,
+    };
+}
+
 Shape3D MeshCollider::GetShape(Vector3 scale) const {
     return {
         .kind = m_convex ? ShapeKind3D::ConvexHull : ShapeKind3D::Mesh,

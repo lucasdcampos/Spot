@@ -32,5 +32,6 @@
 #include "spot/render/renderer_3d.h"
 #include "spot/render/sky_data.h"
 #include "spot/render/temporal_antialiasing.h"
+#include "spot/render/terrain_surface.h"
 #include "spot/render/text_layout.h"
 #include "spot/render/tonemapper.h"

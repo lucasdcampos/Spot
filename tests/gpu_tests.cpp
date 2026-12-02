@@ -2349,6 +2349,8 @@ public:
     int litDraws = 0;
     int shadowDraws = 0;
     int depthDraws = 0;
+    // What GetShadowRevision() gives; nothing by default, as a surface whose shadows can change any time.
+    std::optional<std::uint64_t> shadowRevision;
 
     TestSurface(Spot::GraphicsDevice& device, const Spot::MeshData& mesh, Spot::Color color,
                 const Spot::Matrix4& transform = {}, bool indirect = false)
@@ -2428,6 +2430,8 @@ public:
         ++depthDraws;
         DrawDepthOnly(context, m_depthPipeline);
     }
+
+    std::optional<std::uint64_t> GetShadowRevision() const override { return shadowRevision; }
 
 private:
     static Spot::VertexBufferLayout GetLayout() {
@@ -2845,6 +2849,113 @@ TEST_CASE("Point light shadows keep the tiles whose light and casters stand stil
     CHECK(same(render(renderer, still, kept), first));
 }
 
+TEST_CASE("The far sun cascades take turns, each kept a frame, casting what drawing them would", "[gpu][offscreen]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = false});
+    REQUIRE(device);
+    const auto cube = Spot::Mesh::Create(*device, Spot::PrimitiveMeshes::CreateCube(1.0f));
+    const auto floor = Spot::Mesh::Create(*device, Spot::PrimitiveMeshes::CreatePlane(200.0f));
+    const auto target =
+        device->CreateTexture({.width = 64, .height = 64, .format = Spot::TextureFormat::Rgba8, .renderTarget = true});
+    const auto depth = device->CreateTexture(
+        {.width = 64, .height = 64, .format = Spot::TextureFormat::Depth32Float, .renderTarget = true});
+    REQUIRE((cube && floor && target && depth));
+    // Pillars along the view, out to where the farthest cascades hold their shadows.
+    Spot::Camera3D camera{.position = {0, 4, 0}};
+    camera.LookAt({0, 0, -40});
+    const auto render = [&](Spot::Renderer3D& renderer, double& kept) {
+        auto* context = device->BeginOffscreenFrame(*target);
+        REQUIRE(context);
+        Spot::Profiler::BeginFrame();
+        renderer.Begin(
+            *context,
+            {.target = target.get(), .clearColor = Spot::Color::Black, .depthTarget = depth.get(), .clearDepth = 1.0f},
+            camera);
+        renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.1f});
+        renderer.DrawLight(
+            {.type = Spot::LightType::Directional, .direction = {0.3f, -1.0f, 0.2f}, .castsShadows = true});
+        renderer.DrawMesh(*floor, Spot::Material{});
+        for (int i = 1; i <= 8; ++i) {
+            renderer.DrawMesh(*cube, Spot::Material{},
+                              Spot::Matrix4::Translation({0.0f, 1.0f, -6.0f * static_cast<float>(i)}) *
+                                  Spot::Matrix4::Scale({1.0f, 4.0f, 1.0f}));
+        }
+        renderer.End();
+        Spot::Profiler::EndFrame();
+        kept = Spot::Profiler::GetCounter(*Spot::Profiler::GetFrames().back(), "Shadow cascades kept");
+        device->EndFrame();
+        return device->DownloadTexture(*target);
+    };
+    Spot::Renderer3D renderer(*device, {.targetFormat = Spot::TextureFormat::Rgba8,
+                                        .shadowMapSize = 512,
+                                        .shadowCascadeCount = 4,
+                                        .shadowDistance = 60.0f,
+                                        .localShadowMapSize = 0});
+    double kept = 0;
+    const auto first = render(renderer, kept);
+    CHECK(kept == 0);
+    std::vector<double> keptAfter;
+    for (int frame = 0; frame < 4; ++frame) {
+        const auto again = render(renderer, kept);
+        keptAfter.push_back(kept);
+        REQUIRE(again.size() == first.size());
+        std::size_t different = 0;
+        for (std::size_t i = 0; i < again.size(); ++i) {
+            different += std::abs(static_cast<int>(again[i]) - first[i]) > 3 ? 1 : 0;
+        }
+        CHECK(different == 0);
+    }
+    // One of the two far cascades is kept each frame, never the same one twice in a row.
+    CHECK(keptAfter == std::vector<double>{1, 1, 1, 1});
+    // Turning the camera far enough draws them all again.
+    camera.LookAt({40, 0, 0});
+    render(renderer, kept);
+    CHECK(kept == 0);
+}
+
+TEST_CASE("Point light shadows keep their tiles over custom surfaces that give a shadow revision", "[gpu][offscreen]") {
+    RequireGpu();
+    auto device = Spot::GraphicsDevice::CreateOffscreen({.debug = false});
+    REQUIRE(device);
+    const auto target =
+        device->CreateTexture({.width = 32, .height = 32, .format = Spot::TextureFormat::Rgba8, .renderTarget = true});
+    const auto depth = device->CreateTexture(
+        {.width = 32, .height = 32, .format = Spot::TextureFormat::Depth32Float, .renderTarget = true});
+    REQUIRE((target && depth));
+    TestSurface ground(*device, Spot::PrimitiveMeshes::CreatePlane(8.0f), Spot::Color::White,
+                       Spot::Matrix4::Translation({0, -0.5f, 0}));
+    Spot::Renderer3D renderer(
+        *device, {.targetFormat = Spot::TextureFormat::Rgba8, .shadowMapSize = 0, .localShadowMapSize = 64});
+    Spot::Camera3D camera{.position = {0, 3, 5}};
+    camera.LookAt({0, 0, 0});
+    const auto render = [&] {
+        auto* context = device->BeginOffscreenFrame(*target);
+        REQUIRE(context);
+        Spot::Profiler::BeginFrame();
+        renderer.Begin(
+            *context,
+            {.target = target.get(), .clearColor = Spot::Color::Black, .depthTarget = depth.get(), .clearDepth = 1.0f},
+            camera);
+        renderer.DrawSurface(ground);
+        renderer.DrawLight({.type = Spot::LightType::Point, .position = {0, 1, 0}, .range = 6, .castsShadows = true});
+        renderer.End();
+        Spot::Profiler::EndFrame();
+        const double kept = Spot::Profiler::GetCounter(*Spot::Profiler::GetFrames().back(), "Shadow tiles kept");
+        device->EndFrame();
+        return kept;
+    };
+    // Without a revision every tile is drawn every frame, as before revisions.
+    render();
+    CHECK(render() == 0);
+    ground.shadowRevision = 1;
+    render();
+    CHECK(render() == 6);
+    // A new revision draws them again, once.
+    ground.shadowRevision = 2;
+    CHECK(render() == 0);
+    CHECK(render() == 6);
+}
+
 TEST_CASE("Renderer3D prepares custom surfaces with compute before every view", "[gpu]") {
     RequireGpu();
     const auto render = [](bool indirect) {
@@ -2877,7 +2988,8 @@ TEST_CASE("Renderer3D prepares custom surfaces with compute before every view", 
                 }
                 CHECK(surface.litDraws == 2);
                 CHECK(surface.depthDraws == 2);
-                CHECK(surface.shadowDraws == 2 * (4 + 6 + 1));
+                // The second view keeps one of the far cascades the first drew, which take turns.
+                CHECK(surface.shadowDraws == 2 * (4 + 6 + 1) - 1);
             });
     };
     const TargetRender direct = render(false);
@@ -3425,6 +3537,99 @@ TEST_CASE("Renderer3D captures the sky's light again only when the sky changes",
     CHECK(updates == std::vector<std::uint32_t>{1, 0, 1, 0});
 }
 
+TEST_CASE("Terrain surfaces draw lit ground in patches that take shadows and grow coarser far away", "[gpu][terrain]") {
+    RequireGpu();
+    // A gentle wave, 65 by 65 samples over 128 meters, rising 4 meters.
+    Spot::Heightmap heights{.columns = 65, .rows = 65, .samples = std::vector<std::uint16_t>(65 * 65)};
+    for (std::uint32_t z = 0; z < 65; ++z) {
+        for (std::uint32_t x = 0; x < 65; ++x) {
+            const float wave =
+                0.5f + 0.5f * std::sin(static_cast<float>(x) * 0.2f) * std::cos(static_cast<float>(z) * 0.2f);
+            heights.samples[z * 65 + x] = static_cast<std::uint16_t>(wave * 65535.0f);
+        }
+    }
+    const auto heightmap = std::make_shared<const Spot::Heightmap>(std::move(heights));
+    Spot::TerrainSurface terrain(
+        {.heightmap = heightmap, .position = {-64.0f, -4.0f, -64.0f}, .size = {128.0f, 4.0f, 128.0f}});
+    std::uint32_t nearPatches = 0;
+    std::uint32_t farPatches = 0;
+    const auto render = [&](bool slab, Spot::Vector3 cameraPosition, std::uint32_t& patches) {
+        return TargetRender(
+            48, 48,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8, .shadowMapSize = 512});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube != nullptr);
+                Spot::Camera3D camera{.position = cameraPosition};
+                camera.LookAt({0.0f, -2.0f, 0.0f});
+                renderer.Begin(context, target, camera);
+                renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.1f});
+                // From the side, so the slab's shadow falls beside it.
+                renderer.DrawLight({.type = Spot::LightType::Directional,
+                                    .direction = Spot::Normalize(Spot::Vector3{1.0f, -1.0f, 0.0f}),
+                                    .castsShadows = true});
+                renderer.DrawSurface(terrain);
+                if (slab) {
+                    renderer.DrawMesh(*cube, Spot::Material{},
+                                      Spot::Matrix4::Translation({6.0f, 3.0f, 0.0f}) *
+                                          Spot::Matrix4::Scale({8.0f, 0.5f, 8.0f}));
+                }
+                renderer.End();
+                patches = terrain.GetPatchCount();
+            });
+    };
+    const Spot::Vector3 above{0.0f, 40.0f, 8.0f};
+    const TargetRender open = render(false, above, nearPatches);
+    const TargetRender shaded = render(true, above, nearPatches);
+    // The ground fills the view, lit but not clipped; the slab casts a patch of shadow onto it.
+    const Pixel lit = open.At(24, 24);
+    const auto dark = [](const TargetRender& image, int threshold) {
+        int count = 0;
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                count += image.At(x, y)[0] < threshold ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    const int threshold = lit[0] / 2;
+    INFO("Lit " << int{lit[0]} << ", dark pixels without the slab " << dark(open, threshold) << ", with it "
+                << dark(shaded, threshold));
+    CHECK(lit[0] > 60);
+    CHECK(lit[0] < 250);
+    CHECK(dark(open, threshold) < 10);
+    CHECK(dark(shaded, threshold) > 20);
+    CHECK(nearPatches > 0);
+    // From far above, the whole terrain takes fewer, larger patches.
+    render(false, {0.0f, 400.0f, 10.0f}, farPatches);
+    INFO("Near " << nearPatches << " patches, far " << farPatches);
+    CHECK(farPatches > 0);
+    CHECK(farPatches < nearPatches);
+    CHECK(terrain.GetHeight({0.0f, 0.0f}) == Catch::Approx(-4.0f + 4.0f * heightmap->Sample({0.5f, 0.5f})));
+}
+
+TEST_CASE("Renderer3D keeps the sky's light while the sun moves less than a quarter degree", "[gpu]") {
+    RequireGpu();
+    std::vector<std::uint32_t> updates;
+    const TargetRender render(
+        8, 8, [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+            Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+            Spot::SkyData sky = PlainSky;
+            const Spot::Vector3 start = Spot::Normalize(sky.sunDirection);
+            const Spot::Vector3 side = Spot::Normalize(Spot::Cross(start, {0.0f, 1.0f, 0.0f}));
+            // As a day cycle moves the sun: a little a frame, then far enough to be seen, then by as little again.
+            for (const float degrees : {0.0f, 0.05f, 0.1f, 0.4f, 0.45f}) {
+                const float angle = Spot::ToRadians(degrees);
+                sky.sunDirection = start * std::cos(angle) + side * std::sin(angle);
+                renderer.Begin(context, target, MakeFrontCamera());
+                renderer.DrawSky(sky);
+                renderer.End();
+                updates.push_back(renderer.GetStats().skyLightingUpdates);
+            }
+        });
+    CHECK(updates == std::vector<std::uint32_t>{1, 0, 0, 1, 0});
+}
+
 TEST_CASE("Renderer3D keeps the sky's light from what is under cover", "[gpu]") {
     RequireGpu();
 
@@ -3882,12 +4087,14 @@ TEST_CASE("Renderer3D darkens creases with ambient occlusion from the camera's d
     Spot::Camera3D camera;
     camera.position = {0.0f, 3.0f, 3.0f};
     camera.LookAt({0.0f, 0.5f, 0.0f});
-    const auto renderCrease = [&](bool occlusion) {
+    const auto renderCrease = [&](bool occlusion, bool halfResolution = false) {
         return TargetRender(
             64, 64,
             [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
-                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8,
-                                                   .ambientOcclusion = {.enabled = occlusion, .radius = 1.0f}});
+                Spot::Renderer3D renderer(
+                    device,
+                    {.targetFormat = Spot::TextureFormat::Rgba8,
+                     .ambientOcclusion = {.enabled = occlusion, .radius = 1.0f, .halfResolution = halfResolution}});
                 REQUIRE(renderer.IsValid());
                 const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
                 REQUIRE(cube != nullptr);
@@ -3917,6 +4124,22 @@ TEST_CASE("Renderer3D darkens creases with ambient occlusion from the camera's d
     CHECK(nearCrease > 20);
     CHECK(besideCrease < nearCrease / 2);
     CHECK(std::abs(farFromIt) <= 6);
+
+    // At half resolution, the crease darkens about as much, and fades the same way; at 32 by 32 texels its edge falls
+    // a texel apart from the full resolution's here and there.
+    const TargetRender half = renderCrease(true, true);
+    int halfNearCrease = 0;
+    int largest = 0;
+    for (int y = 0; y < 64; ++y) {
+        largest = std::max(largest, std::abs(half.At(32, y)[0] - occluded.At(32, y)[0]));
+        if (y >= 28 && y <= 40) {
+            halfNearCrease = std::max(halfNearCrease, plain.At(32, y)[0] - half.At(32, y)[0]);
+        }
+    }
+    INFO("Half resolution is darker by " << halfNearCrease << " at the crease, and differs by up to " << largest);
+    CHECK(std::abs(halfNearCrease - nearCrease) <= 5);
+    CHECK(std::abs(plain.At(32, 62)[0] - half.At(32, 62)[0]) <= 6);
+    CHECK(largest <= 12);
 }
 
 namespace {
@@ -3991,12 +4214,11 @@ TEST_CASE("An irradiance volume bleeds the color of nearby surfaces onto what fa
                                           Spot::Matrix4::Scale({0.2f, 2.0f, 4.0f}));
                 }
                 if (volume) {
-                    renderer.DrawIrradianceVolume(
-                        {.id = 1,
-                         .boxMin = {-1.8f, -0.8f, -1.8f},
-                         .boxMax = {1.8f, 0.8f, 1.8f},
-                         .counts = {4, 2, 4},
-                         .blendDistance = 0.1f});
+                    renderer.DrawIrradianceVolume({.id = 1,
+                                                   .boxMin = {-1.8f, -0.8f, -1.8f},
+                                                   .boxMax = {1.8f, 0.8f, 1.8f},
+                                                   .counts = {4, 2, 4},
+                                                   .blendDistance = 0.1f});
                 }
                 renderer.End();
                 CHECK(renderer.GetStats().irradianceProbeCaptures == (volume ? 32u : 0u));
@@ -4024,11 +4246,11 @@ TEST_CASE("Renderer3D captures a reflection probe again only when it moves or ch
         8, 8, [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
             Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
             Spot::ReflectionProbeData probe{.id = 7};
-            for (int frame = 0; frame < 6; ++frame) {
+            for (int frame = 0; frame < 16; ++frame) {
                 if (frame == 2) {
                     probe.version = 1;
                 }
-                if (frame == 4) {
+                if (frame == 9) {
                     probe.position = {1.0f, 0.0f, 0.0f};
                 }
                 renderer.Begin(context, target, MakeFrontCamera());
@@ -4037,7 +4259,8 @@ TEST_CASE("Renderer3D captures a reflection probe again only when it moves or ch
                 captures.push_back(renderer.GetStats().reflectionProbeCaptures);
             }
         });
-    CHECK(captures == std::vector<std::uint32_t>{1, 0, 1, 0, 1, 0});
+    // Captured whole the first time; then a face a frame, finished six frames after the change.
+    CHECK(captures == std::vector<std::uint32_t>{1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0});
 }
 
 TEST_CASE("Renderer3D draws the sky behind meshes", "[gpu]") {
@@ -4560,6 +4783,52 @@ TEST_CASE("SceneRenderer draws scenes through their first camera, with their int
     CHECK(pixelAt(withCamera, 3, 0) == Red);
     CHECK(pixelAt(withoutCamera, 0, 3) == Green);
     CHECK(pixelAt(withoutCamera, 3, 0) == Blue);
+}
+
+TEST_CASE("SceneRenderer draws the scene at its render scale and interfaces at the target's size", "[gpu]") {
+    RequireGpu();
+    std::unique_ptr<Spot::Texture> target;
+    std::unique_ptr<Spot::SceneRenderer> renderer;
+    std::vector<std::uint8_t> pixels;
+    Spot::Scene world;
+    int frame = 0;
+
+    RenderingApplication application([&](Spot::Application& app, Spot::RenderContext& context) {
+        auto& device = app.GetGraphicsDevice();
+        ++frame;
+        if (frame == 1) {
+            target = device.CreateTexture({.width = 8, .height = 8, .renderTarget = true});
+            REQUIRE(target);
+            renderer = std::make_unique<Spot::SceneRenderer>(
+                device, Spot::SceneRendererConfig{.targetFormat = Spot::TextureFormat::Rgba8,
+                                                  .tonemapping = {.op = Spot::TonemapOperator::Linear, .dither = false},
+                                                  .autoExposure = false,
+                                                  .renderScale = 0.5f});
+            REQUIRE(renderer->IsValid());
+            world.CreateEntity("Square").AddComponent<UiSquare>(2.0f, Spot::Color::Green);
+            world.Update(0.0f);
+            world.CreateEntity("Camera").AddComponent<Spot::Camera>().SetBackground(Spot::Color::Red);
+        } else {
+            pixels = device.DownloadTexture(*target);
+            return;
+        }
+        renderer->Render(context, world, target.get());
+    });
+
+    REQUIRE(application.Run() == EXIT_SUCCESS);
+    REQUIRE(pixels.size() == 8 * 8 * 4);
+    const auto pixelAt = [&](int x, int y) {
+        const auto* pixel = &pixels[static_cast<std::size_t>((y * 8 + x) * 4)];
+        return std::array<std::uint8_t, 4>{pixel[0], pixel[1], pixel[2], pixel[3]};
+    };
+    constexpr std::array<std::uint8_t, 4> Red{255, 0, 0, 255};
+    constexpr std::array<std::uint8_t, 4> Green{0, 255, 0, 255};
+    // The scene, drawn at 4 by 4, fills the target; the interface's two-pixel square keeps its size in its corner.
+    CHECK(pixelAt(7, 0) == Red);
+    CHECK(pixelAt(4, 4) == Red);
+    CHECK(pixelAt(0, 7) == Green);
+    CHECK(pixelAt(1, 6) == Green);
+    CHECK(pixelAt(2, 5) == Red);
 }
 
 TEST_CASE("LineRenderer draws lines hidden by meshes, and debug lines over everything when asked", "[gpu]") {
@@ -6296,8 +6565,11 @@ TEST_CASE("Clouds are captured in fixed reference views, to compare changes to t
     auto target = device->CreateTexture(
         {.width = 960, .height = 540, .format = Spot::TextureFormat::Rgba8Srgb, .renderTarget = true});
     REQUIRE(target);
-    Spot::SceneRenderer renderer(*device, {.targetFormat = Spot::TextureFormat::Rgba8Srgb});
-    REQUIRE(renderer.IsValid());
+    // As a volume, and as the layer drawn without one, under the same names with "layer_" before them.
+    Spot::SceneRenderer volume(*device, {.targetFormat = Spot::TextureFormat::Rgba8Srgb});
+    Spot::SceneRenderer layer(*device, {.targetFormat = Spot::TextureFormat::Rgba8Srgb, .volumetricClouds = false});
+    REQUIRE(volume.IsValid());
+    REQUIRE(layer.IsValid());
 
     struct View {
         const char* name;
@@ -6321,16 +6593,19 @@ TEST_CASE("Clouds are captured in fixed reference views, to compare changes to t
         camera.GetTransform().SetPosition(view.position);
         camera.GetTransform().SetRotation(Spot::Quaternion::LookRotation(view.target - view.position));
         scene.Update(0.0f);
-        // Enough frames for the volume's blend over frames to even out its noise, as it does while a game runs.
-        for (int frame = 0; frame < 12; ++frame) {
-            auto* context = device->BeginOffscreenFrame(*target);
-            REQUIRE(context);
-            renderer.Render(*context, scene, target.get());
-            device->EndFrame();
+        for (Spot::SceneRenderer* renderer : {&volume, &layer}) {
+            // Enough frames for the volume's blend over frames to even out its noise, as it does while a game runs.
+            for (int frame = 0; frame < 12; ++frame) {
+                auto* context = device->BeginOffscreenFrame(*target);
+                REQUIRE(context);
+                renderer->Render(*context, scene, target.get());
+                device->EndFrame();
+            }
+            const auto pixels = device->DownloadTexture(*target);
+            REQUIRE(pixels.size() == 960 * 540 * 4);
+            const std::string name = renderer == &layer ? std::string("layer_") + view.name : view.name;
+            CHECK(Spot::Image(960, 540, pixels).SavePng(output / name));
         }
-        const auto pixels = device->DownloadTexture(*target);
-        REQUIRE(pixels.size() == 960 * 540 * 4);
-        CHECK(Spot::Image(960, 540, pixels).SavePng(output / view.name));
     }
 }
 

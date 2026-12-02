@@ -3,6 +3,7 @@
 #include "spot/assets/asset_formats.h"
 #include "spot/assets/asset_manager.h"
 #include "spot/assets/assets.h"
+#include "spot/assets/heightmap.h"
 #include "spot/core/debug/log.h"
 #include "spot/core/jobs/job_system.h"
 #include "spot/scene/prefab.h"
@@ -26,6 +27,7 @@ void RegisterSceneAssets(AssetManager& assets) {
         return std::vector<AssetId>(dependencies.begin(), dependencies.end());
     };
     assets.RegisterLoader(AssetType::Prefab, std::move(loader));
+    RegisterHeightmapAssets(assets);
 }
 
 struct Scene::PendingChunk {

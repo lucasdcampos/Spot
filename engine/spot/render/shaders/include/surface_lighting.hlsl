@@ -89,11 +89,19 @@ struct Probe {
 
 // The frame's lights, directional ones first; the view's clusters, each the first of its lights in lightIndices and
 // how many there are; and those lists of lights, by their index in lights. See Detail::BuildLightClusters(). Then the
-// reflection probes, the smallest first, so a probe inside another lights what it holds.
+// reflection probes, the smallest first, so a probe inside another lights what it holds. Storage buffers come after a
+// shader's textures, so a shader declaring a sixteenth texture at t15 defines SURFACE_LIGHTING_EXTRA_TEXTURE first.
+#ifdef SURFACE_LIGHTING_EXTRA_TEXTURE
+StructuredBuffer<Light> lights : register(t16, space2);
+StructuredBuffer<uint2> clusters : register(t17, space2);
+StructuredBuffer<uint> lightIndices : register(t18, space2);
+StructuredBuffer<Probe> probes : register(t19, space2);
+#else
 StructuredBuffer<Light> lights : register(t15, space2);
 StructuredBuffer<uint2> clusters : register(t16, space2);
 StructuredBuffer<uint> lightIndices : register(t17, space2);
 StructuredBuffer<Probe> probes : register(t18, space2);
+#endif
 
 cbuffer Lighting : register(b0, space3) {
     float4 ambientColor;
@@ -115,9 +123,12 @@ cbuffer Lighting : register(b0, space3) {
     float4 skyBounce;
     // The sky's clouds, which shade what is under them from the sun and the moon: their coverage (0 without clouds),
     // their density, the altitude of the middle of their layer and about how wide one is; how far the wind has carried
-    // them along X and Z, how many clouds wide their noise is, and their edge softness.
+    // them along X and Z, how many clouds wide their noise is, and their edge softness; how heaped they are, how far
+    // a field moving at 1 m/s has moved in their noise (see cloud_shapes.hlsl), how overcast the sky is, and how much
+    // light the thin layers high above let through.
     float4 cloudShadow;
     float4 cloudMotion;
+    float4 cloudWeather;
     // Screen-space reflections: the previous frame's view projection, its camera's position (and 1 in w when there is a
     // previous frame) and forward axis (and the rays' length in w), and the maximum roughness, the thickness, the steps
     // and the frame index.
@@ -140,27 +151,33 @@ uint2 GetCluster(float2 pixel, float depth) {
     return clusters[(z * clusterGrid.y + tile.y) * clusterGrid.x + tile.x];
 }
 
-// A moderate optical depth keeps scattered daylight in cloud shadows.
+// The optical depth of a cloud's shade where it is densest: moderate for the thin sheets and edges, so the blue sky
+// still lights what they shade, and deep under tall heaps and an overcast sky, whose gray light the sky's captured
+// light turns to.
 static const float CloudShadowDepth = 1.5;
+static const float OvercastShadowDepth = 2.5;
 
-// Follow the light to the layer and use its visible, eroded outline instead of the wider uncarved shapes.
+// Follows the light to the layer and looks up the same clouds as their layer and volume draw (cloud_shapes.hlsl), with
+// the layer's edge erosion, so the shade stays inside their outline.
 float GetCloudShadow(float3 position, float3 toLight) {
+    const float veil = cloudWeather.w;
     const float rise = cloudShadow.z - position.y;
     if (cloudShadow.x <= 0.0 || rise <= 0.0 || toLight.y <= 0.02) {
-        return 1.0;
+        return veil;
     }
     const float2 crossing = position.xz + toLight.xz / toLight.y * rise;
     const float2 uv = (crossing - cloudMotion.xy) / cloudShadow.w / cloudMotion.z;
-    const float local =
-        GetLocalCoverage(cloudShadow.x, cloudNoise.SampleLevel(cloudNoiseSampler, ToWeatherUv(uv), 0.0).a);
-    if (local <= 0.0) {
-        return 1.0;
+    CloudWeather weather =
+        GetCloudWeather(cloudNoise, cloudNoiseSampler, uv, cloudShadow.x, cloudWeather.x, cloudWeather.y);
+    const float column = GetCloudColumn(cloudNoise, cloudNoiseSampler, uv, weather, cloudWeather.y, 0.0);
+    if (column <= 0.0) {
+        return veil;
     }
-    const float shape = CombineShapes(cloudNoise.SampleLevel(cloudNoiseSampler, ToFormationUv(uv), 0.0).r,
-                                      cloudNoise.SampleLevel(cloudNoiseSampler, uv, 0.0).r);
     const float4 detail = cloudNoise.SampleLevel(cloudNoiseSampler, uv * DetailScale, 0.0);
-    const float inside = GetDensity(shape, detail, GetThreshold(local), local, cloudMotion.w);
-    return exp(-inside * cloudShadow.y * CloudShadowDepth);
+    const float inside = GetDensity(column, detail, weather.local, cloudMotion.w);
+    const float depth = CloudShadowDepth * (0.5 + 1.5 * GetCloudTop(column, weather.kind, weather.local)) *
+                        lerp(1.0, OvercastShadowDepth, cloudWeather.z);
+    return exp(-inside * cloudShadow.y * depth) * veil;
 }
 
 // Shadow views take world positions to the [0, 1] UVs of their tile, Y down, and to the depth it holds.
@@ -194,6 +211,9 @@ static const float2 ShadowTaps[16] = {
     float2(-0.9420, -0.3991), float2(-0.0942, -0.9294), float2(0.3450, 0.2939),   float2(-0.9159, 0.4577),
     float2(-0.3828, 0.2768),  float2(0.4432, -0.9751),  float2(0.5374, -0.4737),  float2(-0.2650, -0.4189),
     float2(0.7920, 0.1909),   float2(-0.2419, 0.9971),  float2(0.1998, 0.7864),   float2(0.1438, -0.1410)};
+
+// Taps of ShadowTaps nearer the disc's middle, one in each quarter of it.
+static const int SkyInnerTaps[4] = {6, 8, 10, 11};
 
 // The radius of the disc shadows are filtered over, in texels, at the least, which fades their edges smoothly over
 // about four texels; and at the most, for the wide penumbrae of a sun far above what casts the shadow.
@@ -278,13 +298,26 @@ float GetPenumbraTexels(uint cascade, float3 position, float sourceTan, float2 d
     const float bias = 2.0 * texelSize / depthToWorld;
     float blockers = 0.0;
     float count = 0.0;
-    [unroll] for (int i = 0; i < 16; ++i) {
+    // The four outermost first, as the filter does: where none or all of them find casters, as in the open or deep in
+    // shadow, the others would at most refine the width a little, at three times the reads.
+    [unroll] for (int i = 0; i < 4; ++i) {
         const float2 offset = ShadowTaps[i] * MaxPenumbraTexels;
         const int2 texel = clamp(int2(center + offset), origin, origin + (int)tileTexels - 1);
         const float depth = cascadeShadows.Load(int3(texel, 0));
         if (depth < projected.z + dot(depthGradient, offset / tileTexels) - bias) {
             blockers += depth;
             count += 1.0;
+        }
+    }
+    if (count > 0.0 && count < 4.0) {
+        [unroll] for (int j = 4; j < 16; ++j) {
+            const float2 offset = ShadowTaps[j] * MaxPenumbraTexels;
+            const int2 texel = clamp(int2(center + offset), origin, origin + (int)tileTexels - 1);
+            const float depth = cascadeShadows.Load(int3(texel, 0));
+            if (depth < projected.z + dot(depthGradient, offset / tileTexels) - bias) {
+                blockers += depth;
+                count += 1.0;
+            }
         }
     }
     if (count <= 0.0) {
@@ -593,7 +626,10 @@ float GetSkyVisibility(float3 position, float3 normal) {
     const float3 projectedCenter = mul(skyOcclusionView, float4(center, 1.0)).xyz;
     const float3 projectedX = mul(skyOcclusionView, float4(1.0, 0.0, 0.0, 0.0)).xyz;
     const float3 projectedZ = mul(skyOcclusionView, float4(0.0, 0.0, 1.0, 0.0)).xyz;
-    // Where the outermost taps agree, as in the open or deep under cover, the others would change nothing.
+    // Where the outermost taps agree, as in the open or deep under cover, the others would change nothing. Elsewhere
+    // four more, one in each quarter of the disc nearer its middle, are enough for light that changes this slowly
+    // across a surface; all sixteen cost about a millisecond more at 1080p on a GTX 1660, where trees and roofs make
+    // most of what is near them partly covered.
     float visible = 0.0;
     [unroll] for (int i = 0; i < 4; ++i) {
         visible += GetSkyTap(projectedCenter, projectedX, projectedZ, normal, ShadowTaps[i] * radius, bias);
@@ -601,10 +637,10 @@ float GetSkyVisibility(float3 position, float3 normal) {
     if (visible <= 0.0 || visible >= 4.0) {
         return visible / 4.0;
     }
-    [unroll] for (int j = 4; j < 16; ++j) {
-        visible += GetSkyTap(projectedCenter, projectedX, projectedZ, normal, ShadowTaps[j] * radius, bias);
+    [unroll] for (int j = 0; j < 4; ++j) {
+        visible += GetSkyTap(projectedCenter, projectedX, projectedZ, normal, ShadowTaps[SkyInnerTaps[j]] * radius, bias);
     }
-    return visible / 16.0;
+    return visible / 8.0;
 }
 
 // The view's ambient occlusion at the pixel, SV_Position.xy, from 1 for none. It is worked out from the camera's

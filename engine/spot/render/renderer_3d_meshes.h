@@ -43,6 +43,10 @@ public:
     // share instanced draws; GPU worlds reuse their compact visible lists when available.
     // Into the target when given, which must be the view's size, rather than its own texture.
     const Texture* RenderCameraDepth(RenderContext& context, Texture* into = nullptr);
+    // The same as RenderCameraDepth(), from the depth DrawDepthPrepass() left in the view's single-sample target:
+    // copies it, then draws only the custom surfaces over it, rather than every mesh again. Null when the target
+    // cannot be read so.
+    const Texture* RenderCameraDepthFromPrepass(RenderContext& context, const Texture& prepassDepth);
     // What RenderCameraDepth() drew last.
     const Texture* GetCameraDepth() const { return m_cameraDepth.get(); }
 
@@ -59,6 +63,10 @@ private:
     // Single-sided ones for mirroring transforms, which cull front faces, as the mirror winds them clockwise.
     std::unique_ptr<Pipeline> m_mirroredPipeline;
     std::unique_ptr<Pipeline> m_mirroredTransparentPipeline;
+    // Transparent surfaces lying on others, pulled toward the viewer, by cull mode; see Material::decal.
+    std::unique_ptr<Pipeline> m_decalPipeline;
+    std::unique_ptr<Pipeline> m_doubleSidedDecalPipeline;
+    std::unique_ptr<Pipeline> m_mirroredDecalPipeline;
     std::array<std::unique_ptr<Pipeline>, 6> m_skinnedPipelines;
     // Coated materials use a separate fragment variant so ordinary surfaces do not pay its register pressure.
     // Create only the cull/skin/transparency/prepass combinations that the scene actually uses.
@@ -76,6 +84,8 @@ private:
     std::unique_ptr<Buffer> m_noVisible;
 
     std::array<std::unique_ptr<Pipeline>, 12> m_cameraDepthPipelines;
+    std::unique_ptr<Pipeline> m_depthCopyPipeline;
+    std::vector<InstanceData> m_instanceData;
     std::unique_ptr<Texture> m_cameraDepth;
     std::unique_ptr<Buffer> m_cameraDepthIndices;
     std::vector<std::uint32_t> m_cameraDepthOrder;

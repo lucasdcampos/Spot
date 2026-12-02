@@ -9,7 +9,7 @@ namespace Spot {
 
 namespace {
 
-constexpr std::array<std::pair<AssetType, std::string_view>, 13> TypeNames{{
+constexpr std::array<std::pair<AssetType, std::string_view>, 14> TypeNames{{
     {AssetType::Texture, "Texture"},
     {AssetType::Mesh, "Mesh"},
     {AssetType::Material, "Material"},
@@ -23,9 +23,10 @@ constexpr std::array<std::pair<AssetType, std::string_view>, 13> TypeNames{{
     {AssetType::AnimatorController, "AnimatorController"},
     {AssetType::SpriteAtlas, "SpriteAtlas"},
     {AssetType::Script, "Script"},
+    {AssetType::Heightmap, "Heightmap"},
 }};
 
-constexpr std::array<std::pair<std::string_view, AssetType>, 19> Extensions{{
+constexpr std::array<std::pair<std::string_view, AssetType>, 20> Extensions{{
     {".png", AssetType::Texture},
     {".jpg", AssetType::Texture},
     {".jpeg", AssetType::Texture},
@@ -45,6 +46,7 @@ constexpr std::array<std::pair<std::string_view, AssetType>, 19> Extensions{{
     {".controller", AssetType::AnimatorController},
     {".atlas", AssetType::SpriteAtlas},
     {".luau", AssetType::Script},
+    {".r16", AssetType::Heightmap},
 }};
 
 } // namespace

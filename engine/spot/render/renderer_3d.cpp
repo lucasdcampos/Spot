@@ -153,7 +153,7 @@ struct LightingUniforms {
     // What lights a point in place of the sky it is covered from.
     Color skyBounce;
     // The sky's clouds, which shade surfaces from the sun and the moon.
-    std::array<Vector4, 2> cloudShadow;
+    std::array<Vector4, 3> cloudShadow;
     // Screen-space reflections: the previous frame's view projection, its camera's position (and 1 when there is a
     // previous frame) and forward axis (and the rays' length), and the maximum roughness, thickness, steps and frame.
     Matrix4 previousViewProjection;
@@ -249,8 +249,8 @@ struct Renderer3D::Impl {
     void DrawView(Detail::SelectedLights selected, bool main);
     // Draws the faces of the probe from the first to before the end, and once the sixth is drawn blurs them into the
     // light it gives, then goes back to the main view.
-    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected,
-                      std::uint32_t firstFace, std::uint32_t endFace);
+    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected, std::uint32_t firstFace,
+                      std::uint32_t endFace);
     // Likewise for the irradiance volume's probes, smaller, and the distances they see.
     void CaptureVolumeProbes(const std::vector<std::uint32_t>& pending, const Detail::SelectedLights& selected,
                              std::uint32_t firstFace, std::uint32_t endFace);
@@ -269,6 +269,8 @@ struct Renderer3D::Impl {
     Detail::SkyRenderer sky;
     Detail::WorldCuller worlds;
     Detail::ProbeRenderer probes;
+    // The renderer whose probes light this one's views, when not its own.
+    const Impl* probeSource = nullptr;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion;
 
     std::vector<LightData> lights;
@@ -319,7 +321,9 @@ void Renderer3D::Impl::End() {
                 }
             }
             // The sky lights from every direction, through its captured light; should that fail, it lights evenly.
+            state.context->BeginGpuTimer("Sky lighting");
             sky.SetLit(sky.Update(*skyData, *skyLighting));
+            state.context->EndGpuTimer();
             if (!sky.IsLit()) {
                 lights.push_back({.type = LightType::Ambient, .color = skyLighting->ambient});
             }
@@ -327,10 +331,12 @@ void Renderer3D::Impl::End() {
     }
     const Detail::SelectedLights selected = SelectLights(lights, state.camera.position, warnedAboutLights);
 
-    probes.Select(probeData);
-    probes.SelectVolume(volumeData);
-    Capture(selected);
-    probes.Upload();
+    if (!probeSource) {
+        probes.Select(probeData);
+        probes.SelectVolume(volumeData);
+        Capture(selected);
+        probes.Upload();
+    }
     DrawView(selected, true);
 }
 
@@ -359,8 +365,8 @@ void Renderer3D::Impl::Capture(const Detail::SelectedLights& selected) {
         refreshingVolumeProbe.reset();
     }
     std::vector<std::uint32_t> pending = probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
-    const auto refreshed = std::ranges::partition(
-        pending, [this](std::uint32_t probe) { return !probes.IsVolumeProbeCaptured(probe); });
+    const auto refreshed =
+        std::ranges::partition(pending, [this](std::uint32_t probe) { return !probes.IsVolumeProbeCaptured(probe); });
     if (refreshed.begin() != pending.begin()) {
         pending.erase(refreshed.begin(), refreshed.end());
         refreshingVolumeProbe.reset();
@@ -419,11 +425,26 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
         worlds.Cull();
         endTimer();
     }
+    // The faces of a probe's capture are small and drawn once, so only the main view takes the prepass. It goes first,
+    // so that with a single sample the camera's depth is copied from it rather than drawn again.
+    bool depthPrepassed = false;
+    if (main && state.config.depthPrepass) {
+        beginTimer("Depth prepass");
+        depthPrepassed = meshes.DrawDepthPrepass(*state.context);
+        endTimer();
+    }
+    const auto renderCameraDepth = [&]() -> const Texture* {
+        const Texture* prepassDepth = state.target.depthTarget;
+        const Texture* copied = depthPrepassed && prepassDepth
+                                    ? meshes.RenderCameraDepthFromPrepass(*state.context, *prepassDepth)
+                                    : nullptr;
+        return copied ? copied : meshes.RenderCameraDepth(*state.context);
+    };
     const Texture* occlusion = nullptr;
     if (main && ambientOcclusion &&
         (state.config.ambientOcclusion.intensity > 0.0f || state.config.ambientOcclusion.contactShadows)) {
         beginTimer("Ambient occlusion");
-        if (const Texture* depth = meshes.RenderCameraDepth(*state.context)) {
+        if (const Texture* depth = renderCameraDepth()) {
             cameraDepthDrawn = true;
             Vector3 toLight;
             for (std::size_t i = 0; i < selected.lights.size(); ++i) {
@@ -437,20 +458,13 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
         }
         endTimer();
     }
-    // The faces of a probe's capture are small and drawn once, so only the main view takes the prepass.
-    bool depthPrepassed = false;
-    if (main && state.config.depthPrepass) {
-        beginTimer("Depth prepass");
-        depthPrepassed = meshes.DrawDepthPrepass(*state.context);
-        endTimer();
-    }
     // Clouds are a layer around the planet, which orthographic views do not look through. The main view marches them
     // as a volume against the camera's depth, when asked to, before its pass opens.
     const bool clouds = skyData && !state.camera.orthographic && sky.PrepareClouds(*skyData);
     const Texture* cloudDepth = nullptr;
     if (clouds && main && sky.IsVolumetric()) {
         beginTimer("Clouds");
-        cloudDepth = cameraDepthDrawn ? meshes.GetCameraDepth() : meshes.RenderCameraDepth(*state.context);
+        cloudDepth = cameraDepthDrawn ? meshes.GetCameraDepth() : renderCameraDepth();
         cameraDepthDrawn = cameraDepthDrawn || cloudDepth;
         if (cloudDepth) {
             sky.RenderVolumetricClouds(*skyData, *skyLighting, *cloudDepth, skyViewProjection,
@@ -468,23 +482,26 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
             target.clearDepth.reset();
         }
         auto pass = state.context->BeginRenderPass(target);
-        if (skyData) {
-            sky.Draw(pass, *skyData, *skyLighting, inverseSkyViewProjection);
-        }
         // Surfaces draw before the meshes, as they are mostly large and in front, such as terrain, and so hide much
         // of what comes after them; transparent meshes, last, blend over them.
         BindLighting(pass, selected, shadowUniforms, main, occlusion);
         state.DrawSurfaces(pass, SurfacePass::Lit, state.viewProjection, false, surfaceView);
         meshes.Flush(pass, depthPrepassed, Detail::MeshLayer::Opaque);
-        // The clouds go over what is opaque, at their depth, and transparent meshes blend over both, so glass in front
-        // of them shows them through it. They push the sky's uniforms and texture over the lighting's, which is bound
-        // again for the meshes after them.
+        // The sky lies on the far plane, so drawn after what is opaque it is only worked out where nothing hides it,
+        // rather than under the whole view. The clouds go over both, at their depth, and transparent meshes blend over
+        // all of it, so glass in front of them shows them through it. Sky and clouds push their uniforms and textures
+        // over the lighting's, which is bound again for the meshes after them.
+        if (skyData) {
+            sky.Draw(pass, *skyData, *skyLighting, inverseSkyViewProjection);
+        }
         if (clouds) {
             if (cloudDepth) {
                 sky.CompositeClouds(pass, *cloudDepth);
             } else {
                 sky.DrawClouds(pass, *skyData, *skyLighting, skyViewProjection, inverseSkyViewProjection);
             }
+        }
+        if (skyData || clouds) {
             BindLighting(pass, selected, shadowUniforms, main, occlusion);
         }
         meshes.Flush(pass, depthPrepassed, Detail::MeshLayer::Transparent);
@@ -547,7 +564,8 @@ void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pen
             Camera3D faceCamera = Detail::ProbeRenderer::GetFaceCamera(at, face, camera);
             // Only what is near a probe changes its light much; the sky still shows past it. This keeps the six views
             // to the meshes around the probe, rather than the whole world.
-            faceCamera.farPlane = std::clamp(probes.GetVolumeViewDistance(), faceCamera.nearPlane * 10.0f, camera.farPlane);
+            faceCamera.farPlane =
+                std::clamp(probes.GetVolumeViewDistance(), faceCamera.nearPlane * 10.0f, camera.farPlane);
             SetView(faceCamera, *faceTarget, {FaceSize, FaceSize});
             DrawView(selected, false);
             if (!meshes.RenderCameraDepth(*state.context, probes.GetVolumeFaceDepth())) {
@@ -594,6 +612,7 @@ bool Renderer3D::Impl::UploadLights(const Detail::SelectedLights& selected) {
 void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLights& selected,
                                     const Detail::ShadowUniforms& shadowUniforms, bool main, const Texture* occlusion) {
     pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera));
+    const Detail::ProbeRenderer& lightProbes = probeSource ? probeSource->probes : probes;
     const Vector3 forward = state.camera.GetForward();
     const ScreenReflectionSettings& reflections = state.config.screenReflections;
     const PreviousFrameData* previous =
@@ -605,13 +624,13 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
     const LightingUniforms lighting{
         .ambient = selected.ambient,
         .cameraPosition = Detail::ToVector4(state.camera.position, 1.0f),
-        .lightCount = {directionalLightCount, main ? probes.GetCount() : 0u, 0, 0},
+        .lightCount = {directionalLightCount, main ? lightProbes.GetCount() : 0u, 0, 0},
         .skyLighting = {sky.IsLit() ? 1.0f : 0.0f, static_cast<float>(Detail::SkyRenderer::ReflectionLevels - 1), 0.0f,
                         0.0f},
         .clusterGrid = {Detail::ClusterTilesX, Detail::ClusterTilesY, Detail::ClusterSlices, 0},
         .clusterDepth = {clusterNear, clusterScale, state.viewSize.x, state.viewSize.y},
         .viewForward = Detail::ToVector4(forward),
-        .probeAtlas = probes.GetAtlasUniforms(),
+        .probeAtlas = lightProbes.GetAtlasUniforms(),
         .skyBounce = sky.IsLit() && skyLighting ? skyLighting->bounce : Color::Black,
         .cloudShadow = sky.GetCloudShadowUniforms(skyData ? &*skyData : nullptr),
         .previousViewProjection =
@@ -624,7 +643,7 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
         .screenReflections = {std::clamp(reflections.maxRoughness, 0.0f, 1.0f), std::max(reflections.thickness, 0.001f),
                               static_cast<float>(std::clamp(reflections.steps, 1u, ScreenReflectionSettings::MaxSteps)),
                               static_cast<float>(frameIndex % 64)},
-        .volume = probes.GetVolumeUniforms(),
+        .volume = lightProbes.GetVolumeUniforms(),
     };
     pass.PushFragmentUniforms(0, lighting);
     if (lightBuffer && clusterBuffer && lightIndexBuffer) {
@@ -638,7 +657,7 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
     sky.Bind(pass);
     pass.BindFragmentTexture(10, occlusion ? *occlusion : *state.whiteTexture, *state.clampSampler);
     pass.BindFragmentTexture(14, previous ? *previous->image : *state.whiteTexture, *state.clampSampler);
-    probes.Bind(pass, main);
+    lightProbes.Bind(pass, main);
     // The surfaces' own texture slots, white until a surface binds its own.
     for (const std::uint32_t slot : {0u, 3u, 4u, 5u, 6u}) {
         pass.BindFragmentTexture(slot, *state.whiteTexture, *state.sampler);
@@ -792,6 +811,10 @@ void Renderer3D::DrawModel(const Model& model, const Matrix4& transform) {
                      part.submesh);
         }
     }
+}
+
+void Renderer3D::UseProbesOf(const Renderer3D* source) {
+    m_impl->probeSource = source && source != this ? source->m_impl.get() : nullptr;
 }
 
 void Renderer3D::DrawWorld(const RenderWorld& world) {

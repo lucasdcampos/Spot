@@ -25,6 +25,7 @@ add_library(spot_import STATIC
     importers/texture_compression.h
     importers/texture_importer.cpp
     importers/sprite_atlas_importer.cpp
+    importers/heightmap_importer.cpp
     ../../spot_import.h
 )
 add_library(spot::import ALIAS spot_import)

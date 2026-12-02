@@ -23,6 +23,7 @@ Files are recognized by extension (`GetSourceAssetType()` in `engine/spot/assets
 | Scene | `.scene` (JSON) |
 | Prefab | `.prefab` (one entity tree in scene JSON) |
 | Script | `.luau` (UTF-8 source text) |
+| Heightmap | `.r16` (square grids of little-endian 16-bit samples; see [Terrain](terrain.md)) |
 
 Folders whose name starts with `.` are skipped. A source can make sub-assets, such as a model's meshes and materials,
 which get ids of their own under a key that names the part (`models/house.glb#Roof`).
