@@ -300,7 +300,11 @@ times over, and each covered fragment was shaded before the nearer one replaced 
 `Renderer3DConfig::depthPrepass` (`depthPrepass` in the rendering settings, on by default), the main view first draws
 the depth of its opaque and cutout meshes into the view's depth target (`MeshBatcher::DrawDepthPrepass()`), applying the
 target's depth clear, which the lit pass then leaves out. The lit pass draws those meshes with pipelines that keep
-fragments at that depth or nearer without writing it, so only the nearest surface of each pixel is shaded, once.
+only the fragments at exactly that depth, without writing it, so only the nearest surface of each pixel is shaded,
+once. Equal rather than less or equal matters for cutout meshes: the texels the prepass cut out of leaves in front of
+the nearest surface are left out of its depth, so less or equal let them through to the fragment shader, which shaded
+them before discarding them, together with whole warps they shared with lit pixels. Equal rejects them before they are
+shaded (in Rabble's meadow at High, foliage of cards of leafy twigs, the lit pass went from 6.1-6.6 to 5.0-5.2 ms).
 
 That needs both passes to reach the very same depth. The prepass draws with the lit pass's own vertex shaders
 (`mesh.vert.hlsl`, `skinned_mesh.vert.hlsl`), whose positions are `precise`, so no compiler fuses their steps
