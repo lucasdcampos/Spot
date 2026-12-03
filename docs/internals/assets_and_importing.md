@@ -7,6 +7,13 @@ made from the sources, which is all a shipped game loads. Importing is for tools
 
 ## Source assets and `.meta` files
 
+Background preload tasks can be finalized with `AdvancePreload(task, budgetMilliseconds)` over successive frames.
+It never waits for worker decoding; completed assets stay owned by the task until released. A zero budget processes
+at most one prepared asset, while a normal budget bounds a batch between indivisible resource creations. Scene ids
+are traversed only when explicitly requested as preload roots: references to restart/menu/next scenes identify
+destinations and do not bring those scenes' assets into memory. This also prevents a menu reference from recursively
+preloading an entire game before its first frame.
+
 Every source asset has a `.meta` file beside it, committed with it. It holds the asset's `AssetId`, which never
 changes, and its import settings. References between assets and from scenes go through ids, so files can be moved
 and renamed without breaking anything. Never edit ids in `.meta` files by hand.

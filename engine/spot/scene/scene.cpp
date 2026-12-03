@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <exception>
 #include <typeinfo>
@@ -335,8 +336,15 @@ void Scene::CompactHookLists() {
     }
 }
 
-void Scene::StartComponents() {
+bool Scene::Warmup(double budgetMilliseconds) {
+    SPOT_ASSERT(!m_deferRemovals, "Warmup() cannot be called while the scene walks its entities");
+    const Detail::DeferRemovalsScope defer(*this);
+    return StartComponents(std::max(budgetMilliseconds, 0.0));
+}
+
+bool Scene::StartComponents(double budgetMilliseconds) {
     SPOT_PROFILE_SCOPE("Components::OnStart");
+    const auto start = std::chrono::steady_clock::now();
     ComponentList& pending = m_hookLists[static_cast<std::size_t>(HookList::Start)];
     // By index up to the current end, so components added by OnStart() start in the same update.
     for (std::size_t i = 0; i < pending.components.size(); ++i) {
@@ -358,7 +366,13 @@ void Scene::StartComponents() {
         if (component->InvokeHook("OnStart", [component] { component->OnStart(); })) {
             component->RefreshActivity();
         }
+        if (budgetMilliseconds >= 0.0 && i + 1 < pending.components.size() &&
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() >=
+                budgetMilliseconds) {
+            return false;
+        }
     }
+    return true;
 }
 
 template <typename F>

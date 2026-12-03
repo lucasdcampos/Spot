@@ -13,6 +13,7 @@
 
 #include <concepts>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <typeindex>
 #include <utility>
@@ -54,6 +55,8 @@ struct ApplicationConfig {
     bool showCrashMessage = false;
     // Caps how many frames run per second; 0 means unlimited.
     int maxFrameRate = 0;
+    // Prepares scene assets across frames, allowing a game-provided loading screen to animate from the first frame.
+    bool asynchronousSceneLoading = false;
 };
 
 class Application {
@@ -137,6 +140,16 @@ public:
     // OnUnload() runs before retained entities move into the next scene, followed by OnLoad(). Requests from
     // either hook wait for the following frame. Null unloads the scene and destroys all its entities.
     void LoadScene(std::unique_ptr<Scene> scene);
+    // Prepares assets in the background, creates GPU resources within a frame budget, then replaces the scene.
+    // prepare runs before activation (false rejects the scene). completed runs after its first rendered frames,
+    // or with false on failure. Replacing/cancelling a request discards its callbacks.
+    void LoadSceneAsync(AssetId scene, std::function<bool(Scene&)> prepare = {},
+                        std::function<void(bool)> completed = {});
+    void CancelSceneLoad();
+    bool IsSceneLoading() const { return m_sceneLoad != nullptr; }
+    bool IsSceneInitializing() const;
+    float GetSceneLoadProgress() const;
+    bool UsesAsyncSceneLoading() const { return m_config.asynchronousSceneLoading; }
 
     template <std::derived_from<Scene> T, typename... Args>
     T& LoadScene(Args&&... args) {
@@ -192,6 +205,7 @@ private:
     void RunFrame();
     void Stop();
     void ApplySceneChanges();
+    void AdvanceSceneLoad();
     void RemoveScene();
     // Returns false, after logging why, when the game's startup scene cannot be loaded.
     bool LoadStartupScene();
@@ -208,6 +222,8 @@ private:
     std::unique_ptr<AssetManager> m_assets;
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<Scene> m_pendingScene;
+    struct SceneLoad;
+    std::shared_ptr<SceneLoad> m_sceneLoad;
     bool m_sceneChangePending = false;
     InputState m_input;
     InputActionMap m_actions;

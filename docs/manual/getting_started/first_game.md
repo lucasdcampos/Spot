@@ -165,6 +165,14 @@ spot run Coins
 
 ## Next
 
+For larger C++ games, set `ApplicationConfig::asynchronousSceneLoading = true` to keep frames running while the
+startup scene's assets load. Draw an intro or loading overlay from a module's `OnEndRender()` and keep it visible
+while `application.IsSceneLoading()` is true. Later, call `application.LoadSceneAsync(sceneId)` instead of calling
+`InstantiateScene()` before `LoadScene()`. The optional preparation callback configures the scene before it starts;
+the completion callback reports success after activation and warmup. `GetSceneLoadProgress()` reports asset
+preparation progress. `CancelSceneLoad()` cancels activation without calling the discarded callbacks. Individual
+GPU uploads and scene/component initialization still run on the main thread, so keep startup hooks short.
+
 - [Scripting](../guides/scripting.md): the hooks, events, coroutines and how scripts call each other.
 - [Scripting API](../reference/scripting_api.md): everything scripts can reach.
 - [Command line](../reference/command_line.md): every `spot` command.

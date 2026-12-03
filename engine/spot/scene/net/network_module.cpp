@@ -93,7 +93,31 @@ bool NetworkModule::Start(std::unique_ptr<NetHost> host) {
                 }
                 return;
             }
-            if (auto scene = InstantiateScene(application.GetAssets(), message.scene)) {
+            if (application.UsesAsyncSceneLoading()) {
+                m_loadingRemoteScene = true;
+                if (current) {
+                    if (auto* system = current->GetSystem<NetworkSystem>()) {
+                        system->SetSession(nullptr);
+                    }
+                }
+                const auto expected = m_session;
+                application.LoadSceneAsync(
+                    message.scene,
+                    [this, expected](Scene& scene) {
+                        if (m_session != expected) {
+                            return false;
+                        }
+                        scene.AddSystem<NetworkSystem>(m_session, m_config.system);
+                        m_loadingRemoteScene = false;
+                        return true;
+                    },
+                    [this, expected](bool success) {
+                        if (!success && m_session == expected) {
+                            Log::Error("The server's scene could not be loaded");
+                            Leave();
+                        }
+                    });
+            } else if (auto scene = InstantiateScene(application.GetAssets(), message.scene)) {
                 // Bound before it starts, so its components know from the first frame that it is a client's.
                 scene->AddSystem<NetworkSystem>(m_session, m_config.system);
                 application.LoadScene(std::move(scene));
@@ -109,6 +133,10 @@ bool NetworkModule::Start(std::unique_ptr<NetHost> host) {
 }
 
 void NetworkModule::Leave() {
+    if (m_loadingRemoteScene) {
+        GetApplication().CancelSceneLoad();
+        m_loadingRemoteScene = false;
+    }
     if (!m_session) {
         return;
     }
@@ -143,6 +171,9 @@ void NetworkModule::SendScene(NetPeerId peer) {
 }
 
 void NetworkModule::BindScene() {
+    if (m_loadingRemoteScene) {
+        return;
+    }
     Scene* scene = GetApplication().GetScene();
     if (!m_session || !scene) {
         return;

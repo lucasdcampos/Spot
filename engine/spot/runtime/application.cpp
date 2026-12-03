@@ -34,6 +34,15 @@ Application::~Application() = default;
 
 Application* Application::s_running = nullptr;
 
+struct Application::SceneLoad {
+    AssetId id;
+    std::shared_ptr<Detail::PreloadTask> preload;
+    std::function<bool(Scene&)> prepare;
+    std::function<void(bool)> completed;
+    bool presented = false, activating = false, initialized = false;
+    int warmupFrames = 0;
+};
+
 Application& Application::Get() {
     SPOT_ASSERT(s_running, "The application is only available while Run() is running");
     return *s_running;
@@ -61,7 +70,7 @@ int Application::Run() {
     s_running = this;
     StartModules();
     OnStart();
-    if (m_running && !m_scene && !m_sceneChangePending && !LoadStartupScene()) {
+    if (m_running && !m_scene && !m_sceneChangePending && !m_sceneLoad && !LoadStartupScene()) {
         m_failed = true;
         Quit();
     }
@@ -201,6 +210,7 @@ void Application::RunFrame() {
 
     {
         SPOT_PROFILE_SCOPE("Application::LoadScenes");
+        AdvanceSceneLoad();
         ApplySceneChanges();
         if (m_scene)
             m_scene->FinishChunkLoads();
@@ -210,7 +220,12 @@ void Application::RunFrame() {
         OnUpdate(m_clock.GetDeltaTime());
     }
     if (m_scene) {
-        m_scene->Update(m_clock.GetDeltaTime());
+        if (IsSceneInitializing()) {
+            const auto loading = m_sceneLoad;
+            loading->initialized = m_scene->Warmup();
+        } else {
+            m_scene->Update(m_clock.GetDeltaTime());
+        }
     }
     for (auto& [type, module] : m_modules) {
         module->OnUpdate(m_clock.GetDeltaTime());
@@ -231,7 +246,7 @@ void Application::RunFrame() {
             for (auto& [type, module] : m_modules) {
                 module->OnBeginRender(*context);
             }
-            if (m_scene) {
+            if (m_scene && !IsSceneInitializing()) {
                 m_scene->PrepareToRender();
                 m_scene->OnRender(*context);
             }
@@ -260,6 +275,16 @@ void Application::RunFrame() {
     }
     // Once every view of the frame drew the shapes.
     DebugDraw::Update(m_clock.GetDeltaTime());
+    const auto loading = m_sceneLoad;
+    if (loading) {
+        loading->presented = true;
+        if (loading->initialized && ++loading->warmupFrames >= 3) {
+            m_sceneLoad.reset();
+            if (loading->completed) {
+                loading->completed(true);
+            }
+        }
+    }
 }
 
 void Application::Stop() {
@@ -273,6 +298,7 @@ void Application::Stop() {
         }
     }
     OnStop();
+    CancelSceneLoad();
     for (auto& module : std::views::reverse(m_modules)) {
         module.second->OnStop();
     }
@@ -381,8 +407,75 @@ AssetManager& Application::GetAssets() {
 }
 
 void Application::LoadScene(std::unique_ptr<Scene> scene) {
+    CancelSceneLoad();
     m_pendingScene = std::move(scene);
     m_sceneChangePending = true;
+}
+
+void Application::CancelSceneLoad() {
+    if (m_sceneLoad && m_sceneLoad->activating && m_sceneChangePending) {
+        m_pendingScene.reset();
+        m_sceneChangePending = false;
+    }
+    m_sceneLoad.reset();
+}
+
+void Application::LoadSceneAsync(AssetId scene, std::function<bool(Scene&)> prepare,
+                                 std::function<void(bool)> completed) {
+    CancelSceneLoad();
+    m_pendingScene.reset();
+    m_sceneChangePending = false;
+    m_sceneLoad = std::make_shared<SceneLoad>();
+    m_sceneLoad->id = scene;
+    m_sceneLoad->prepare = std::move(prepare);
+    m_sceneLoad->completed = std::move(completed);
+}
+
+float Application::GetSceneLoadProgress() const {
+    if (!m_sceneLoad) {
+        return 1.0f;
+    }
+    if (m_sceneLoad->activating) {
+        return 0.95f;
+    }
+    const auto& preload = m_sceneLoad->preload;
+    return preload && preload->total
+               ? 0.15f + 0.75f * static_cast<float>(preload->completed) / static_cast<float>(preload->total)
+               : 0.05f;
+}
+
+bool Application::IsSceneInitializing() const {
+    return m_sceneLoad && m_sceneLoad->activating && !m_sceneLoad->initialized;
+}
+
+void Application::AdvanceSceneLoad() {
+    const auto loading = m_sceneLoad;
+    if (!loading || !loading->presented || loading->activating) {
+        return;
+    }
+    if (!loading->preload) {
+        loading->preload = m_assets->StartPreload(std::array{loading->id});
+        return;
+    }
+    if (!m_assets->AdvancePreload(*loading->preload)) {
+        return;
+    }
+    auto scene = InstantiateScene(*m_assets, loading->id);
+    const bool accepted = scene && (!loading->prepare || loading->prepare(*scene));
+    // A preparation hook can replace or cancel its request, for example when a network session ends.
+    if (m_sceneLoad != loading) {
+        return;
+    }
+    if (!accepted) {
+        m_sceneLoad.reset();
+        if (loading->completed) {
+            loading->completed(false);
+        }
+        return;
+    }
+    m_pendingScene = std::move(scene);
+    m_sceneChangePending = true;
+    loading->activating = true;
 }
 
 void Application::DispatchEvent(const Event& event) {
@@ -460,6 +553,15 @@ bool Application::LoadStartupScene() {
     if (!startup.IsValid()) {
         Log::GetEngineLogger().Error("'{}' has no startup scene to run", m_config.game->name);
         return false;
+    }
+    if (m_config.asynchronousSceneLoading) {
+        LoadSceneAsync(startup, {}, [this](bool success) {
+            if (!success) {
+                m_failed = true;
+                Quit();
+            }
+        });
+        return true;
     }
     auto scene = InstantiateScene(*m_assets, startup);
     if (!scene) {

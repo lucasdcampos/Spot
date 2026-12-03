@@ -9,6 +9,20 @@ Both are the default model, not a requirement: a game can run a loop of its own 
 
 ## Running a game
 
+Games can opt into `ApplicationConfig::asynchronousSceneLoading` for startup and use `LoadSceneAsync()` for later
+transitions. A request first yields a frame for presentation, decodes its asset dependency waves on workers, and
+creates their GPU resources on the main thread with `AdvancePreload()`'s frame budget. The old scene remains alive
+until the replacement is ready. A preparation callback validates/configures the new scene before activation;
+component startup is spread across `Scene::Warmup()` calls without advancing simulation, then completion follows
+three rendered warmup frames. Rendering waits until initialization finishes. Cancellation or replacement discards
+the old request's callbacks. The
+application exposes loading state/progress but leaves loading-screen presentation to the game. Scene construction,
+each component's startup hook and each GPU resource creation remain indivisible main-thread operations.
+
+`ReadSceneComponent()` reads authored component metadata without constructing entities or resolving asset fields.
+Catalogs should use it rather than instantiating every map to learn its title and player limit.
+`ReadPrefabComponent()` provides the equivalent for prefab root metadata, avoiding temporary worlds for spawn catalogs.
+
 A game's executable runs an application with the modules of the systems it uses:
 
 ```cpp

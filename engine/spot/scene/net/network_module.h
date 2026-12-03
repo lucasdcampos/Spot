@@ -100,6 +100,7 @@ private:
     NetworkModuleConfig m_config;
     NetConditions m_conditions;
     std::shared_ptr<NetworkSession> m_session;
+    bool m_loadingRemoteScene = false;
     ConditionedNetTransport* m_transport = nullptr;
     // Why the client's connection ended, to end the session with once its update is over.
     std::optional<std::string> m_ended;

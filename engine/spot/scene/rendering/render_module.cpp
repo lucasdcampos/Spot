@@ -34,7 +34,7 @@ void RenderModule::OnStop() {
 void RenderModule::OnRender(RenderContext& context) {
     Application& application = GetApplication();
     Scene* scene = application.GetScene();
-    if (!m_config.drawScene || !scene) {
+    if (!m_config.drawScene || !scene || application.IsSceneInitializing()) {
         return;
     }
     if (m_renderer && m_renderingRevision != application.GetRenderingRevision()) {
