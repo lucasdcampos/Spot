@@ -93,7 +93,9 @@ it takes to the first layer's bare and dry patches (`Terrain::GetVariation()`), 
   view's camera, those within one cell's side at once and two more per view, and drops those well out of reach; with
   none grown yet, as when a map starts, it grows them all at once, and `GrowAround()` does so for a view drawn once,
   as a capture or a loading screen. Reach is a layer's own: the distance at which its largest plants would look
-  `cullScreenSize` small to the camera.
+  `cullScreenSize` small to the camera. Only cells over the terrain are grown, however far a narrow view could see,
+  and candidates are rejected by what costs least first: off the terrain, out of their clumps, then the ground's
+  height, slope, layer and patches.
 - **Clumps and patches cover what they say.** Fractal noise is mostly middling, so thresholding it at `1 - coverage`
   would cover far less than asked. `GetNoiseCover()` thresholds it at its quantile instead, from a table of its values
   sorted once per number of layers (`GetFractalNoiseQuantile()`), so a clump coverage of 0.3 covers about 30% of the
@@ -102,7 +104,9 @@ it takes to the first layer's bare and dry patches (`Terrain::GetVariation()`), 
   instances for each level of detail, all of them with the first mesh's bounds and the level's range of screen sizes,
   so exactly one level shows at any size. Each run the camera could see at its level's sizes, judged from the nearest
   and farthest of its bounds, is a `Renderer3D::DrawMeshInstances()` command, which the shaders cull plant by plant;
-  a view costs the CPU a command per cell, layer and level near the camera, not per plant.
+  a view costs the CPU a command per cell, layer and level near the camera, not per plant. Runs out of the camera's
+  view (`Renderer3D::GetViewProjection()`) are left out, but for those casting shadows within 80 meters, whose shadows
+  may fall in it; reflection probes capture what the camera's view keeps.
 - **Growing again.** What growing depends on (the layers, seed, cell size, exclusions, the terrain's heightmap,
   placement, size and look) is kept with the cells, and any change drops them all, to grow again from the next view.
   A new device does the same. Plants have no colliders.

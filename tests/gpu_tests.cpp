@@ -3729,19 +3729,19 @@ TEST_CASE("Terrain surfaces paint dry and bare patches over their first layer", 
                 renderer.End();
             });
     };
-    // Pixels redder than they are green, as neither the layer's green nor its blends with it are.
-    const auto patched = [](const TargetRender& image) {
+    const TargetRender even = render(0.0f, 0.0f);
+    const TargetRender varied = render(0.5f, 0.5f);
+    // Pixels well redder than the layer's even green, as dry and bare ground both are.
+    const int green = even.At(24, 24)[0];
+    const auto patched = [&](const TargetRender& image) {
         int count = 0;
         for (int y = 0; y < 48; ++y) {
             for (int x = 0; x < 48; ++x) {
-                const Pixel pixel = image.At(x, y);
-                count += pixel[0] > pixel[1] ? 1 : 0;
+                count += image.At(x, y)[0] > green + 20 ? 1 : 0;
             }
         }
         return count;
     };
-    const TargetRender even = render(0.0f, 0.0f);
-    const TargetRender varied = render(0.5f, 0.5f);
     INFO("Patched pixels without variation " << patched(even) << ", with it " << patched(varied));
     CHECK(even.At(24, 24)[1] > even.At(24, 24)[0]);
     CHECK(patched(even) == 0);

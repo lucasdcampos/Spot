@@ -240,6 +240,8 @@ public:
     static DepthState GetShadowDepthState();
     // The camera Begin() was given.
     const Camera3D& GetCamera() const;
+    // Its view and projection for the pass's target, so what is drawn can leave out early what the camera cannot see.
+    const Matrix4& GetViewProjection() const;
     // The device it draws with, for what is drawn to make its buffers on.
     GraphicsDevice& GetDevice() const;
 

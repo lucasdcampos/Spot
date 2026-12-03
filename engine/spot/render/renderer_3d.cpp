@@ -682,6 +682,10 @@ const Camera3D& Renderer3D::GetCamera() const {
     return m_impl->state.camera;
 }
 
+const Matrix4& Renderer3D::GetViewProjection() const {
+    return m_impl->state.viewProjection;
+}
+
 GraphicsDevice& Renderer3D::GetDevice() const {
     return *m_impl->state.device;
 }

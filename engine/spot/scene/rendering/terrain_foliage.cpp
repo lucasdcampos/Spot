@@ -13,6 +13,7 @@
 #include "spot/scene/scene.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <span>
@@ -30,6 +31,8 @@ constexpr int CellsPerDraw = 2;
 constexpr float KeepMargin = 2.0f;
 // The farthest any layer is grown, whatever its sizes say.
 constexpr float MaxReach = 4000.0f;
+// Out of the camera's view, plants that cast shadows are still drawn this near, as their shadows may fall in it.
+constexpr float ShadowCasterReach = 80.0f;
 
 class Random {
 public:
@@ -117,14 +120,9 @@ std::vector<TerrainFoliage::Plant> GrowCell(const Terrain& terrain, std::span<co
             const float roll = random.Next();
             const float scale = layer.minScale + (layer.maxScale - layer.minScale) * random.Next();
             const float yaw = random.Next() * Tau;
+            // The cheapest reasons first: off the terrain, out of the clumps, then what the ground is there.
             const Vector3 point{x, 0.0f, z};
             if (!terrain.Contains(point)) {
-                continue;
-            }
-            const float height = terrain.GetHeight(point);
-            const Vector3 normal = terrain.GetNormal(point);
-            if (normal.y < minSlopeCosine || height < layer.minHeight || height > layer.maxHeight ||
-                ((layer.terrainLayers >> terrain.GetLayer(point)) & 1u) == 0) {
                 continue;
             }
             float chance = 1.0f;
@@ -132,11 +130,22 @@ std::vector<TerrainFoliage::Plant> GrowCell(const Terrain& terrain, std::span<co
                 const float clumps = GetFractalNoise(x / std::max(layer.clumpSize, 0.5f),
                                                      z / std::max(layer.clumpSize, 0.5f), 2, seed * 31u + index * 7u);
                 chance *= GetNoiseCover(clumps, 2, layer.clumpCoverage);
+                if (roll >= chance) {
+                    continue;
+                }
             }
-            const Vector2 patches = terrain.GetVariation(point);
-            chance *= 1.0f - std::clamp(layer.avoidsBare, 0.0f, 1.0f) * patches.y;
+            const float height = terrain.GetHeight(point);
+            const Vector3 normal = terrain.GetNormal(point);
+            if (normal.y < minSlopeCosine || height < layer.minHeight || height > layer.maxHeight ||
+                ((layer.terrainLayers >> terrain.look.GetLayerAt(normal, height)) & 1u) == 0) {
+                continue;
+            }
             const float dryness = std::clamp(layer.dryness, -1.0f, 1.0f);
-            chance *= dryness >= 0.0f ? 1.0f - dryness + dryness * patches.x : 1.0f + dryness * patches.x;
+            if (layer.avoidsBare > 0.0f || dryness != 0.0f) {
+                const Vector2 patches = terrain.GetVariation(point);
+                chance *= 1.0f - std::clamp(layer.avoidsBare, 0.0f, 1.0f) * patches.y;
+                chance *= dryness >= 0.0f ? 1.0f - dryness + dryness * patches.x : 1.0f + dryness * patches.x;
+            }
             if (roll >= chance || GetClearance(x, z, boxes, discs) < layer.clearance * scale) {
                 continue;
             }
@@ -158,6 +167,37 @@ std::vector<TerrainFoliage::Plant> GrowCell(const Terrain& terrain, std::span<co
         }
     }
     return plants;
+}
+
+// The planes of a view, normals inward with their distance from the origin in w, from its view and projection.
+std::array<Vector4, 6> GetViewPlanes(const Matrix4& viewProjection) {
+    const auto row = [&](int index) {
+        const auto at = [&](const Vector4& column) {
+            return index == 0 ? column.x : index == 1 ? column.y : index == 2 ? column.z : column.w;
+        };
+        const auto& columns = viewProjection.columns;
+        return Vector4{at(columns[0]), at(columns[1]), at(columns[2]), at(columns[3])};
+    };
+    const Vector4 x = row(0);
+    const Vector4 y = row(1);
+    const Vector4 z = row(2);
+    const Vector4 w = row(3);
+    std::array<Vector4, 6> planes{w + x, w - x, w + y, w - y, z, w - z};
+    for (Vector4& plane : planes) {
+        const float length = std::sqrt(plane.x * plane.x + plane.y * plane.y + plane.z * plane.z);
+        plane = length > 0.0f ? plane / length : Vector4{0.0f, 0.0f, 0.0f, 1.0f};
+    }
+    return planes;
+}
+
+bool IsInView(const std::array<Vector4, 6>& planes, const BoundingSphere& sphere) {
+    for (const Vector4& plane : planes) {
+        if (plane.x * sphere.center.x + plane.y * sphere.center.y + plane.z * sphere.center.z + plane.w <
+            -sphere.radius) {
+            return false;
+        }
+    }
+    return true;
 }
 
 BoundingSphere Enclose(std::span<const MeshInstance> instances) {
@@ -302,6 +342,7 @@ bool TerrainFoliage::BuildCell(GraphicsDevice& device, const Terrain& terrain, s
 
 std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, float fieldOfView, bool orthographic,
                                           bool immediately) {
+    SPOT_PROFILE_SCOPE("TerrainFoliage::Update");
     const Terrain* terrain = GetEntity().GetComponent<Terrain>();
     if (!terrain || !terrain->heightmap || !terrain->heightmap->IsValid() || layers.empty()) {
         Release();
@@ -354,11 +395,14 @@ std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, f
         int x;
         int z;
     };
+    // Only the cells over the terrain, however far a narrow view could see.
     std::vector<Wanted> wanted;
-    const int lowX = static_cast<int>(std::floor((eye.x - reach) / side));
-    const int highX = static_cast<int>(std::floor((eye.x + reach) / side));
-    const int lowZ = static_cast<int>(std::floor((eye.z - reach) / side));
-    const int highZ = static_cast<int>(std::floor((eye.z + reach) / side));
+    const Vector3 origin = m_grown.terrainPosition;
+    const Vector3 extent = m_grown.terrainSize;
+    const int lowX = static_cast<int>(std::floor(std::max(eye.x - reach, origin.x) / side));
+    const int highX = static_cast<int>(std::floor(std::min(eye.x + reach, origin.x + extent.x) / side));
+    const int lowZ = static_cast<int>(std::floor(std::max(eye.z - reach, origin.z) / side));
+    const int highZ = static_cast<int>(std::floor(std::min(eye.z + reach, origin.z + extent.z) / side));
     for (int z = lowZ; z <= highZ; ++z) {
         for (int x = lowX; x <= highX; ++x) {
             const float distance = distanceTo(x, z);
@@ -367,7 +411,9 @@ std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, f
             }
         }
     }
+    Profiler::Count("Foliage cells", static_cast<double>(m_cells.size()));
     std::ranges::sort(wanted, {}, &Wanted::distance);
+    SPOT_PROFILE_SCOPE("TerrainFoliage::GrowCells");
     int grown = 0;
     for (const Wanted& cell : wanted) {
         if (!immediately && cell.distance > side && grown >= CellsPerDraw) {
@@ -378,6 +424,7 @@ std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, f
         }
         ++grown;
     }
+    Profiler::Count("Foliage cells grown", static_cast<double>(grown));
     std::erase_if(m_cells, [&](const auto& entry) {
         const auto x = static_cast<int>(entry.first >> 32);
         const auto z = static_cast<int>(static_cast<std::int32_t>(entry.first & 0xffffffff));
@@ -401,16 +448,26 @@ void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
         return;
     }
 
-    // Each run whose plants could show at its level's sizes from where the camera is.
+    // Each run in view, or casting shadows into it, whose plants could show at its level's sizes from where the
+    // camera is: commands cost the CPU, which most runs around the camera would waste.
     static const Material DefaultMaterial;
     const float tangent = std::tan(std::max(camera.fieldOfView, 1e-3f) * 0.5f);
     const Vector3 eye = camera.position;
+    SPOT_PROFILE_SCOPE("TerrainFoliage::Submit");
+    const std::array<Vector4, 6> view = GetViewPlanes(renderer.GetViewProjection());
     for (const auto& [key, cell] : m_cells) {
+        if (cell->runs.empty()) {
+            continue;
+        }
+        const bool seen = IsInView(view, cell->bounds);
+        if (!seen && Length(cell->bounds.center - eye) - cell->bounds.radius > ShadowCasterReach) {
+            continue;
+        }
         for (const Run& run : cell->runs) {
             const FoliageLayer& layer = m_grown.layers[run.layer];
             const float near = std::max(Length(run.bounds.center - eye) - run.bounds.radius, 0.0f);
             const float far = Length(run.bounds.center - eye) + run.bounds.radius;
-            if (near > reaches[run.layer]) {
+            if (near > reaches[run.layer] || (!(seen && IsInView(view, run.bounds)) && !layer.castsShadows)) {
                 continue;
             }
             if (!orthographic) {

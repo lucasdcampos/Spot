@@ -264,12 +264,15 @@ Vector2 TerrainVariation::Sample(Vector2 position) const {
     // Bending the coordinates by more noise turns its blobs into irregular, wandering shapes.
     const float bentX = x + 1.1f * (GetFractalNoise(x * 0.6f, z * 0.6f, 2, seed * 16u + 1u) - 0.5f);
     const float bentZ = z + 1.1f * (GetFractalNoise(x * 0.6f + 31.7f, z * 0.6f - 11.3f, 2, seed * 16u + 2u) - 0.5f);
-    // Each covers its share of the ground, with wide soft edges, so patches fade rather than end along a line.
-    const auto share = [](float amount, float noise) { return GetNoiseCover(noise, 3, amount, 0.08f); };
+    // Each covers its share of the ground, with wide soft edges, so patches fade rather than end along a line; dry
+    // ground fades in over the widest, as grass dries little by little.
+    const auto share = [](float amount, float noise, float softness) {
+        return GetNoiseCover(noise, 3, amount, softness);
+    };
     const float bare =
-        share(bareness, GetFractalNoise(bentX, bentZ, 3, seed * 16u + 3u)) *
+        share(bareness, GetFractalNoise(bentX, bentZ, 3, seed * 16u + 3u), 0.08f) *
         std::clamp(0.2f + 0.65f * GetFractalNoise(x * 2.3f, z * 2.3f - 19.9f, 3, seed * 16u + 4u), 0.0f, 1.0f);
-    const float dry = share(dryness, GetFractalNoise(bentZ * 1.1f - 7.7f, bentX * 1.1f, 3, seed * 16u + 5u));
+    const float dry = share(dryness, GetFractalNoise(bentZ * 1.1f - 7.7f, bentX * 1.1f, 3, seed * 16u + 5u), 0.15f);
     // Bare ground is dry around its edges.
     return {dryness > 0.0f ? std::max(dry, bare * 0.6f) : 0.0f, bare};
 }
