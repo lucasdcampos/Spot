@@ -164,6 +164,24 @@ TEST_CASE("Gradient and fractal noise are smooth, repeatable and within their ra
     CHECK(high - low > 0.5f);
     CHECK(largestStep < 0.05f);
     CHECK(Spot::GetGradientNoise(3.3f, 1.7f, 1) != Spot::GetGradientNoise(3.3f, 1.7f, 2));
+
+    // Thresholded by its quantiles, patches cover as much of the ground as asked, though the noise is mostly middling.
+    for (const float coverage : {0.1f, 0.3f, 0.6f}) {
+        float covered = 0.0f;
+        constexpr int Side = 120;
+        for (int z = 0; z < Side; ++z) {
+            for (int x = 0; x < Side; ++x) {
+                const float noise =
+                    Spot::GetFractalNoise(static_cast<float>(x) * 0.37f, static_cast<float>(z) * 0.41f, 3, 5);
+                covered += Spot::GetNoiseCover(noise, 3, coverage);
+            }
+        }
+        CAPTURE(coverage);
+        CHECK(covered / (Side * Side) == Approx(coverage).margin(0.07f));
+    }
+    CHECK(Spot::GetNoiseCover(0.9f, 2, 0.0f) == 0.0f);
+    CHECK(Spot::GetNoiseCover(0.1f, 2, 1.0f) == 1.0f);
+    CHECK(Spot::GetFractalNoiseQuantile(2, 0.2f) < Spot::GetFractalNoiseQuantile(2, 0.8f));
 }
 
 TEST_CASE("Terrains have dry and bare patches on their first layer, as much as their look asks", "[terrain][scene]") {

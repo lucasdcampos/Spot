@@ -97,7 +97,7 @@ float4 main(Input input) : SV_Target0 {
         // Bare ground shows in small uneven gaps among what grows on it, from the texture's darkest out, more of them
         // where there is more of it, and never covers the ground entirely.
         const float gaps = smoothstep(0.08, 0.5, map.a * 0.6 + (clods - 1.0) * 0.25 + (grain - 1.0) * 0.25);
-        const float soil = saturate(map.a * 1.3) * gaps * 0.85;
+        const float soil = saturate(map.a * 1.1) * gaps * 0.75;
         color = lerp(color, bareColor.rgb * (0.55 + 0.45 * grain) * (0.8 + 0.2 * clods), soil);
         color0 = color;
         heights.x = lerp(grain, 0.7, soil);

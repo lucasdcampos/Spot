@@ -90,8 +90,14 @@ it takes to the first layer's bare and dry patches (`Terrain::GetVariation()`), 
   from a hash of its coordinates, the seed and the layer, every candidate taking the same random draws whatever its
   fate, so a cell grows the same plants every time and changing a rule leaves the others in place: nothing is saved,
   and every machine grows the same. `Draw()`, which `DrawScene()` calls for every view, grows the cells around the
-  view's camera, those within one cell's side at once and two more per view, and drops those well out of reach. Reach
-  is a layer's own: the distance at which its largest plants would look `cullScreenSize` small to the camera.
+  view's camera, those within one cell's side at once and two more per view, and drops those well out of reach; with
+  none grown yet, as when a map starts, it grows them all at once, and `GrowAround()` does so for a view drawn once,
+  as a capture or a loading screen. Reach is a layer's own: the distance at which its largest plants would look
+  `cullScreenSize` small to the camera.
+- **Clumps and patches cover what they say.** Fractal noise is mostly middling, so thresholding it at `1 - coverage`
+  would cover far less than asked. `GetNoiseCover()` thresholds it at its quantile instead, from a table of its values
+  sorted once per number of layers (`GetFractalNoiseQuantile()`), so a clump coverage of 0.3 covers about 30% of the
+  ground, as the terrain's `dryness` and `bareness` do.
 - **A buffer per cell.** A cell keeps its plants as `MeshInstance`s in one storage buffer: per layer, a run of
   instances for each level of detail, all of them with the first mesh's bounds and the level's range of screen sizes,
   so exactly one level shows at any size. Each run the camera could see at its level's sizes, judged from the nearest

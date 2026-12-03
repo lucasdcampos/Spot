@@ -98,9 +98,12 @@ public:
     // The plants of a cell, by its coordinates along X and Z in cells, as they are grown: without graphics, for
     // gameplay and tests. Empty without a terrain.
     std::vector<Plant> Grow(int cellX, int cellZ) const;
-    // Grows the cells the renderer's camera could see plants in, a few each call unless told to grow all of them now,
-    // and draws them; DrawScene() calls it for every view.
+    // Grows the cells the renderer's camera could see plants in, a few each call unless told to grow all of them now
+    // or none are grown yet, and draws them; DrawScene() calls it for every view.
     void Draw(Renderer3D& renderer, bool immediately = false);
+    // Grows every cell a camera there, with that vertical field of view, could see plants in now, rather than over
+    // the views drawn next, as for a loading screen or a view drawn once.
+    void GrowAround(GraphicsDevice& device, Vector3 position, float fieldOfView = 1.0472f);
     // How many cells have their plants grown.
     std::size_t GetGrownCellCount() const { return m_cells.size(); }
     // Plants in the grown cells, all layers together.
@@ -129,6 +132,10 @@ private:
     };
 
     std::vector<Vector4> GatherExcluded() const;
+    // Grows what is in reach of the eye and drops what is far out of it, after growing everything again if what it
+    // grows from changed; gives each layer's reach, none without a terrain or layers.
+    std::vector<float> Update(GraphicsDevice& device, Vector3 eye, float fieldOfView, bool orthographic,
+                              bool immediately);
     void Release();
     bool BuildCell(GraphicsDevice& device, const Terrain& terrain, std::int64_t key, int cellX, int cellZ);
 

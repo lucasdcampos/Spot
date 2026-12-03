@@ -62,11 +62,6 @@ std::int64_t GetCellKey(int x, int z) {
     return (static_cast<std::int64_t>(x) << 32) | static_cast<std::uint32_t>(z);
 }
 
-float Smooth(float from, float to, float value) {
-    const float t = std::clamp((value - from) / std::max(to - from, 1e-4f), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 // How far the point is from the nearest excluded place, negative inside it.
 float GetClearance(float x, float z, std::span<const Vector4> boxes, std::span<const Vector3> discs) {
     float clearance = Infinity;
@@ -136,8 +131,7 @@ std::vector<TerrainFoliage::Plant> GrowCell(const Terrain& terrain, std::span<co
             if (layer.clumpCoverage < 1.0f) {
                 const float clumps = GetFractalNoise(x / std::max(layer.clumpSize, 0.5f),
                                                      z / std::max(layer.clumpSize, 0.5f), 2, seed * 31u + index * 7u);
-                const float coverage = std::clamp(layer.clumpCoverage, 0.0f, 1.0f);
-                chance *= Smooth(1.0f - coverage - 0.15f, 1.0f - coverage + 0.15f, clumps);
+                chance *= GetNoiseCover(clumps, 2, layer.clumpCoverage);
             }
             const Vector2 patches = terrain.GetVariation(point);
             chance *= 1.0f - std::clamp(layer.avoidsBare, 0.0f, 1.0f) * patches.y;
@@ -306,14 +300,13 @@ bool TerrainFoliage::BuildCell(GraphicsDevice& device, const Terrain& terrain, s
     return true;
 }
 
-void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
-    SPOT_PROFILE_SCOPE("TerrainFoliage::Draw");
+std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, float fieldOfView, bool orthographic,
+                                          bool immediately) {
     const Terrain* terrain = GetEntity().GetComponent<Terrain>();
     if (!terrain || !terrain->heightmap || !terrain->heightmap->IsValid() || layers.empty()) {
         Release();
-        return;
+        return {};
     }
-    GraphicsDevice& device = renderer.GetDevice();
     Grown now{.layers = layers,
               .seed = seed,
               .cellSize = std::max(cellSize, 1.0f),
@@ -329,11 +322,11 @@ void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
         m_grown = std::move(now);
         m_excluded = m_grown.excluded;
     }
+    // With nothing grown yet, as when a map starts, everything in reach grows at once rather than popping in.
+    immediately = immediately || m_cells.empty();
 
     // How far each layer could be seen: its largest plants at the size it stops being drawn at.
-    const Camera3D& camera = renderer.GetCamera();
-    const float tangent = std::tan(std::max(camera.fieldOfView, 1e-3f) * 0.5f);
-    const bool orthographic = camera.orthographicSize > 0.0f;
+    const float tangent = std::tan(std::max(fieldOfView, 1e-3f) * 0.5f);
     std::vector<float> reaches(m_grown.layers.size(), 0.0f);
     float reach = 0.0f;
     for (std::size_t i = 0; i < m_grown.layers.size(); ++i) {
@@ -349,7 +342,6 @@ void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
         reach = std::max(reach, reaches[i]);
     }
     const float side = m_grown.cellSize;
-    const Vector3 eye = camera.position;
     const auto distanceTo = [&](int x, int z) {
         const float nearX = std::clamp(eye.x, static_cast<float>(x) * side, static_cast<float>(x + 1) * side);
         const float nearZ = std::clamp(eye.z, static_cast<float>(z) * side, static_cast<float>(z + 1) * side);
@@ -391,9 +383,28 @@ void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
         const auto z = static_cast<int>(static_cast<std::int32_t>(entry.first & 0xffffffff));
         return distanceTo(x, z) > reach + side * KeepMargin;
     });
+    return reaches;
+}
+
+void TerrainFoliage::GrowAround(GraphicsDevice& device, Vector3 position, float fieldOfView) {
+    SPOT_PROFILE_SCOPE("TerrainFoliage::GrowAround");
+    Update(device, position, fieldOfView, false, true);
+}
+
+void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
+    SPOT_PROFILE_SCOPE("TerrainFoliage::Draw");
+    const Camera3D& camera = renderer.GetCamera();
+    const bool orthographic = camera.orthographicSize > 0.0f;
+    const std::vector<float> reaches =
+        Update(renderer.GetDevice(), camera.position, camera.fieldOfView, orthographic, immediately);
+    if (reaches.empty()) {
+        return;
+    }
 
     // Each run whose plants could show at its level's sizes from where the camera is.
     static const Material DefaultMaterial;
+    const float tangent = std::tan(std::max(camera.fieldOfView, 1e-3f) * 0.5f);
+    const Vector3 eye = camera.position;
     for (const auto& [key, cell] : m_cells) {
         for (const Run& run : cell->runs) {
             const FoliageLayer& layer = m_grown.layers[run.layer];
