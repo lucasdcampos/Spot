@@ -146,7 +146,8 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
     }
 
     // The prepass draws with the view's vertex shaders, so the depths match exactly, and the view's pass then keeps
-    // only the fragments at that depth: the nearest, shaded once.
+    // only the fragments at that depth: the nearest, shaded once. Equal rather than less or equal also rejects, before
+    // they are shaded, the cut-out texels of the leaves in front of them, which the prepass left out of the depth.
     const auto opaqueDepth = device.CreateShader(Detail::Shaders::ShadowFrag);
     const auto cutoutDepth = device.CreateShader(Detail::Shaders::MeshDepthCutoutFrag);
     if (config.depthPrepass && vertexShader && skinnedVertex && fragmentShader && opaqueDepth && cutoutDepth) {
@@ -177,7 +178,7 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
                  .vertexBuffers = layouts,
                  .cullMode = GetCullMode(i),
                  .targetFormat = config.targetFormat,
-                 .depth = DepthState{.format = config.depthFormat, .write = false, .compare = CompareOp::LessOrEqual},
+                 .depth = DepthState{.format = config.depthFormat, .write = false, .compare = CompareOp::Equal},
                  .sampleCount = config.sampleCount});
         }
     }
@@ -410,7 +411,7 @@ const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthP
                  .targetFormat = m_state.config.targetFormat,
                  .depth = DepthState{.format = m_state.config.depthFormat,
                                      .write = !transparent && !prepassed,
-                                     .compare = prepassed ? CompareOp::LessOrEqual : CompareOp::Less},
+                                     .compare = prepassed ? CompareOp::Equal : CompareOp::Less},
                  .sampleCount = m_state.config.sampleCount});
         }
         return pipeline.get();
