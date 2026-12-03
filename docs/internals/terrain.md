@@ -110,6 +110,8 @@ it takes to the first layer's bare and dry patches (`Terrain::GetVariation()`), 
 - **Growing again.** What growing depends on (the layers, seed, cell size, exclusions, the terrain's heightmap,
   placement, size and look) is kept with the cells, and any change drops them all, to grow again from the next view.
   A new device does the same. Plants have no colliders.
+- **Wind.** Each layer's `sway` goes into its instances, and `Draw()` hands the renderer the component's wind
+  (`Renderer3D::DrawWind()`), its time kept in `OnUpdate()`, so plants bend in its gusts, in their shadows too.
 
 ## Tests
 

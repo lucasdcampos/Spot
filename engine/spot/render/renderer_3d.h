@@ -117,6 +117,14 @@ struct Renderer3DConfig {
     std::uint32_t irradianceProbesPerFrame = 1;
 };
 
+// The wind that sways what is drawn to sway: along its direction, whose Y is left out, from a strength of 0, calm, to
+// 1, as strong as what sways was made for, in gusts that roll along it as its time, in seconds, goes on.
+struct WindData {
+    Vector3 direction = {1.0f, 0.0f, 0.0f};
+    float strength = 0.0f;
+    float time = 0.0f;
+};
+
 struct Renderer3DStats {
     // Irradiance volume probes captured in the frame.
     std::uint32_t irradianceProbeCaptures = 0;
@@ -200,6 +208,9 @@ public:
     void DrawSky(const SkyData& sky);
     // Fogs everything drawn in the frame, the sky included; a later call replaces it.
     void DrawFog(const FogData& fog);
+    // Sways the instances drawn in the frame that sway (see MeshInstance::Make()), in their shadows too; a later call
+    // replaces it. Without one, nothing sways.
+    void DrawWind(const WindData& wind);
     // Lights what is inside the volume's box with its probes in place of the sky's light from all around, once they
     // are captured, over the frames from the first it is drawn in. One volume a frame; a later call replaces it.
     void DrawIrradianceVolume(const IrradianceVolumeData& volume);

@@ -58,6 +58,9 @@ struct FoliageLayer {
     float dryness = 0.0f;
     // How far, in meters at a scale of 1, it keeps from excluded places.
     float clearance = 0.5f;
+    // How far each bends in a full wind, in meters a meter above its foot, the bend growing with the square of the
+    // height (see MeshInstance::Make()); 0 stands still.
+    float sway = 0.0f;
     // Instances looking smaller than this, as a fraction of the view's height, are not drawn, and those farther than
     // their largest would look so are not even grown.
     float cullScreenSize = 0.01f;
@@ -88,6 +91,11 @@ public:
     std::vector<Vector4> excludedBoxes;
     // Center X and Z, then radius.
     std::vector<Vector3> excludedDiscs;
+    // The wind its plants sway in, along X and Z, from 0, calm, to 1, as strong as their sway says, in gusts rolling
+    // along it this fast.
+    Vector2 windDirection{0.8f, 0.6f};
+    float windStrength = 0.4f;
+    float gustSpeed = 1.1f;
 
     // A plant: the layer it is of, and where it stands.
     struct Plant {
@@ -110,6 +118,7 @@ public:
     std::size_t GetGrownPlantCount() const;
 
 protected:
+    void OnUpdate(float deltaTime) override;
     void OnDisable() override;
     void Serialize(Archive& archive) override;
 
@@ -144,6 +153,8 @@ private:
     std::vector<Vector4> m_excluded;
     std::unordered_map<std::int64_t, std::unique_ptr<Cell>> m_cells;
     GraphicsDevice* m_device = nullptr;
+    // The seconds the wind has blown, which roll its gusts along.
+    float m_windTime = 0.0f;
 };
 
 } // namespace Spot

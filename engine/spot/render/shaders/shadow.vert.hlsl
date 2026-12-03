@@ -1,10 +1,14 @@
 // Draws the depth of meshes into a tile of a shadow map, as the light sees them.
+#include "wind.hlsl"
+
 cbuffer View : register(b0, space1) {
     float4x4 viewProjection;
     // The planes of the view, which batches culled here test their instances' bounds against.
     float4 cullPlanes[6];
     // Where the camera that picks levels of detail is, and how it sizes things (see InSizeRange()).
     float4 lodView;
+    // The wind, which sways the shadows of what sways as it sways what casts them (see mesh.vert.hlsl).
+    float4 wind;
 };
 
 struct Instance {
@@ -66,7 +70,9 @@ Output main(Input input, uint instanceId : SV_InstanceID) {
         return output;
     }
     const float4x4 model = instance.model;
-    output.position = mul(viewProjection, mul(model, float4(input.position, 1.0)));
+    float4 worldPosition = mul(model, float4(input.position, 1.0));
+    worldPosition.xyz += GetWindSway(input.position, model, asfloat(instance.skin.y), wind);
+    output.position = mul(viewProjection, worldPosition);
     output.uv = input.uv;
     return output;
 }

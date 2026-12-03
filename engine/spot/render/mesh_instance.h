@@ -20,15 +20,19 @@ struct MeshInstance {
     Matrix4 model;
     // The inverse transpose of the model matrix, with what else the shaders tell from its last column.
     Matrix4 normalMatrix;
-    // Skinned instances' palettes; others keep the range of screen sizes they show at in the last two, as floats.
+    // Skinned instances' palettes; others keep how far they sway in the wind in the second, and the range of screen
+    // sizes they show at in the last two, as floats.
     std::array<std::uint32_t, 4> skin;
     // Around the mesh in world space: center and radius.
     Vector4 bounds;
 
     // An instance at the transform, which must not mirror, around the mesh's bounds, shown while its screen size (see
-    // GetScreenSize()) is at least minScreenSize and under maxScreenSize, as one level of detail of it is.
+    // GetScreenSize()) is at least minScreenSize and under maxScreenSize, as one level of detail of it is. It sways in
+    // the wind (see Renderer3D::DrawWind()) by sway: how far, in meters, it bends a meter above its origin in full
+    // wind, the bend growing with the square of the height, as plants do from their foot. Keep it small, a few times
+    // less than the mesh is wide, as bounds do not grow with it.
     static MeshInstance Make(const Matrix4& transform, const BoundingSphere& meshBounds, float minScreenSize = 0.0f,
-                             float maxScreenSize = std::numeric_limits<float>::infinity());
+                             float maxScreenSize = std::numeric_limits<float>::infinity(), float sway = 0.0f);
     // Its bounds, as a sphere.
     BoundingSphere GetBounds() const { return {{bounds.x, bounds.y, bounds.z}, bounds.w}; }
 };

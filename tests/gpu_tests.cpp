@@ -3648,6 +3648,56 @@ TEST_CASE("Renderer3D draws instances kept in a buffer of the caller's, each whi
     }
 }
 
+TEST_CASE("Renderer3D sways instances that sway with the wind, from their foot", "[gpu][terrain]") {
+    RequireGpu();
+    // The middle along X of the red in the rows given, from the left, in pixels.
+    const auto render = [](float strength) {
+        return TargetRender(
+            48, 48,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube != nullptr);
+                // A post two meters tall standing at the origin, swaying a lot.
+                const std::vector<Spot::MeshInstance> instances{Spot::MeshInstance::Make(
+                    Spot::Matrix4::Translation({0.0f, 1.0f, 0.0f}) * Spot::Matrix4::Scale({0.2f, 2.0f, 0.2f}),
+                    cube->GetBounds(), 0.0f, std::numeric_limits<float>::infinity(), 4.0f)};
+                const auto buffer = device.CreateBuffer(Spot::BufferUsage::Storage, instances);
+                REQUIRE(buffer != nullptr);
+                Spot::Camera3D camera{.position = {0.0f, 1.0f, 4.0f}};
+                camera.LookAt({0.0f, 1.0f, 0.0f});
+                renderer.Begin(context, target, camera);
+                renderer.DrawLight(FrontLight);
+                renderer.DrawWind({.direction = {1.0f, 0.0f, 0.0f}, .strength = strength, .time = 0.0f});
+                renderer.DrawMeshInstances(
+                    *cube, Spot::Material{.baseColor = Spot::Color::Red},
+                    {.buffer = buffer.get(), .instances = instances, .count = 1, .bounds = {{0.0f, 1.0f, 0.0f}, 3.0f}});
+                renderer.End();
+            });
+    };
+    const auto middle = [](const TargetRender& image, int top, int bottom) {
+        float sum = 0.0f;
+        int count = 0;
+        for (int y = top; y < bottom; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                if (image.At(x, y)[0] > 100) {
+                    sum += static_cast<float>(x);
+                    ++count;
+                }
+            }
+        }
+        return count > 0 ? sum / static_cast<float>(count) : -1.0f;
+    };
+    const TargetRender calm = render(0.0f);
+    const TargetRender windy = render(1.0f);
+    // The top leans along the wind, to the right, while the foot stays where it stands.
+    INFO("Top " << middle(calm, 6, 14) << " calm, " << middle(windy, 6, 14) << " windy; foot " << middle(calm, 36, 42)
+                << " calm, " << middle(windy, 36, 42) << " windy");
+    REQUIRE(middle(calm, 6, 14) > 0.0f);
+    CHECK(middle(windy, 6, 14) > middle(calm, 6, 14) + 2.0f);
+    CHECK(std::abs(middle(windy, 36, 42) - middle(calm, 36, 42)) < 0.5f);
+}
+
 TEST_CASE("Terrain foliage grows plants around the camera and draws them over its terrain", "[gpu][terrain]") {
     RequireGpu();
     std::size_t cells = 0;

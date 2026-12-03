@@ -1,9 +1,13 @@
+#include "wind.hlsl"
+
 cbuffer Frame : register(b0, space1) {
     float4x4 viewProjection;
     // The planes of the view, which batches culled here test their instances' bounds against.
     float4 cullPlanes[6];
     // Where the camera that picks levels of detail is, and how it sizes things (see InSizeRange()).
     float4 lodView;
+    // Its direction along X and Z, its strength and its gusts' phase, which sway instances that sway (GetWindSway()).
+    float4 wind;
 };
 
 struct Instance {
@@ -109,6 +113,7 @@ Output main(Input input, uint instanceId : SV_InstanceID) {
     // The depth prepass draws with this shader too, and the view's pass then tests for the very same depth: precise
     // keeps compilers from fusing these steps differently in the two pipelines.
     precise float4 worldPosition = mul(model, float4(input.position, 1.0));
+    worldPosition.xyz += GetWindSway(input.position, model, asfloat(instance.skin.y), wind);
     precise float4 position = mul(viewProjection, worldPosition);
     output.position = position;
     output.worldPosition = worldPosition.xyz;

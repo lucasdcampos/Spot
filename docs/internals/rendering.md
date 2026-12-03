@@ -530,6 +530,14 @@ screen sizes, which `MeshInstance::Make()` puts where world instances keep it, s
 instances of its mesh, and shadow views cull them on the CPU, as they cull world batches. `GetViewProjection()` gives
 what draws them the camera's view, to leave out early the batches it cannot see.
 
+Instances can sway in the wind, as plants do. `MeshInstance::Make()` puts how far one sways in the second element of
+its skin, which only skinned meshes use otherwise and those have shaders of their own, and `DrawWind()` gives the frame
+its wind, which the frame uniforms carry to `mesh.vert.hlsl` and `shadow.vert.hlsl` alike: `GetWindSway()`
+(`include/wind.hlsl`) bends each point along the wind by the square of its height over the mesh's origin, in gusts
+rolling along it from where the instance stands, and a little across it, so the foot stays put and shadows sway with
+what casts them. Everything else has a sway of 0 and is drawn as it was; the depth prepass and the view's pass bend
+alike, so their depths still match.
+
 The camera-depth pass batches repeated meshes too, through its list of command indices. Opaque instances can share
 a depth draw across different colors and PBR materials; cutout instances also require matching alpha textures,
 alpha values, cutoffs and filtering. It keeps pipeline, mesh and alpha bindings between draws, and the profiler's

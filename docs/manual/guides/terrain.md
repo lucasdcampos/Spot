@@ -54,6 +54,8 @@ ferns, flowers, pebbles. Each layer scatters its **mesh**, with its **material**
 - **Clump size** and **clump coverage** gather it in clumps instead of spreading it evenly.
 - **Avoids bare** keeps it off bare ground, and **dryness** draws it to green (below 0) or dry (above 0) ground.
 - **Align to ground** leans it with slopes, and **sink** plants it into the ground so it does not float.
+- **Sway** bends it in the wind: how far, in meters, it bends a meter above its foot, more higher up. The component's
+  **wind direction**, **wind strength** and **gust speed** say how the wind blows.
 - **LODs** give simpler meshes for plants far away, and **cull screen size** says how small a plant may look before it
   is left out: small plants vanish nearer than large ones.
 

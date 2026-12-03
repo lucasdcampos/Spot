@@ -612,7 +612,7 @@ bool Renderer3D::Impl::UploadLights(const Detail::SelectedLights& selected) {
 
 void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLights& selected,
                                     const Detail::ShadowUniforms& shadowUniforms, bool main, const Texture* occlusion) {
-    pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera));
+    pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera, state.wind));
     const Detail::ProbeRenderer& lightProbes = probeSource ? probeSource->probes : probes;
     const Vector3 forward = state.camera.GetForward();
     const ScreenReflectionSettings& reflections = state.config.screenReflections;
@@ -709,6 +709,7 @@ void Renderer3D::Begin(RenderContext& context, const RenderPassDesc& target, con
     state.surfaceViewIndex = 0;
     state.paletteData.clear();
     state.fog.reset();
+    state.wind = {};
     m_impl->lights.clear();
     m_impl->probeData.clear();
     m_impl->skyData.reset();
@@ -754,6 +755,13 @@ void Renderer3D::DrawLight(const LightData& light) {
 void Renderer3D::DrawSky(const SkyData& sky) {
     SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
     m_impl->skyData = sky;
+}
+
+void Renderer3D::DrawWind(const WindData& wind) {
+    SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
+    const float length = std::hypot(wind.direction.x, wind.direction.z);
+    const Vector2 along = length > 1e-6f ? Vector2{wind.direction.x, wind.direction.z} / length : Vector2{1.0f, 0.0f};
+    m_impl->state.wind = {along.x, along.y, std::max(wind.strength, 0.0f), wind.time};
 }
 
 void Renderer3D::DrawFog(const FogData& fog) {
@@ -885,16 +893,18 @@ void Renderer3D::DrawWorld(const RenderWorld& world) {
 }
 
 MeshInstance MeshInstance::Make(const Matrix4& transform, const BoundingSphere& meshBounds, float minScreenSize,
-                                float maxScreenSize) {
+                                float maxScreenSize, float sway) {
     const Vector4 center = transform * Vector4{meshBounds.center.x, meshBounds.center.y, meshBounds.center.z, 1.0f};
     const auto& axes = transform.columns;
     const float scale = std::sqrt(std::max({LengthSquared(Vector3{axes[0].x, axes[0].y, axes[0].z}),
                                             LengthSquared(Vector3{axes[1].x, axes[1].y, axes[1].z}),
                                             LengthSquared(Vector3{axes[2].x, axes[2].y, axes[2].z})}));
-    // The range of screen sizes goes where skinned instances keep their skin, as render worlds' instances do.
+    // How far it sways and the range of screen sizes go where skinned instances keep their skin, as render worlds'
+    // instances keep the range.
     return {transform,
             Detail::GetNormalMatrix(transform),
-            {0, 0, std::bit_cast<std::uint32_t>(minScreenSize), std::bit_cast<std::uint32_t>(maxScreenSize)},
+            {0, std::bit_cast<std::uint32_t>(std::max(sway, 0.0f)), std::bit_cast<std::uint32_t>(minScreenSize),
+             std::bit_cast<std::uint32_t>(maxScreenSize)},
             {center.x, center.y, center.z, meshBounds.radius * scale}};
 }
 

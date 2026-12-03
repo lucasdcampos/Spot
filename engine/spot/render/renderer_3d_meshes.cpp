@@ -447,7 +447,7 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
     }
 
     // Surfaces drawn before may have changed what the view's uniforms and the instances' slots hold.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     pass.BindVertexStorageBuffer(0, *m_state.instances);
     const Buffer* boundInstances = m_state.instances.get();
     const Buffer* boundVisible = nullptr;
@@ -584,7 +584,7 @@ bool MeshBatcher::DrawDepthPrepass(RenderContext& context) {
     auto pass =
         context.BeginRenderPass({.depthTarget = depth, .clearDepth = m_state.target.clearDepth, .depthOnly = true});
     // As the view's pass pushes them, since batches of render worlds cull their instances against the view's planes.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     // Slot 1 holds the order, which direct draws read their commands through so repeated meshes share a draw, the
     // instances a culling pass kept, or the joints of skinned meshes.
     const Buffer* boundInstances = nullptr;
@@ -803,7 +803,7 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* i
         Profiler::Count("Camera depth draw calls", draws);
     }
     // Surfaces read the frame's uniforms where the meshes read their view.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     m_state.DrawSurfaces(pass, SurfacePass::Depth, m_state.viewProjection, false, surfaceView);
     return depth;
 }
@@ -844,7 +844,7 @@ const Texture* MeshBatcher::RenderCameraDepthFromPrepass(RenderContext& context,
     pass.BindFragmentTexture(0, prepassDepth, *m_state.nearestSampler);
     pass.Draw(3);
     // The surfaces after it read the frame's uniforms, which the copy needs none of.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     m_state.DrawSurfaces(pass, SurfacePass::Depth, m_state.viewProjection, false, surfaceView);
     return m_cameraDepth.get();
 }

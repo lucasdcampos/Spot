@@ -735,7 +735,7 @@ void ShadowRenderer::DrawCasters(RenderPass& pass, const Matrix4& viewProjection
                                  const ViewCasters& view) {
     SPOT_PROFILE_SCOPE("Renderer3D::DrawShadowCasters");
     // Pushed even without casters: the custom surfaces drawn after them read the same view.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(viewProjection, m_state.camera, ignoreNear));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(viewProjection, m_state.camera, m_state.wind, ignoreNear));
     if (view.commands == 0 && view.runs == 0) {
         return;
     }

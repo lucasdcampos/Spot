@@ -94,10 +94,13 @@ struct FrameUniforms {
     // Where the camera that picks levels of detail is, and how it sizes things: an instance's screen size is its
     // radius times w over its distance, or times -w alone when w is negative, for orthographic cameras.
     Vector4 lodView;
+    // The wind's direction along X and Z, its strength and its gusts' phase (see wind.hlsl).
+    Vector4 wind;
 };
 
-inline FrameUniforms MakeFrameUniforms(const Matrix4& viewProjection, const Camera3D& camera, bool ignoreNear = false) {
-    return {viewProjection, Frustum(viewProjection, ignoreNear).GetPlanes(), GetLodView(camera)};
+inline FrameUniforms MakeFrameUniforms(const Matrix4& viewProjection, const Camera3D& camera, Vector4 wind,
+                                       bool ignoreNear = false) {
+    return {viewProjection, Frustum(viewProjection, ignoreNear).GetPlanes(), GetLodView(camera), wind};
 }
 
 // These mirror the shaders' buffers.
@@ -242,6 +245,8 @@ struct Renderer3DState {
     // occlusion only as far as they see.
     bool capturing = false;
     std::optional<FogData> fog;
+    // As FrameUniforms::wind holds it.
+    Vector4 wind;
     std::vector<DrawCommand> commands;
     std::vector<Matrix4> paletteData;
     // The frame's custom surfaces, kept until the next Begin() for RenderCameraDepth().

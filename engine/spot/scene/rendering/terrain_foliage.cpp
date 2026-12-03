@@ -264,6 +264,11 @@ void FoliageLayer::Serialize(Archive& archive) {
                   {.min = -1.0f, .max = 1.0f, .speed = 0.01f, .tooltip = "From only on green ground to only on dry"});
     archive.Field("clearance", clearance,
                   {.min = 0.0f, .max = 100.0f, .speed = 0.01f, .tooltip = "Meters kept from excluded places"});
+    archive.Field("sway", sway,
+                  {.min = 0.0f,
+                   .max = 10.0f,
+                   .speed = 0.01f,
+                   .tooltip = "Meters it bends in a full wind a meter above its foot, more higher up"});
     archive.Field("cullScreenSize", cullScreenSize,
                   {.min = 0.0f, .max = 1.0f, .speed = 0.001f, .tooltip = "Smaller on screen, it is not drawn"});
     archive.Field("castsShadows", castsShadows);
@@ -319,7 +324,7 @@ bool TerrainFoliage::BuildCell(GraphicsDevice& device, const Terrain& terrain, s
             run.minRadius = Infinity;
             for (std::size_t i = from; i < to; ++i) {
                 cell->instances.push_back(
-                    MeshInstance::Make(plants[i].transform, meshBounds, level.minSize, level.maxSize));
+                    MeshInstance::Make(plants[i].transform, meshBounds, level.minSize, level.maxSize, layer.sway));
                 run.minRadius = std::min(run.minRadius, cell->instances.back().bounds.w);
                 run.maxRadius = std::max(run.maxRadius, cell->instances.back().bounds.w);
             }
@@ -448,6 +453,10 @@ void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
         return;
     }
 
+    renderer.DrawWind({.direction = {windDirection.x, 0.0f, windDirection.y},
+                       .strength = windStrength,
+                       .time = m_windTime * gustSpeed});
+
     // Each run in view, or casting shadows into it, whose plants could show at its level's sizes from where the
     // camera is: commands cost the CPU, which most runs around the camera would waste.
     static const Material DefaultMaterial;
@@ -495,6 +504,10 @@ void TerrainFoliage::Release() {
     m_excluded.clear();
 }
 
+void TerrainFoliage::OnUpdate(float deltaTime) {
+    m_windTime = std::fmod(m_windTime + deltaTime, 3600.0f);
+}
+
 void TerrainFoliage::OnDisable() {
     Release();
 }
@@ -509,6 +522,10 @@ void TerrainFoliage::Serialize(Archive& archive) {
                   {.tooltip = "Floors nothing grows through: unit boxes, sized by their transforms"});
     archive.Field("excludedBoxes", excludedBoxes, {.tooltip = "Center X and Z, then half sizes along them"});
     archive.Field("excludedDiscs", excludedDiscs, {.tooltip = "Center X and Z, then radius"});
+    archive.Field("windDirection", windDirection, {.tooltip = "Along X and Z"});
+    archive.Field("windStrength", windStrength,
+                  {.min = 0.0f, .max = 2.0f, .speed = 0.01f, .tooltip = "From calm to as strong as plants sway for"});
+    archive.Field("gustSpeed", gustSpeed, {.min = 0.0f, .max = 10.0f, .speed = 0.01f});
     if (archive.IsLoading()) {
         Release();
     }
