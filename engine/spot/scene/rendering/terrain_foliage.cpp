@@ -441,7 +441,7 @@ void TerrainFoliage::GrowAround(GraphicsDevice& device, Vector3 position, float 
 void TerrainFoliage::Draw(Renderer3D& renderer, bool immediately) {
     SPOT_PROFILE_SCOPE("TerrainFoliage::Draw");
     const Camera3D& camera = renderer.GetCamera();
-    const bool orthographic = camera.orthographicSize > 0.0f;
+    const bool orthographic = camera.orthographic;
     const std::vector<float> reaches =
         Update(renderer.GetDevice(), camera.position, camera.fieldOfView, orthographic, immediately);
     if (reaches.empty()) {
