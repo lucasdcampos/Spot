@@ -43,11 +43,11 @@ struct TerrainVariation {
     // How much of the first layer is dry, from 0 to 1, and the color it takes there, at its texture's average
     // brightness.
     float dryness = 0.0f;
-    Color dryColor{0.21f, 0.19f, 0.085f, 1.0f};
+    Color dryColor{0.3f, 0.25f, 0.085f, 1.0f};
     // How much bare ground shows through the first layer, from 0 to 1, and its color, at the texture's average
     // brightness.
     float bareness = 0.0f;
-    Color bareColor{0.125f, 0.09f, 0.058f, 1.0f};
+    Color bareColor{0.11f, 0.065f, 0.035f, 1.0f};
     // How much the ground's brightness drifts across the terrain, beyond its textures' repeats, from 0 to 1, so they do
     // not show as a grid from afar.
     float macroVariation = 0.0f;

@@ -93,11 +93,11 @@ float4 main(Input input) : SV_Target0 {
         // The larger copy's light and dark breaks up the repeats, more so farther away, where they line up in rows.
         float3 color = detail * tint0.rgb * lerp(1.0, clods, 0.3 + 0.35 * saturate((distance - 15.0) / 60.0));
         // Dry ground keeps the texture's grain in its own color.
-        color = lerp(color, dryColor.rgb * (0.55 + 0.45 * grain), saturate(map.b * 1.3 - 0.2) * 0.75);
+        color = lerp(color, dryColor.rgb * (0.55 + 0.45 * grain), saturate(map.b * 1.3 - 0.2) * 0.6);
         // Bare ground shows in small uneven gaps among what grows on it, from the texture's darkest out, more of them
         // where there is more of it, and never covers the ground entirely.
-        const float gaps = smoothstep(0.03, 0.34, map.a * 0.9 + (clods - 1.0) * 0.22 + (grain - 1.0) * 0.15);
-        const float soil = saturate(map.a * 1.5) * gaps * 0.9;
+        const float gaps = smoothstep(0.08, 0.5, map.a * 0.6 + (clods - 1.0) * 0.25 + (grain - 1.0) * 0.25);
+        const float soil = saturate(map.a * 1.3) * gaps * 0.85;
         color = lerp(color, bareColor.rgb * (0.55 + 0.45 * grain) * (0.8 + 0.2 * clods), soil);
         color0 = color;
         heights.x = lerp(grain, 0.7, soil);
