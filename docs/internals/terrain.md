@@ -1,7 +1,8 @@
 # Terrain
 
 Ground made from a heightmap rather than modeled: a `Terrain` component draws it, a `TerrainCollider` makes it
-solid, and both read the same `Heightmap` asset, so what is drawn and what is collided with agree.
+solid, and both read the same `Heightmap` asset, so what is drawn and what is collided with agree. A
+`TerrainFoliage` grows plants over it.
 
 ## Heightmaps
 
@@ -77,8 +78,32 @@ them out, with a warning.
 Heightmaps whose columns and rows less one are multiples of 32 fit the patches exactly; others draw a little past their
 last sample, at its height.
 
+## Foliage: TerrainFoliage
+
+`TerrainFoliage` (`scene/rendering/terrain_foliage.h`) grows layers of meshes over the `Terrain` of its entity, as
+plants, the way terrain tools paint details, but by rules rather than by hand: each `FoliageLayer` has a density per
+100 square meters, scales, how much it leans with the ground and sinks into it, the terrain layers it grows on (by the
+same `Terrain::GetLayer()` sounds use), the steepest slope and the heights it takes, clumps from fractal noise, and how
+it takes to the first layer's bare and dry patches (`Terrain::GetVariation()`), off excluded boxes, discs and floors.
+
+- **Cells, grown on demand.** The ground is cut into square cells of `cellSize` meters. `Grow()` makes a cell's plants
+  from a hash of its coordinates, the seed and the layer, every candidate taking the same random draws whatever its
+  fate, so a cell grows the same plants every time and changing a rule leaves the others in place: nothing is saved,
+  and every machine grows the same. `Draw()`, which `DrawScene()` calls for every view, grows the cells around the
+  view's camera, those within one cell's side at once and two more per view, and drops those well out of reach. Reach
+  is a layer's own: the distance at which its largest plants would look `cullScreenSize` small to the camera.
+- **A buffer per cell.** A cell keeps its plants as `MeshInstance`s in one storage buffer: per layer, a run of
+  instances for each level of detail, all of them with the first mesh's bounds and the level's range of screen sizes,
+  so exactly one level shows at any size. Each run the camera could see at its level's sizes, judged from the nearest
+  and farthest of its bounds, is a `Renderer3D::DrawMeshInstances()` command, which the shaders cull plant by plant;
+  a view costs the CPU a command per cell, layer and level near the camera, not per plant.
+- **Growing again.** What growing depends on (the layers, seed, cell size, exclusions, the terrain's heightmap,
+  placement, size and look) is kept with the cells, and any change drops them all, to grow again from the next view.
+  A new device does the same. Plants have no colliders.
+
 ## Tests
 
 `tests/terrain_tests.cpp` covers reading, importing and sampling heightmaps, the component's heights, layers and
-patches, the noise, and rays and a ball against the collider; `tests/gpu_tests.cpp`'s terrain cases draw one lit,
-shadowed, and coarser from afar, and its dry and bare patches.
+patches, the noise, foliage growing by its rules, and rays and a ball against the collider; `tests/gpu_tests.cpp`'s terrain cases draw one lit,
+shadowed, and coarser from afar, its dry and bare patches, and foliage drawn over it, after a case drawing instances
+from a buffer of the caller's.

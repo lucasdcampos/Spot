@@ -16,6 +16,7 @@
 #include "spot/render/renderer_3d_worlds.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <string_view>
@@ -681,6 +682,10 @@ const Camera3D& Renderer3D::GetCamera() const {
     return m_impl->state.camera;
 }
 
+GraphicsDevice& Renderer3D::GetDevice() const {
+    return *m_impl->state.device;
+}
+
 Renderer3DStats Renderer3D::GetStats() const {
     return m_impl->state.stats;
 }
@@ -873,6 +878,43 @@ void Renderer3D::DrawWorld(const RenderWorld& world) {
         command.instanceCount = batch.count;
         command.batch = static_cast<std::uint32_t>(&batch - cache->batches.data());
     }
+}
+
+MeshInstance MeshInstance::Make(const Matrix4& transform, const BoundingSphere& meshBounds, float minScreenSize,
+                                float maxScreenSize) {
+    const Vector4 center = transform * Vector4{meshBounds.center.x, meshBounds.center.y, meshBounds.center.z, 1.0f};
+    const auto& axes = transform.columns;
+    const float scale = std::sqrt(std::max({LengthSquared(Vector3{axes[0].x, axes[0].y, axes[0].z}),
+                                            LengthSquared(Vector3{axes[1].x, axes[1].y, axes[1].z}),
+                                            LengthSquared(Vector3{axes[2].x, axes[2].y, axes[2].z})}));
+    // The range of screen sizes goes where skinned instances keep their skin, as render worlds' instances do.
+    return {transform,
+            Detail::GetNormalMatrix(transform),
+            {0, 0, std::bit_cast<std::uint32_t>(minScreenSize), std::bit_cast<std::uint32_t>(maxScreenSize)},
+            {center.x, center.y, center.z, meshBounds.radius * scale}};
+}
+
+void Renderer3D::DrawMeshInstances(const Mesh& mesh, const Material& material, const MeshInstancesDesc& instances) {
+    Detail::Renderer3DState& state = m_impl->state;
+    SPOT_ASSERT(state.context, "Draw calls must come between Begin() and End()");
+    if (!instances.buffer || instances.count == 0 ||
+        static_cast<std::size_t>(instances.first) + instances.count > instances.instances.size()) {
+        return;
+    }
+    // The same command as a batch of a render world kept on the GPU, whose instances the shaders cull themselves.
+    RenderMeshObject proxy;
+    if (!Detail::MakeMeshObject({.mesh = &mesh, .submesh = instances.submesh, .castsShadows = instances.castsShadows},
+                                proxy)) {
+        return;
+    }
+    proxy.bounds = instances.bounds;
+    proxy.levelCount = 1;
+    m_impl->meshes.AddCommand(proxy, material);
+    Detail::DrawCommand& command = state.commands.back();
+    command.instanceBuffer = instances.buffer;
+    command.instanceData = instances.instances.data();
+    command.instanceFirst = instances.first;
+    command.instanceCount = instances.count;
 }
 
 void Renderer3D::DrawSurface(CustomSurface& surface) {

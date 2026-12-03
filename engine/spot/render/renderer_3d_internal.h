@@ -28,12 +28,7 @@ namespace Spot::Detail {
 using MaterialTextures = std::array<const Texture*, 5>;
 
 // As the mesh shaders read each instance.
-struct InstanceData {
-    Matrix4 model;
-    Matrix4 normalMatrix;
-    std::array<std::uint32_t, 4> skin;
-    Vector4 bounds;
-};
+using InstanceData = MeshInstance;
 
 struct DrawCommand {
     const Mesh* mesh;

@@ -3608,6 +3608,97 @@ TEST_CASE("Terrain surfaces draw lit ground in patches that take shadows and gro
     CHECK(terrain.GetHeight({0.0f, 0.0f}) == Catch::Approx(-4.0f + 4.0f * heightmap->Sample({0.5f, 0.5f})));
 }
 
+TEST_CASE("Renderer3D draws instances kept in a buffer of the caller's, each while its screen size is in range",
+          "[gpu]") {
+    RequireGpu();
+    const auto render = [](bool shadows) {
+        return TargetRender(
+            32, 32,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube != nullptr);
+                // Left and right of the middle; the right one only shows smaller than it looks.
+                const std::vector<Spot::MeshInstance> instances{
+                    Spot::MeshInstance::Make(Spot::Matrix4::Translation({-0.6f, 0.0f, 0.0f}) *
+                                                 Spot::Matrix4::Scale({0.5f, 0.5f, 0.5f}),
+                                             cube->GetBounds()),
+                    Spot::MeshInstance::Make(Spot::Matrix4::Translation({0.6f, 0.0f, 0.0f}) *
+                                                 Spot::Matrix4::Scale({0.5f, 0.5f, 0.5f}),
+                                             cube->GetBounds(), 0.0f, 0.01f),
+                };
+                const auto buffer = device.CreateBuffer(Spot::BufferUsage::Storage, instances);
+                REQUIRE(buffer != nullptr);
+                renderer.Begin(context, target, MakeFrontCamera());
+                renderer.DrawLight(FrontLight);
+                renderer.DrawMeshInstances(*cube, Spot::Material{.baseColor = Spot::Color::Red},
+                                           {.buffer = buffer.get(),
+                                            .instances = instances,
+                                            .count = 2,
+                                            .bounds = {{}, 2.0f},
+                                            .castsShadows = shadows});
+                renderer.End();
+            });
+    };
+    for (const bool shadows : {false, true}) {
+        const TargetRender image = render(shadows);
+        CHECK(image.At(9, 16)[0] > 200);
+        CHECK(image.At(9, 16)[1] < 30);
+        CHECK(image.At(22, 16)[0] < 30);
+    }
+}
+
+TEST_CASE("Terrain foliage grows plants around the camera and draws them over its terrain", "[gpu][terrain]") {
+    RequireGpu();
+    std::size_t cells = 0;
+    std::size_t plants = 0;
+    const TargetRender image(
+        48, 48, [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+            Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+            Spot::Scene scene;
+            auto& ground = scene.CreateEntity("Ground");
+            ground.GetTransform().SetPosition({-64.0f, -1.0f, -64.0f});
+            auto& terrain = ground.AddComponent<Spot::Terrain>();
+            Spot::Heightmap heights{.columns = 65, .rows = 65, .samples = std::vector<std::uint16_t>(65 * 65, 32768)};
+            terrain.heightmap =
+                Spot::AssetRef<Spot::Heightmap>({}, std::make_shared<const Spot::Heightmap>(std::move(heights)));
+            terrain.size = {128.0f, 2.0f, 128.0f};
+            terrain.look.layers[0].tint = Spot::Color::Green;
+            auto& foliage = ground.AddComponent<Spot::TerrainFoliage>();
+            foliage.layers.push_back(
+                {.mesh = Spot::AssetRef<Spot::Mesh>(Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube())),
+                 .material = Spot::AssetRef<Spot::Material>(
+                     std::make_shared<const Spot::Material>(Spot::Material{.baseColor = Spot::Color::Red})),
+                 .density = 6.0f,
+                 .cullScreenSize = 0.002f});
+            Spot::Camera3D camera{.position = {0.0f, 30.0f, 1.0f}};
+            camera.LookAt({0.0f, 0.0f, 0.0f});
+            renderer.Begin(context, target, camera);
+            renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.4f});
+            renderer.DrawLight({.type = Spot::LightType::Directional, .direction = {0.0f, -1.0f, 0.0f}});
+            foliage.Draw(renderer, true);
+            Spot::DrawScene(renderer, scene);
+            renderer.End();
+            cells = foliage.GetGrownCellCount();
+            plants = foliage.GetGrownPlantCount();
+        });
+    int red = 0;
+    int green = 0;
+    for (int y = 0; y < 48; ++y) {
+        for (int x = 0; x < 48; ++x) {
+            const Pixel pixel = image.At(x, y);
+            red += pixel[0] > pixel[1] * 2 ? 1 : 0;
+            green += pixel[1] > pixel[0] * 2 ? 1 : 0;
+        }
+    }
+    INFO(cells << " cells, " << plants << " plants, " << red << " red and " << green << " green pixels");
+    CHECK(cells > 4);
+    CHECK(plants > 100);
+    // Cubes scattered over the green ground, which shows between them.
+    CHECK(red > 20);
+    CHECK(green > 48 * 48 / 3);
+}
+
 TEST_CASE("Terrain surfaces paint dry and bare patches over their first layer", "[gpu][terrain]") {
     RequireGpu();
     // Flat ground, 65 by 65 samples over 128 meters, seen from above.

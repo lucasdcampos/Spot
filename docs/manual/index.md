@@ -16,7 +16,7 @@ How to make games with Spot. Start with [Getting started](getting_started/instal
 |---|---|
 | [Mirrors](guides/mirrors.md) | Placing flat mirrors and limiting the cost of their reflections |
 | [Realistic materials](guides/materials.md) | Linear ORM data, normal-aware roughness mipmaps and material factors |
-| [Terrain](guides/terrain.md) | Ground from a heightmap: importing it, its layers and colliding with it |
+| [Terrain](guides/terrain.md) | Ground from a heightmap: importing it, its layers, colliding with it and growing plants on it |
 | [Sky, clouds and weather](guides/sky_and_weather.md) | The sky, the kinds and layers of clouds, and weather that turns a clear sky overcast and back |
 | [Exposure and post-processing](guides/post_processing.md) | Automatic metering, adaptation, fixed exposure and restrained grading |
 | [Scripting](guides/scripting.md) | How scripts run: hooks, fields, finding entities, events, coroutines and writing scripts in your own editor |

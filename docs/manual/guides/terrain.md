@@ -42,6 +42,25 @@ away.
 
 **Detail distance** says how far each level of detail reaches: larger keeps more detail farther, for more triangles.
 
+## Growing plants
+
+Add a **Terrain Foliage** component to the terrain's entity, and a **layer** to it for each kind of plant: bushes,
+ferns, flowers, pebbles. Each layer scatters its **mesh**, with its **material**, wherever its rules allow:
+
+- **Density**: how many grow per 100 square meters where they grow thickest; **min scale** and **max scale** vary their
+  size, and every plant is turned its own way.
+- **Terrain layers** (1 for the first layer, 2 for the second, 4 for the third, added up), **max slope** and **min
+  height** and **max height** say where it grows: ferns on the first layer under 25 degrees, heather on rock.
+- **Clump size** and **clump coverage** gather it in clumps instead of spreading it evenly.
+- **Avoids bare** keeps it off bare ground, and **dryness** draws it to green (below 0) or dry (above 0) ground.
+- **Align to ground** leans it with slopes, and **sink** plants it into the ground so it does not float.
+- **LODs** give simpler meshes for plants far away, and **cull screen size** says how small a plant may look before it
+  is left out: small plants vanish nearer than large ones.
+
+**Excluded entities**, **boxes** and **discs** keep plants off roads, floors and yards. Plants grow around the camera
+as it moves, the same ones every time, and cost little however many there are; they have no colliders, so use it for
+what players walk through, and entities for trees and rocks they should bump into.
+
 ## From code
 
 `Terrain::GetHeight()` and `GetNormal()` give the ground under any point, without graphics, as for placing things on

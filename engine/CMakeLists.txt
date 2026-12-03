@@ -278,6 +278,7 @@ add_library(spot_objects OBJECT
     spot/render/sky_data.h
     spot/render/text_layout.h
     spot/render/text_layout.cpp
+    spot/render/mesh_instance.h
     spot/render/terrain_surface.h
     spot/render/terrain_surface.cpp
     spot/graphics/texture.h
@@ -400,6 +401,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/surface_renderer.h
     spot/scene/rendering/terrain.h
     spot/scene/rendering/terrain.cpp
+    spot/scene/rendering/terrain_foliage.h
+    spot/scene/rendering/terrain_foliage.cpp
     spot/scene/rendering/render_world_system.h
     spot/scene/missing_component.h
     spot/scene/rendering/mesh_renderer.cpp

@@ -65,6 +65,7 @@
 #include "spot/scene/rendering/sprite_renderer.h"
 #include "spot/scene/rendering/surface_renderer.h"
 #include "spot/scene/rendering/terrain.h"
+#include "spot/scene/rendering/terrain_foliage.h"
 #include "spot/scene/rendering/text_renderer.h"
 #include "spot/scene/rendering/tilemap.h"
 #include "spot/scene/rendering/weather.h"

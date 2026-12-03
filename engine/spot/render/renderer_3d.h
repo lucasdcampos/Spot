@@ -14,6 +14,7 @@
 #include "spot/render/light_data.h"
 #include "spot/render/material.h"
 #include "spot/render/mesh.h"
+#include "spot/render/mesh_instance.h"
 #include "spot/render/reflection_probe_data.h"
 #include "spot/render/sky_data.h"
 
@@ -223,6 +224,11 @@ public:
                          const Matrix4& transform = {}, float boundsPadding = 1.0f, bool castsShadows = true,
                          std::uint32_t submesh = Mesh::AllSubmeshes);
     void DrawModel(const Model& model, const Matrix4& transform = {});
+    // Draws instances of the mesh kept in a buffer of the caller's, as plants scattered over a terrain are, with one
+    // command however many there are: the shaders leave out those outside each view and outside their range of screen
+    // sizes, which gives each its level of detail, and shadow views cull them one by one. For opaque and cutout
+    // materials; the buffer, its instances on the CPU and the mesh must stay alive and unchanged until End().
+    void DrawMeshInstances(const Mesh& mesh, const Material& material, const MeshInstancesDesc& instances);
     // Draws every mesh of the world on a layer the camera sees. The world and what its objects show must stay alive
     // and unchanged until End().
     void DrawWorld(const RenderWorld& world);
@@ -234,6 +240,8 @@ public:
     static DepthState GetShadowDepthState();
     // The camera Begin() was given.
     const Camera3D& GetCamera() const;
+    // The device it draws with, for what is drawn to make its buffers on.
+    GraphicsDevice& GetDevice() const;
 
     // What the last End() drew.
     Renderer3DStats GetStats() const;

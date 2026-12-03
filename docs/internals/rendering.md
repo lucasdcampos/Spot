@@ -521,6 +521,14 @@ instance of its own, batched with the others of its mesh, and the shaders draw t
 as the view's camera sees it, in shadows too, so they fall from the same mesh. Levels draw their whole mesh, and are
 chosen by the bounds of the object's own.
 
+Games that keep many copies of a few meshes themselves, as `TerrainFoliage` keeps its plants (see
+[Terrain](terrain.md#foliage-terrainfoliage)), draw them with `Renderer3D::DrawMeshInstances()`: a buffer of
+`MeshInstance`s (`engine/spot/render/mesh_instance.h`), which is the mesh shaders' own `Instance`, a range of them, the
+same instances on the CPU and bounds around them all. It makes the very command a batch of a world kept on the GPU
+makes, without a culling pass: the mesh shaders leave out the instances outside the view and outside their range of
+screen sizes, which `MeshInstance::Make()` puts where world instances keep it, so a level of detail is a run of
+instances of its mesh, and shadow views cull them on the CPU, as they cull world batches.
+
 The camera-depth pass batches repeated meshes too, through its list of command indices. Opaque instances can share
 a depth draw across different colors and PBR materials; cutout instances also require matching alpha textures,
 alpha values, cutoffs and filtering. It keeps pipeline, mesh and alpha bindings between draws, and the profiler's

@@ -226,6 +226,126 @@ TEST_CASE("Terrains have dry and bare patches on their first layer, as much as t
     CHECK(terrain.GetVariation({21.0f, 3.0f, 9.0f}) == variation.Sample({21.0f, 9.0f}));
 }
 
+namespace {
+
+// Flat ground 64 meters across, from the origin, at a height of 1.
+Spot::AssetRef<Spot::Heightmap> MakeFlat() {
+    Spot::Heightmap heightmap{.columns = 33, .rows = 33, .samples = std::vector<std::uint16_t>(33 * 33, 32768)};
+    return Spot::AssetRef<Spot::Heightmap>({}, std::make_shared<const Spot::Heightmap>(std::move(heightmap)));
+}
+
+Spot::Vector3 GetPlace(const Spot::TerrainFoliage::Plant& plant) {
+    const Spot::Vector4& column = plant.transform.columns[3];
+    return {column.x, column.y, column.z};
+}
+
+} // namespace
+
+TEST_CASE("Terrain foliage grows the same plants in a cell every time, on the ground and as thick as asked",
+          "[terrain][foliage]") {
+    Spot::Scene scene;
+    auto& entity = scene.CreateEntity("Ground");
+    auto& terrain = entity.AddComponent<Spot::Terrain>();
+    terrain.heightmap = MakeFlat();
+    terrain.size = {64.0f, 2.0f, 64.0f};
+    auto& foliage = entity.AddComponent<Spot::TerrainFoliage>();
+    foliage.cellSize = 16.0f;
+    foliage.layers.push_back({.density = 50.0f, .minScale = 0.5f, .maxScale = 1.5f, .sink = 0.1f});
+    const auto plants = foliage.Grow(1, 2);
+    // 50 per 100 square meters over 256 of them.
+    CHECK(plants.size() > 100);
+    CHECK(plants.size() < 160);
+    for (const auto& plant : plants) {
+        const Spot::Vector3 place = GetPlace(plant);
+        CHECK(place.x >= 16.0f);
+        CHECK(place.x <= 32.0f);
+        CHECK(place.z >= 32.0f);
+        CHECK(place.z <= 48.0f);
+        CHECK(plant.scale >= 0.5f);
+        CHECK(plant.scale <= 1.5f);
+        // Sunk into the ground as deep as its scale makes it.
+        CHECK(place.y == Approx(terrain.GetHeight(place) - 0.1f * plant.scale).margin(0.001f));
+    }
+    const auto again = foliage.Grow(1, 2);
+    REQUIRE(again.size() == plants.size());
+    for (std::size_t i = 0; i < plants.size(); ++i) {
+        CHECK(GetPlace(again[i]) == GetPlace(plants[i]));
+    }
+    // Another cell grows other plants; another seed grows others in the same cell; none grow off the terrain.
+    CHECK(GetPlace(foliage.Grow(2, 2).front()) != GetPlace(plants.front()));
+    foliage.seed = 9;
+    CHECK(GetPlace(foliage.Grow(1, 2).front()) != GetPlace(plants.front()));
+    CHECK(foliage.Grow(8, 8).empty());
+}
+
+TEST_CASE("Terrain foliage grows only where its rules allow", "[terrain][foliage]") {
+    Spot::Scene scene;
+    auto& entity = scene.CreateEntity("Ground");
+    auto& terrain = entity.AddComponent<Spot::Terrain>();
+    terrain.heightmap = MakeSlope();
+    terrain.size = {64.0f, 10.0f, 64.0f};
+    terrain.look.slopeStart = 10.0f;
+    terrain.look.slopeEnd = 15.0f;
+    auto& foliage = entity.AddComponent<Spot::TerrainFoliage>();
+    foliage.cellSize = 64.0f;
+    foliage.layers.push_back({.density = 40.0f, .maxSlope = 12.0f});
+    const auto count = [&] { return foliage.Grow(0, 0).size(); };
+    const std::size_t everywhere = count();
+    REQUIRE(everywhere > 800);
+    // Off the bump's steep flanks, which are the second layer.
+    for (const auto& plant : foliage.Grow(0, 0)) {
+        CHECK(terrain.GetNormal(GetPlace(plant)).y > std::cos(12.5f / 57.2957795f));
+    }
+    foliage.layers[0].maxSlope = 90.0f;
+    foliage.layers[0].terrainLayers = 2;
+    const std::size_t steep = count();
+    CHECK(steep > 0);
+    CHECK(steep < everywhere / 4);
+    for (const auto& plant : foliage.Grow(0, 0)) {
+        CHECK(terrain.GetLayer(GetPlace(plant)) == 1);
+    }
+    foliage.layers[0].terrainLayers = 1;
+    foliage.layers[0].maxSlope = 12.0f;
+
+    // Between its heights.
+    foliage.layers[0].minHeight = 3.0f;
+    for (const auto& plant : foliage.Grow(0, 0)) {
+        CHECK(terrain.GetHeight(GetPlace(plant)) >= 3.0f);
+    }
+    CHECK(count() < everywhere);
+    foliage.layers[0].minHeight = -1.0e6f;
+
+    // In clumps over part of the ground.
+    foliage.layers[0].clumpCoverage = 0.3f;
+    foliage.layers[0].clumpSize = 6.0f;
+    const std::size_t clumped = count();
+    CHECK(clumped < everywhere * 2 / 3);
+    CHECK(clumped > everywhere / 20);
+    foliage.layers[0].clumpCoverage = 1.0f;
+
+    // Less on bare ground.
+    terrain.look.variation = {.patchSize = 10.0f, .bareness = 0.8f};
+    CHECK(count() < everywhere * 4 / 5);
+    terrain.look.variation = {};
+
+    // Off excluded places, keeping its clearance.
+    foliage.excludedBoxes = {{20.0f, 20.0f, 6.0f, 6.0f}};
+    foliage.excludedDiscs = {{50.0f, 50.0f, 5.0f}};
+    auto& floor = scene.CreateEntity("Floor");
+    floor.GetTransform().SetPosition({50.0f, 0.0f, 10.0f});
+    floor.GetTransform().SetScale({10.0f, 1.0f, 4.0f});
+    foliage.excludedEntities = {floor.GetId()};
+    for (const auto& plant : foliage.Grow(0, 0)) {
+        const Spot::Vector3 place = GetPlace(plant);
+        const float clearance = 0.5f * plant.scale;
+        CHECK((std::abs(place.x - 20.0f) > 6.0f + clearance - 0.001f ||
+               std::abs(place.z - 20.0f) > 6.0f + clearance - 0.001f));
+        CHECK(std::hypot(place.x - 50.0f, place.z - 50.0f) > 5.0f + clearance - 0.001f);
+        CHECK((std::abs(place.x - 50.0f) > 5.0f + clearance - 0.001f ||
+               std::abs(place.z - 10.0f) > 2.0f + clearance - 0.001f));
+    }
+}
+
 TEST_CASE("Terrain colliders give physics the ground terrains draw", "[terrain][physics]") {
     Spot::Scene scene;
     auto& ground = scene.CreateEntity("Ground");
