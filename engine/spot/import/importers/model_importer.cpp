@@ -347,7 +347,8 @@ bool ImportModel(ImportContext& context) {
                                       .doubleSided = source.doubleSided,
                                       .transmission = source.transmission,
                                       .clearcoat = source.clearcoat,
-                                      .clearcoatRoughness = source.clearcoatRoughness};
+                                      .clearcoatRoughness = source.clearcoatRoughness,
+                                      .crownOcclusion = source.crownOcclusion};
         BinaryWriter data;
         Encode(data, material);
         return context.WriteSubAsset(key, AssetType::Material, std::move(name), data);

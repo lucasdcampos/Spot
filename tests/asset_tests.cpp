@@ -678,6 +678,7 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
                                 .detailNormalScale = 0.6f,
                                 .detailNormalSize = 0.4f,
                                 .macroVariation = 0.25f,
+                                .crownOcclusion = 0.6f,
                                 .worldTextureSize = 2.0f,
                                 .nearestFiltering = true,
                                 .decal = true};
@@ -702,6 +703,7 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(reloaded->detailNormalScale == source.detailNormalScale);
     CHECK(reloaded->detailNormalSize == source.detailNormalSize);
     CHECK(reloaded->macroVariation == source.macroVariation);
+    CHECK(reloaded->crownOcclusion == source.crownOcclusion);
     CHECK(reloaded->worldTextureSize == 2.0f);
     CHECK(reloaded->nearestFiltering);
     CHECK(reloaded->decal);
@@ -722,6 +724,7 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(material->detailNormalScale == source.detailNormalScale);
     CHECK(material->detailNormalSize == source.detailNormalSize);
     CHECK(material->macroVariation == source.macroVariation);
+    CHECK(material->crownOcclusion == source.crownOcclusion);
     CHECK(material->worldTextureSize == 2.0f);
     CHECK(material->nearestFiltering);
     CHECK(material->decal);
@@ -1121,6 +1124,7 @@ TEST_CASE("Imported material layers retain legacy projection and reject incomple
                                       .detailNormalScale = 0.5f,
                                       .detailNormalSize = 0.2f,
                                       .macroVariation = 0.3f,
+                                      .crownOcclusion = 0.7f,
                                       .worldTextureSize = 3.0f,
                                       .nearestFiltering = true,
                                       .decal = true};
@@ -1134,12 +1138,18 @@ TEST_CASE("Imported material layers retain legacy projection and reject incomple
     CHECK(current->detailNormalSize == source.detailNormalSize);
     CHECK(current->worldTextureSize == source.worldTextureSize);
     CHECK(current->decal);
-    // Imported materials predating decals end with the layers; those predating layers before the six new floats.
-    const auto layered = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1));
+    CHECK(current->crownOcclusion == source.crownOcclusion);
+    // Imported materials predating crown occlusion end with decals, which have none.
+    const auto decaled = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float)));
+    REQUIRE(decaled);
+    CHECK(decaled->decal);
+    CHECK(decaled->crownOcclusion == 0.0f);
+    // Those predating decals end with the layers; those predating layers before the six new floats.
+    const auto layered = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float) - 1));
     REQUIRE(layered);
     CHECK(layered->macroVariation == source.macroVariation);
     CHECK_FALSE(layered->decal);
-    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 1 - 6 * sizeof(float)));
+    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float) - 1 - 6 * sizeof(float)));
     REQUIRE(legacy);
     CHECK(legacy->transmission == 0.0f);
     CHECK(legacy->clearcoat == 0.0f);

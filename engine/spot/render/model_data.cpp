@@ -205,6 +205,10 @@ private:
                         const float value = settings["transmission"].get<float>();
                         material.transmission = std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
                     }
+                    if (settings.contains("crownOcclusion") && settings["crownOcclusion"].is_number()) {
+                        const float value = settings["crownOcclusion"].get<float>();
+                        material.crownOcclusion = std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.0f;
+                    }
                 }
             }
             if (source.has_clearcoat) {

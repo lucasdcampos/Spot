@@ -51,6 +51,7 @@ struct DrawCommand {
     float detailNormalScale;
     float detailNormalSize;
     float macroVariation;
+    float crownOcclusion;
     float worldTextureSize;
     TextureSpace textureSpace = TextureSpace::World;
     Matrix4 transform;

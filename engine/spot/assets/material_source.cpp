@@ -91,6 +91,12 @@ void MaterialSource::Serialize(Archive& archive) {
                    .speed = 0.005f,
                    .tooltip = "How much a slow world-space variation of the albedo breaks tiled textures' "
                               "repetition"});
+    archive.Field("crownOcclusion", crownOcclusion,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.005f,
+                   .tooltip = "How much light from all around is kept from the inside of a crown or a bush, more "
+                              "the nearer the middle of the mesh's bounds"});
     archive.Field("worldTextureSize", worldTextureSize,
                   {.min = 0.0f,
                    .max = 1000.0f,

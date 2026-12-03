@@ -39,6 +39,8 @@ struct MaterialSource {
     float detailNormalScale = 0.0f;
     float detailNormalSize = 0.0f;
     float macroVariation = 0.0f;
+    // How much the inside of a crown is kept from the light around; see Material.
+    float crownOcclusion = 0.0f;
     float worldTextureSize = 0.0f;
     bool nearestFiltering = false;
     // A transparent material drawn over the surface it lies on, as paint is; see Material.

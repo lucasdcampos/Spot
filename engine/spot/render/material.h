@@ -59,6 +59,10 @@ struct Material {
     // How much a slow world-space variation of the albedo breaks the repetition of tiled textures, from 0 for
     // none to 1 for a strong shift.
     float macroVariation = 0.0f;
+    // How much light from all around is kept from the inside of what the mesh makes, as a tree's crown or a bush,
+    // from 0 for none to 1: it darkens the more the nearer a point is to the middle of the mesh's bounds, as the
+    // leaves around it take the light, so a crown shades as the mass it is rather than as its cards.
+    float crownOcclusion = 0.0f;
     // When positive, the textures are projected onto the surface from world space instead of following the mesh's
     // UVs, repeating every this many units, so they keep their size however the mesh is scaled. Suits
     // BuiltInAssets::GridTexture on level blocks.

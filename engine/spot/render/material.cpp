@@ -30,6 +30,7 @@ void Material::Serialize(Archive& archive) {
     archive.Field("detailNormalScale", detailNormalScale, {.min = 0.0f, .max = 10.0f});
     archive.Field("detailNormalSize", detailNormalSize, {.min = 0.0f, .max = 1000.0f});
     archive.Field("macroVariation", macroVariation, {.min = 0.0f, .max = 1.0f});
+    archive.Field("crownOcclusion", crownOcclusion, {.min = 0.0f, .max = 1.0f});
     archive.Field("worldTextureSize", worldTextureSize, {.min = 0.0f, .max = 1000.0f});
     archive.Field("nearestFiltering", nearestFiltering);
     archive.Field("decal", decal);

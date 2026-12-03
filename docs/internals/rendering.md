@@ -787,7 +787,10 @@ objects are reflected one frame late and things hidden in the previous frame are
   (`worldTextureSize`), their normal maps then tilting the surface along the world axes the texture is laid out on.
   Projected textures can take a second, finer sample of the normal map up close (`detailNormalScale`, fading with
   distance, `detailNormalSize` defaulting to a quarter of the world texture size), and a slow world-space variation
-  of the albedo (`macroVariation`) breaks up tiled patterns such as terrain's.
+  of the albedo (`macroVariation`) breaks up tiled patterns such as terrain's. Foliage darkens toward the middle
+  of its instance's bounds (`crownOcclusion`): the vertex shaders hand the bounds to the fragment shader, which
+  scales the material's occlusion by how far out of the middle the pixel is, so a crown of cards shades as the mass
+  it is; per vertex it would miss meshes whose vertices all lie on their bounds, as a box's corners do.
   Clearcoat attenuates base direct light by its half-vector Fresnel and base environment diffuse/specular by
   one/two view-Fresnel factors. Its own GGX lobe samples probes at the coat roughness, filtered by screen and mip
   normal variance. Existing custom shaders keep the original `SurfacePoint` and `LightSurface(surface)` contract;

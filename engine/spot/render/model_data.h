@@ -39,6 +39,8 @@ struct MaterialData {
     bool doubleSided = false;
     // Diffuse transmission of thin sheets, from material extras.spot.transmission.
     float transmission = 0.0f;
+    // How much the inside of a crown is kept from the light around, from material extras.spot.crownOcclusion.
+    float crownOcclusion = 0.0f;
     // KHR_materials_clearcoat: a lacquer layer over the surface and its roughness, as car paint.
     float clearcoat = 0.0f;
     float clearcoatRoughness = 0.0f;

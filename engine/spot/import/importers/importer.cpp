@@ -32,11 +32,11 @@ ImporterInfo FindImporter(AssetType type) {
     case AssetType::SpriteAtlas:
         return {&ImportSpriteAtlas, 1};
     case AssetType::Model:
-        return {&ImportModel, 19};
+        return {&ImportModel, 20};
     case AssetType::AnimatorController:
         return {&ImportAnimatorController, 2};
     case AssetType::Material:
-        return {&ImportMaterial, 9};
+        return {&ImportMaterial, 10};
     case AssetType::Scene:
         return {&ImportScene, 2};
     case AssetType::Script:

@@ -98,6 +98,7 @@ void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
                          .detailNormalScale = material.detailNormalScale,
                          .detailNormalSize = material.detailNormalSize,
                          .macroVariation = material.macroVariation,
+                         .crownOcclusion = material.crownOcclusion,
                          .worldTextureSize = material.worldTextureSize,
                          .nearestFiltering = material.nearestFiltering,
                          .decal = material.decal});

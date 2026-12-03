@@ -22,6 +22,11 @@ For thin leaves, enable `doubleSided` and set `transmission` to a positive value
 split between reflection and transmission; zero retains legacy double-sided shading. This is a thin-sheet model,
 not glass refraction. Generated models can store it in material `extras.spot.transmission`.
 
+For tree crowns and bushes built of many cards, set `crownOcclusion` (0.5 to 0.8): light from all around reaches the
+middle of the mesh's bounds the least, as the leaves around it take it, so the crown darkens toward its heart and
+reads as a mass of foliage rather than a cloud of flat cards. It needs the foliage in a mesh of its own, whose bounds
+are the crown's. Generated models can store it in material `extras.spot.crownOcclusion`.
+
 Use `clearcoat` for lacquered paint or wood and `clearcoatRoughness` for the coat's finish. The coat adds its own
 untinted highlights and reflections while attenuating the base layer. Imported glTF models support the scalar
 factors of `KHR_materials_clearcoat`; coat textures and a separate coat normal map are not yet imported. No duplicate

@@ -37,7 +37,7 @@ cbuffer Material : register(b1, space3) {
     // slow world-space albedo variation in w.
     float4 surfaceLayer;
     // The finer world-projected normal sample's strength in x and its world size in y (0 for a quarter of the base
-    // world texture size).
+    // world texture size), and in z how much light from all around is kept from the inside of a crown.
     float4 detailNormal;
 };
 
@@ -133,7 +133,12 @@ float4 main(MeshFragmentInput input) : SV_Target0 {
     const float enabledNormalScale = max(normalScale, 0.0);
     const float mipVariance = metallicRoughness.a * metallicRoughness.a * mipFiltering.x * enabledNormalScale * enabledNormalScale + detailVariance;
     const float metalness = saturate(metallic * metallicRoughness.b);
-    const float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, uv).r, occlusionStrength);
+    float occlusion = lerp(1.0, occlusionTexture.Sample(occlusionSampler, uv).r, occlusionStrength);
+    if (detailNormal.z > 0.0) {
+        // The leaves around the middle of a crown take most of the light from all around before it gets there.
+        const float crown = saturate(length(input.worldPosition - input.bounds.xyz) / max(input.bounds.w, 1e-3));
+        occlusion *= lerp(1.0 - detailNormal.z, 1.0, smoothstep(0.2, 1.0, crown));
+    }
     const float3 emitted = emissive.rgb * emissiveTexture.Sample(emissiveSampler, uv).rgb;
     if (alphaMode < 1.5) {
         return float4(ShadeOpaqueSurface(input.worldPosition, normal, surfaceNormal, input.position.xy, albedo.rgb,

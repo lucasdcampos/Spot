@@ -3648,6 +3648,32 @@ TEST_CASE("Renderer3D draws instances kept in a buffer of the caller's, each whi
     }
 }
 
+TEST_CASE("Renderer3D keeps light from all around from the middle of meshes with crown occlusion", "[gpu]") {
+    RequireGpu();
+    // A cube of a leaf's dark green lit only from all around, its faces' middles nearer its center than its corners.
+    const auto render = [](float crownOcclusion) {
+        return TargetRender(
+            32, 32,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                const auto cube = Spot::Mesh::Create(device, Spot::PrimitiveMeshes::CreateCube());
+                REQUIRE(cube != nullptr);
+                renderer.Begin(context, target, MakeFrontCamera());
+                renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 1.0f});
+                renderer.DrawMesh(
+                    *cube, Spot::Material{.baseColor = {0.2f, 0.4f, 0.1f, 1.0f}, .crownOcclusion = crownOcclusion});
+                renderer.End();
+            });
+    };
+    const TargetRender open = render(0.0f);
+    const TargetRender crowned = render(1.0f);
+    const Pixel middleOpen = open.At(16, 16);
+    const Pixel middleCrowned = crowned.At(16, 16);
+    INFO("Middle " << int{middleOpen[1]} << " open, " << int{middleCrowned[1]} << " crowned");
+    CHECK(middleOpen[1] > 40);
+    CHECK(middleCrowned[1] < middleOpen[1] * 3 / 4);
+}
+
 TEST_CASE("Renderer3D sways instances that sway with the wind, from their foot", "[gpu][terrain]") {
     RequireGpu();
     // The middle along X of the red in the rows given, from the left, in pixels.

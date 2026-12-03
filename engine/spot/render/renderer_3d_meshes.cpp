@@ -44,7 +44,7 @@ struct MaterialUniforms {
     Vector4 mipFiltering;
     // Light through the thin surface, the lacquer layer and its roughness, and the slow albedo variation.
     Vector4 surfaceLayer;
-    // The finer world-projected normal sample's strength and world size.
+    // The finer world-projected normal sample's strength and world size, and the crown occlusion.
     Vector4 detailNormal;
 };
 
@@ -212,6 +212,7 @@ void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& mat
          material.detailNormalScale,
          material.detailNormalSize,
          material.macroVariation,
+         material.crownOcclusion,
          material.worldTextureSize,
          object.desc.textureSpace,
          object.desc.transform,
@@ -313,7 +314,7 @@ void MeshBatcher::AssignLooks() {
     // Materials look the same when their textures and every value match, as copies of a material do.
     struct Look {
         MaterialTextures textures;
-        std::array<float, 22> values;
+        std::array<float, 23> values;
         bool operator==(const Look&) const = default;
     };
     struct LookHash {
@@ -355,7 +356,8 @@ void MeshBatcher::AssignLooks() {
                          c.clearcoatRoughness,
                          c.detailNormalScale,
                          c.detailNormalSize,
-                         c.macroVariation}};
+                         c.macroVariation,
+                         c.crownOcclusion}};
         c.look = looks.try_emplace(look, static_cast<std::uint32_t>(looks.size())).first->second;
     }
 }
@@ -510,7 +512,7 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
             .mipFiltering = {command.textures[1] && command.textures[1]->HasNormalVariance() ? 1.0f : 0.0f, 0, 0, 0},
             .surfaceLayer = {command.transmission, command.clearcoat, command.clearcoatRoughness,
                              command.macroVariation},
-            .detailNormal = {command.detailNormalScale, command.detailNormalSize, 0, 0}};
+            .detailNormal = {command.detailNormalScale, command.detailNormalSize, command.crownOcclusion, 0}};
         if (!boundMaterial || std::memcmp(&*boundMaterial, &material, sizeof(MaterialUniforms)) != 0) {
             pass.PushFragmentUniforms(1, material);
             boundMaterial = material;
