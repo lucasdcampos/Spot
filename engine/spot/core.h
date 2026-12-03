@@ -18,6 +18,7 @@
 #include "spot/core/math/curve.h"
 #include "spot/core/math/gradient.h"
 #include "spot/core/math/matrix.h"
+#include "spot/core/math/noise.h"
 #include "spot/core/math/quaternion.h"
 #include "spot/core/math/vector.h"
 #include "spot/core/memory/memory.h"

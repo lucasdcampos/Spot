@@ -3608,6 +3608,57 @@ TEST_CASE("Terrain surfaces draw lit ground in patches that take shadows and gro
     CHECK(terrain.GetHeight({0.0f, 0.0f}) == Catch::Approx(-4.0f + 4.0f * heightmap->Sample({0.5f, 0.5f})));
 }
 
+TEST_CASE("Terrain surfaces paint dry and bare patches over their first layer", "[gpu][terrain]") {
+    RequireGpu();
+    // Flat ground, 65 by 65 samples over 128 meters, seen from above.
+    Spot::Heightmap heights{.columns = 65, .rows = 65, .samples = std::vector<std::uint16_t>(65 * 65, 32768)};
+    const auto heightmap = std::make_shared<const Spot::Heightmap>(std::move(heights));
+    const auto render = [&](float dryness, float bareness) {
+        Spot::TerrainLook look;
+        look.layers[0].tint = {0.15f, 0.6f, 0.15f, 1.0f};
+        look.variation = {.patchSize = 16.0f,
+                          .dryness = dryness,
+                          .dryColor = {0.7f, 0.6f, 0.1f, 1.0f},
+                          .bareness = bareness,
+                          .bareColor = {0.5f, 0.25f, 0.1f, 1.0f}};
+        Spot::TerrainSurface terrain({.heightmap = heightmap,
+                                      .position = {-64.0f, -1.0f, -64.0f},
+                                      .size = {128.0f, 2.0f, 128.0f},
+                                      .look = look});
+        return TargetRender(
+            48, 48,
+            [&](Spot::GraphicsDevice& device, Spot::RenderContext& context, const Spot::RenderPassDesc& target) {
+                Spot::Renderer3D renderer(device, {.targetFormat = Spot::TextureFormat::Rgba8});
+                Spot::Camera3D camera{.position = {0.0f, 90.0f, 1.0f}};
+                camera.LookAt({0.0f, 0.0f, 0.0f});
+                renderer.Begin(context, target, camera);
+                renderer.DrawLight({.type = Spot::LightType::Ambient, .intensity = 0.6f});
+                renderer.DrawLight({.type = Spot::LightType::Directional, .direction = {0.0f, -1.0f, 0.0f}});
+                renderer.DrawSurface(terrain);
+                renderer.End();
+            });
+    };
+    // Pixels redder than they are green, as neither the layer's green nor its blends with it are.
+    const auto patched = [](const TargetRender& image) {
+        int count = 0;
+        for (int y = 0; y < 48; ++y) {
+            for (int x = 0; x < 48; ++x) {
+                const Pixel pixel = image.At(x, y);
+                count += pixel[0] > pixel[1] ? 1 : 0;
+            }
+        }
+        return count;
+    };
+    const TargetRender even = render(0.0f, 0.0f);
+    const TargetRender varied = render(0.5f, 0.5f);
+    INFO("Patched pixels without variation " << patched(even) << ", with it " << patched(varied));
+    CHECK(even.At(24, 24)[1] > even.At(24, 24)[0]);
+    CHECK(patched(even) == 0);
+    // Patches of each, with the first layer's green between them.
+    CHECK(patched(varied) > 48 * 48 / 10);
+    CHECK(patched(varied) < 48 * 48 * 9 / 10);
+}
+
 TEST_CASE("Renderer3D keeps the sky's light while the sun moves less than a quarter degree", "[gpu]") {
     RequireGpu();
     std::vector<std::uint32_t> updates;

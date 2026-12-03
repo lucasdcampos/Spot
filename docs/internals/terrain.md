@@ -40,13 +40,23 @@ meshes are, built on the public graphics API alone.
   surface's shadow revision changes as that camera moves a quarter of a patch, so lamps keep their shadows of it while
   it stays.
 - **The map.** A texture as large as the heightmap holds, at each sample, the ground's normal along X and Z (its Y
-  follows, as the ground always faces up) and how much the second and third layers cover there, from `TerrainLook`'s
-  slope and height rules, made on the CPU when the look's rules change, with mipmaps. The fragment shader
-  (`terrain.frag.hlsl`) reads it once, then each layer's textures, projected from above every `tileSize` meters, only
-  where the layer shows, and shades the result with `ShadeOpaqueSurface()`. The map and the first two layers' color and
-  normal maps take the custom surface's five texture slots; the third layer, color only, takes a sixteenth slot, 15,
-  past the lit pass's own; its shader defines `SURFACE_LIGHTING_EXTRA_TEXTURE`, so the light and probe buffers, which
-  come after a shader's textures, move up one register.
+  follows, as the ground always faces up) and how dry and how bare its first layer is there, from `TerrainVariation`'s
+  noise (`core/math/noise.h`), made on the CPU when the patches change, with mipmaps. The fragment shader
+  (`terrain.frag.hlsl`) reads it once and works out at every pixel which layer covers there, from `TerrainLook`'s
+  slope and height rules as `TerrainLook::GetCover()` does on the CPU, then reads each layer's textures, projected from
+  above every `tileSize` meters, only where the layer shows, and shades the result with `ShadeOpaqueSurface()`. The
+  map and the first two layers' color and normal maps take the custom surface's five texture slots; the third layer,
+  color only, takes a sixteenth slot, 15, past the lit pass's own; its shader defines `SURFACE_LIGHTING_EXTRA_TEXTURE`,
+  so the light and probe buffers, which come after a shader's textures, move up one register. No slot is left, which
+  is why the rules are worked out per pixel rather than stored, and why more ground comes from the patches rather than
+  from more layers.
+- **Patches and blending.** Each layer's brightness against its texture's average, read from its last mip, says where
+  its texels stand higher. Dry ground keeps the first layer's grain in `dryColor`; bare ground shows in its darkest
+  gaps first, and in those of the same texture read again 7.3 times larger and turned, which also breaks up the repeats
+  of the first layer, more so farther away, where they line up in rows. Where layers meet, `blendSharpness` raises
+  each one's higher texels over the others and sharpens the shares, so edges follow the textures' detail; a layer with
+  no share keeps none. `macroVariation` drifts the brightness of everything with the materials' value noise
+  (`material_detail.hlsl`). Gameplay reads the patches with `Terrain::GetVariation()`, which samples the same noise.
 
 A surface's GPU resources belong to the device of its first `Prepare()`; another device makes them again.
 
@@ -55,7 +65,8 @@ A surface's GPU resources belong to the device of its first `Prepare()`; another
 `Terrain` (`scene/rendering/terrain.h`) places a heightmap with its first sample at the entity's world position,
 spanning `size.x` along X and `size.z` along Z, and `size.y` up; rotation and scale are not applied. `DrawScene()`
 draws each one's surface, made again when its heightmap, position, size or detail changed; its look changes in place.
-`GetHeight()` and `GetNormal()` answer the ground under a point without graphics, for gameplay.
+`GetHeight()`, `GetNormal()`, `GetLayer()` and `GetVariation()` answer the ground under a point without graphics, for
+gameplay.
 
 `TerrainCollider` (`scene/physics/collider.h`) gives the entity's body a `ShapeKind3D::HeightField` of the same
 heightmap and size. The Jolt backend (`physics/jolt/jolt_shapes.cpp`) builds one shape per heightmap and size, padding
@@ -68,5 +79,6 @@ last sample, at its height.
 
 ## Tests
 
-`tests/terrain_tests.cpp` covers reading, importing and sampling heightmaps, the component's heights, and rays and a
-ball against the collider; `tests/gpu_tests.cpp`'s terrain case draws one lit, shadowed, and coarser from afar.
+`tests/terrain_tests.cpp` covers reading, importing and sampling heightmaps, the component's heights, layers and
+patches, the noise, and rays and a ball against the collider; `tests/gpu_tests.cpp`'s terrain cases draw one lit,
+shadowed, and coarser from afar, and its dry and bare patches.

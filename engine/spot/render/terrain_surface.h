@@ -33,10 +33,39 @@ struct TerrainLayer {
     bool operator==(const TerrainLayer&) const = default;
 };
 
+// Patches across a terrain's first layer, each drifting by itself from noise, so dry and bare ground mix in every
+// combination with long, soft changes between them: the ground of a meadow rather than one even lawn. Both follow the
+// layer's own texture: dry ground keeps its grain in another color, and bare ground shows in its darkest gaps first,
+// more of them where the patches are barer. None by default.
+struct TerrainVariation {
+    // About how wide the patches are, in meters; they vary a lot around it.
+    float patchSize = 30.0f;
+    // How much of the first layer is dry, from 0 to 1, and the color it takes there, at its texture's average
+    // brightness.
+    float dryness = 0.0f;
+    Color dryColor{0.21f, 0.19f, 0.085f, 1.0f};
+    // How much bare ground shows through the first layer, from 0 to 1, and its color, at the texture's average
+    // brightness.
+    float bareness = 0.0f;
+    Color bareColor{0.125f, 0.09f, 0.058f, 1.0f};
+    // How much the ground's brightness drifts across the terrain, beyond its textures' repeats, from 0 to 1, so they do
+    // not show as a grid from afar.
+    float macroVariation = 0.0f;
+    std::uint32_t seed = 0;
+
+    // How dry and how bare the first layer is at a point along X and Z in the world, each from 0 to 1, as drawn.
+    Vector2 Sample(Vector2 position) const;
+    // Whether the patches change with any of the other's settings, colors and macro variation aside.
+    bool HasSamePatches(const TerrainVariation& other) const;
+
+    bool operator==(const TerrainVariation&) const = default;
+};
+
 // How a terrain's ground looks: its first layer everywhere but where the others cover it, the second on slopes steeper
 // than slopeStart (fully past slopeEnd, in degrees), as rock on cliffs, and the third below lowHeight (fully lowBlend
 // meters under it, in the world), as sand along a shore, except where the second covers it. The third layer has no
-// normal map, as low ground is mostly flat.
+// normal map, as low ground is mostly flat. Where layers meet, each one's brighter texels, taken as its higher ground,
+// show through first, as blendSharpness says, so edges follow the textures rather than smearing them together.
 struct TerrainLook {
     std::array<TerrainLayer, 3> layers;
     float slopeStart = 32.0f;
@@ -44,6 +73,9 @@ struct TerrainLook {
     // Very low by default, so no ground is low enough.
     float lowHeight = -1.0e6f;
     float lowBlend = 1.0f;
+    // From 0, blending layers evenly across their rules' ranges, to 1, where they meet along their textures' detail.
+    float blendSharpness = 0.5f;
+    TerrainVariation variation;
 
     // How much the second and the third layers cover ground of that normal and height in the world, each by its own
     // rule, before the second covers the third.

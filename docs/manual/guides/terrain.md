@@ -22,9 +22,28 @@ imported as a Heightmap asset.
    **low blend** meters under it), as sand on a shore.
 4. Add a **Terrain Collider** with the same heightmap and size, so things stand on it and rays hit it.
 
+**Blend sharpness** says how layers meet: at 0 they fade into each other evenly; toward 1 each layer's brighter
+texels show through first, so grass meets rock along the stones and sand fills the gaps between them.
+
+## Making it look natural
+
+One texture repeated over a large terrain reads as a carpet. Give the first layer patches so the ground varies the way
+a field does:
+
+- **Dryness** dries that share of the first layer, in **dry color**, keeping its texture's grain.
+- **Bareness** shows bare ground, in **bare color**, through the first layer: in its texture's darkest gaps first, so
+  soil peeks between the grass before it takes over.
+- **Patch size** says about how wide the patches are, in meters, and **variation seed** moves them.
+- **Macro variation** drifts the brightness of the whole ground, so its textures' repeats do not show as a grid from
+  afar.
+
+Both colors are what the texture becomes at its average brightness: pick them as the ground looks from a few meters
+away.
+
 **Detail distance** says how far each level of detail reaches: larger keeps more detail farther, for more triangles.
 
 ## From code
 
 `Terrain::GetHeight()` and `GetNormal()` give the ground under any point, without graphics, as for placing things on
-it or keeping a character above it.
+it or keeping a character above it. `GetLayer()` says which layer covers it, as for footstep sounds, and
+`GetVariation()` how dry and bare it is, as for growing grass that thins out where the soil shows.

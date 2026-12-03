@@ -34,6 +34,9 @@ public:
     // The layer of its look covering most of the ground there, as drawn: 0, 1 or 2, so that what the ground is made of
     // there, as for its sounds, can follow what it looks like.
     std::size_t GetLayer(Vector3 position) const;
+    // How dry and how bare its first layer is there, each from 0 to 1, as drawn (see TerrainVariation), so what grows
+    // on it can follow the ground.
+    Vector2 GetVariation(Vector3 position) const;
 
     // The surface drawing it, made again when its heightmap, placement, size or detail changed; null without a valid
     // heightmap.

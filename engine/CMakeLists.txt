@@ -307,6 +307,8 @@ add_library(spot_objects OBJECT
     spot/core/math/angles.h
     spot/core/math/glm_conversions.h
     spot/core/math/matrix.h
+    spot/core/math/noise.h
+    spot/core/math/noise.cpp
     spot/core/math/matrix.cpp
     spot/core/math/quaternion.h
     spot/core/math/quaternion.cpp

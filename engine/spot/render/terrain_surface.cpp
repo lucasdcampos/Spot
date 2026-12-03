@@ -2,6 +2,7 @@
 
 #include "spot/core/debug/log.h"
 #include "spot/core/debug/profiler.h"
+#include "spot/core/math/noise.h"
 #include "spot/graphics/buffer.h"
 #include "spot/graphics/graphics_device.h"
 #include "spot/graphics/pipeline.h"
@@ -51,6 +52,14 @@ struct LookUniforms {
     Color tint0;
     Color tint1;
     Color tint2;
+    // The degrees from which the second layer covers and past which it covers wholly, the height under which the
+    // third covers, and one over the meters it takes to cover wholly.
+    Vector4 rules;
+    // How sharply layers meet, and how much the ground's brightness drifts.
+    Vector4 blend;
+    // The first layer's dry color, and its bare ground's.
+    Color dryColor;
+    Color bareColor;
 };
 
 // The fragment texture slot of the third layer's color, which terrain.frag.hlsl declares.
@@ -146,10 +155,10 @@ void TerrainSurface::SetLook(const TerrainLook& look) {
     if (look == m_desc.look) {
         return;
     }
-    const bool weights = look.slopeStart != m_desc.look.slopeStart || look.slopeEnd != m_desc.look.slopeEnd ||
-                         look.lowHeight != m_desc.look.lowHeight || look.lowBlend != m_desc.look.lowBlend;
+    // Only the patches are in the map; the layers' rules are worked out at every pixel.
+    const bool patches = !look.variation.HasSamePatches(m_desc.look.variation);
     m_desc.look = look;
-    m_mapDirty = m_mapDirty || weights;
+    m_mapDirty = m_mapDirty || patches;
 }
 
 Vector2 TerrainSurface::ToGrid(Vector2 position) const {
@@ -245,6 +254,33 @@ Vector2 TerrainLook::GetCover(Vector3 normal, float height) const {
             std::clamp((lowHeight - height) / std::max(lowBlend, 1e-3f), 0.0f, 1.0f)};
 }
 
+Vector2 TerrainVariation::Sample(Vector2 position) const {
+    if (dryness <= 0.0f && bareness <= 0.0f) {
+        return {};
+    }
+    const float scale = 1.0f / std::max(patchSize, 1.0f);
+    const float x = position.x * scale;
+    const float z = position.y * scale;
+    // Bending the coordinates by more noise turns its blobs into irregular, wandering shapes.
+    const float bentX = x + 1.1f * (GetFractalNoise(x * 0.6f, z * 0.6f, 2, seed * 16u + 1u) - 0.5f);
+    const float bentZ = z + 1.1f * (GetFractalNoise(x * 0.6f + 31.7f, z * 0.6f - 11.3f, 2, seed * 16u + 2u) - 0.5f);
+    // Each covers its share of the ground, thresholding noise that runs its range slowly, so patches fade rather than
+    // end along an edge.
+    const auto share = [](float amount, float noise) {
+        return amount <= 0.0f ? 0.0f : Smoothstep01(1.0f - amount - 0.3f, 1.0f - amount + 0.3f, noise);
+    };
+    const float bare =
+        share(bareness, GetFractalNoise(bentX, bentZ, 3, seed * 16u + 3u)) *
+        std::clamp(0.35f + 0.9f * GetFractalNoise(x * 2.3f, z * 2.3f - 19.9f, 3, seed * 16u + 4u), 0.0f, 1.0f);
+    const float dry = share(dryness, GetFractalNoise(bentZ * 1.1f - 7.7f, bentX * 1.1f, 3, seed * 16u + 5u));
+    // Bare ground is dry around its edges.
+    return {dryness > 0.0f ? std::max(dry, bare * 0.6f) : 0.0f, bare};
+}
+
+bool TerrainVariation::HasSamePatches(const TerrainVariation& other) const {
+    return patchSize == other.patchSize && dryness == other.dryness && bareness == other.bareness && seed == other.seed;
+}
+
 std::size_t TerrainLook::GetLayerAt(Vector3 normal, float height) const {
     // The shares terrain.frag.hlsl gives each layer.
     const Vector2 cover = GetCover(normal, height);
@@ -257,11 +293,10 @@ std::size_t TerrainLook::GetLayerAt(Vector3 normal, float height) const {
 void TerrainSurface::UpdateMap(GraphicsDevice& device) {
     SPOT_PROFILE_SCOPE("TerrainSurface::UpdateMap");
     m_mapDirty = false;
-    // The normal of the ground at each sample, along X and Z (it always faces up, so Y follows), and how much of the
-    // second and third layers cover it, which shaders read across the terrain rather than working it out at every
-    // pixel.
+    // The normal of the ground at each sample, along X and Z (it always faces up, so Y follows), and how dry and bare
+    // the first layer is there, which shaders read across the terrain rather than working them out at every pixel.
     const Heightmap& heightmap = *m_desc.heightmap;
-    const TerrainLook& look = m_desc.look;
+    const TerrainVariation& variation = m_desc.look.variation;
     const Vector2 size{m_desc.size.x, m_desc.size.z};
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(heightmap.columns) * heightmap.rows * 4);
     const auto toByte = [](float value) {
@@ -272,12 +307,13 @@ void TerrainSurface::UpdateMap(GraphicsDevice& device) {
             const Vector2 at{static_cast<float>(x) / static_cast<float>(heightmap.columns - 1),
                              static_cast<float>(z) / static_cast<float>(heightmap.rows - 1)};
             const Vector3 normal = heightmap.SampleNormal(at, size, m_desc.size.y);
-            const Vector2 cover = look.GetCover(normal, m_desc.position.y + heightmap.GetSample(x, z) * m_desc.size.y);
+            const Vector2 patches =
+                variation.Sample({m_desc.position.x + at.x * size.x, m_desc.position.z + at.y * size.y});
             std::uint8_t* pixel = &pixels[(static_cast<std::size_t>(z) * heightmap.columns + x) * 4];
             pixel[0] = toByte(normal.x * 0.5f + 0.5f);
             pixel[1] = toByte(normal.z * 0.5f + 0.5f);
-            pixel[2] = toByte(cover.x);
-            pixel[3] = toByte(cover.y);
+            pixel[2] = toByte(patches.x);
+            pixel[3] = toByte(patches.y);
         }
     }
     device.UploadToTexture(*m_map, pixels);
@@ -438,7 +474,8 @@ void TerrainSurface::Draw(const SurfaceDrawContext& context) {
     pass.BindVertexBuffer(1, *view.patches);
     pass.BindIndexBuffer(*m_indices, IndexType::UInt32);
     if (context.kind == SurfacePass::Lit) {
-        const auto& layers = m_desc.look.layers;
+        const TerrainLook& look = m_desc.look;
+        const auto& layers = look.layers;
         const auto layerUniforms = [](const TerrainLayer& layer) {
             return Vector4{1.0f / std::max(layer.tileSize, 1e-3f), layer.normal ? layer.normalScale : 0.0f,
                            std::clamp(layer.roughness, 0.0f, 1.0f), 0.0f};
@@ -452,6 +489,11 @@ void TerrainSurface::Draw(const SurfaceDrawContext& context) {
                    .tint0 = layers[0].tint,
                    .tint1 = layers[1].tint,
                    .tint2 = layers[2].tint,
+                   .rules = {look.slopeStart, look.slopeEnd, look.lowHeight, 1.0f / std::max(look.lowBlend, 1e-3f)},
+                   .blend = {std::clamp(look.blendSharpness, 0.0f, 1.0f),
+                             std::clamp(look.variation.macroVariation, 0.0f, 1.0f), 0.0f, 0.0f},
+                   .dryColor = look.variation.dryColor,
+                   .bareColor = look.variation.bareColor,
                });
         pass.BindFragmentTexture(0, *m_map, *m_clamped);
         const std::array<std::pair<std::uint32_t, const Texture*>, 4> textures{{

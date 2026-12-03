@@ -70,6 +70,10 @@ std::size_t Terrain::GetLayer(Vector3 position) const {
     return look.GetLayerAt(GetNormal(position), GetHeight(position));
 }
 
+Vector2 Terrain::GetVariation(Vector3 position) const {
+    return look.variation.Sample({position.x, position.z});
+}
+
 TerrainSurface* Terrain::GetSurface() {
     const Heightmap* heights = heightmap.Get();
     if (!heights || !heights->IsValid() || size.x <= 0.0f || size.z <= 0.0f) {
@@ -120,6 +124,26 @@ void Terrain::Serialize(Archive& archive) {
     archive.Field("lowHeight", look.lowHeight,
                   {.min = -1.0e6f, .max = 1.0e6f, .speed = 0.1f, .tooltip = "The third layer covers what is below"});
     archive.Field("lowBlend", look.lowBlend, {.min = 0.001f, .max = 1000.0f, .speed = 0.05f});
+    archive.Field("blendSharpness", look.blendSharpness,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.01f,
+                   .tooltip = "How closely layers meet along their textures' detail rather than blending evenly"});
+    TerrainVariation& variation = look.variation;
+    archive.Field("patchSize", variation.patchSize,
+                  {.min = 1.0f, .max = 1000.0f, .speed = 0.1f, .tooltip = "About how wide dry and bare patches are"});
+    archive.Field("dryness", variation.dryness,
+                  {.min = 0.0f, .max = 1.0f, .speed = 0.01f, .tooltip = "How much of the first layer is dry"});
+    archive.Field("dryColor", variation.dryColor);
+    archive.Field("bareness", variation.bareness,
+                  {.min = 0.0f, .max = 1.0f, .speed = 0.01f, .tooltip = "How much bare ground shows through it"});
+    archive.Field("bareColor", variation.bareColor);
+    archive.Field("macroVariation", variation.macroVariation,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.01f,
+                   .tooltip = "How much the ground's brightness drifts beyond its textures' repeats"});
+    archive.Field("variationSeed", variation.seed);
     if (archive.IsLoading()) {
         m_surface.reset();
     }
