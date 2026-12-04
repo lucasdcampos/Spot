@@ -16,6 +16,7 @@ enum class AssetType : int {
     AnimatorController,
     SpriteAtlas,
     Script,
+    Heightmap,
 };
 
 } // namespace Spot

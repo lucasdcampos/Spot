@@ -2,6 +2,10 @@
 
 #include "project/editor_project.h"
 
+#include "spot/core/io/paths.h"
+#include "spot/scene/rendering/scene_renderer.h"
+#include "spot/scene/scene.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -54,8 +58,11 @@ ThumbnailCache::ThumbnailCache(GraphicsDevice& device) : m_device(device) {
 ThumbnailCache::~ThumbnailCache() = default;
 
 const Texture* ThumbnailCache::Get(EditorProject& project, AssetId id, AssetType type) {
+    if (const auto* asset = project.GetAssetDatabase().Find(id); asset && asset->type != type) {
+        return nullptr;
+    }
     if (type != AssetType::Texture && type != AssetType::Material && type != AssetType::Mesh &&
-        type != AssetType::Model) {
+        type != AssetType::Model && type != AssetType::Scene) {
         return nullptr;
     }
     Entry& entry = m_entries[id];
@@ -120,6 +127,38 @@ void ThumbnailCache::Render(RenderContext& context, EditorProject& project) {
             }
             if (!parts.empty()) {
                 Draw(context, entry, parts);
+            }
+            break;
+        }
+        case AssetType::Scene: {
+            const AssetInfo* info = project.GetAssetDatabase().Find(id);
+            if (!info) {
+                break;
+            }
+            if (!entry.picture) {
+                entry.picture = m_device.CreateTexture(
+                    {.width = Size, .height = Size, .format = PictureFormat, .renderTarget = true});
+            }
+            if (!entry.picture) {
+                break;
+            }
+            // The scene as its camera shows it; without one, SceneRenderer looks from the origin.
+            const std::filesystem::path file = project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path);
+            Scene scene;
+            if (!scene.LoadFromFile(file, &assets)) {
+                break;
+            }
+            if (!m_sceneRenderer) {
+                m_sceneRenderer = std::make_unique<SceneRenderer>(
+                    m_device, SceneRendererConfig{.targetFormat = PictureFormat,
+                                                  .sampleCount = m_sampleCount,
+                                                  .shadowMapSize = 0,
+                                                  .localShadowMapSize = 0,
+                                                  .ambientOcclusion = {.enabled = false},
+                                                  .volumetricClouds = false});
+            }
+            if (m_sceneRenderer->IsValid()) {
+                m_sceneRenderer->Render(context, scene, entry.picture.get());
             }
             break;
         }

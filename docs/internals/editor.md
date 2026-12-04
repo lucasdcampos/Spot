@@ -94,6 +94,9 @@ changed. A material sub-asset has an **Extract** button of its own.
 | Audio Mixer | The project's audio buses as strips with faders, peak meters, mute and solo, heard at once, also while playing |
 | Project Settings | The project's name, version and startup scene, every settings section, drawn through the inspector backend, the layers' names and collision matrix, and the input actions, whose controls are bound by clicking and pressing them |
 
+`ThumbnailCache::Get()` checks the requested type against the asset database before changing a queued entry.
+A mismatched request cannot replace a material thumbnail with an attempted scene load.
+
 ## Game code
 
 Projects without code have nothing to build or load: their scripts reload as they change, and Run starts the player
@@ -112,6 +115,12 @@ warning. So while `ModuleHost::IsLoading()`, Play waits instead (`SceneWorkspace
 shows an hourglass and cancels, the toolbar says "Building, then playing", and the scene's view shows a spinner with
 the build's time. The scene plays once the module loads, or the editor says why not when the build fails or the module
 does not load. With a module loaded, Play runs it while a newer one builds, and the new one loads when the game stops.
+
+On Windows, building an executable that uses the shared engine refreshes its runtime DLLs even when it needs no
+relink. `spot_copy_runtime_dlls()` runs after `spot_shared` builds and before the executable's build steps, including
+test discovery. This keeps the editor's engine identical to the one its game modules link. `run.ps1 editor` and
+`run.sh editor` build both the CLI and the editor before launching it. A failed module load is logged as a failure;
+the reload timing is logged only after a successful load.
 
 Scene documents preserve saved entity ids when first opened, including while the game's module is still building.
 Missing components keep opaque fields, so changing those ids before their types load would leave references such

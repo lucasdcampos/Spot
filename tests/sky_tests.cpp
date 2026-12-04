@@ -10,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <span>
+#include <vector>
 
 using Catch::Approx;
 using Spot::Color;
@@ -222,43 +224,62 @@ TEST_CASE("Clouds drift with the wind, and the sky draws them", "[sky]") {
     clouds.size = -1.0f;
     CHECK(sky.GetSkyData().clouds.coverage == 1.0f);
     CHECK(sky.GetSkyData().clouds.size >= 1.0f);
+    // They change shape as time goes on, and streaks lie along the wind on the ground.
+    CHECK(clouds.GetTime() == Approx(0.5f));
+    CHECK(sky.GetSkyData().clouds.time == Approx(0.5f));
+    CHECK(sky.GetSkyData().clouds.windDirection.x == Approx(0.6f));
+    CHECK(sky.GetSkyData().clouds.windDirection.y == Approx(0.8f));
+    clouds.cirrus = -1.0f;
+    clouds.cumulus = 2.0f;
+    CHECK(sky.GetSkyData().clouds.cirrus == 0.0f);
+    CHECK(sky.GetSkyData().clouds.cumulus == 1.0f);
     entity.GetComponent<Spot::Clouds>()->SetEnabled(false);
     CHECK(sky.GetSkyData().clouds.coverage == 0.0f);
 }
 
-TEST_CASE("The clouds' noise tiles, and spreads each channel evenly", "[sky]") {
-    const auto noise = Spot::Detail::GetCloudNoise();
-    constexpr int Size = static_cast<int>(Spot::Detail::CloudNoiseSize);
-    REQUIRE(noise.size() == static_cast<std::size_t>(Size * Size * 4));
-    // It is made once, and kept.
-    CHECK(Spot::Detail::GetCloudNoise().data() == noise.data());
+namespace {
 
+// Each channel of a square texture of noise spreads evenly from 0 to 1, so a coverage of c covers about the share c of
+// it, and tiles: texels across its edges, which meet when it repeats, are as alike as neighbors inside it.
+void CheckTilingNoise(std::span<const std::uint8_t> noise, int size) {
+    REQUIRE(noise.size() == static_cast<std::size_t>(size * size * 4));
     const auto at = [&](int x, int y, int channel) {
-        return static_cast<int>(noise[static_cast<std::size_t>(((y * Size) + x) * 4 + channel)]);
+        return static_cast<int>(noise[static_cast<std::size_t>(((y * size) + x) * 4 + channel)]);
     };
     for (int channel = 0; channel < 4; ++channel) {
         CAPTURE(channel);
-        // A coverage of c covers about the share c of it.
         std::array<int, 4> quarters{};
-        for (int y = 0; y < Size; ++y) {
-            for (int x = 0; x < Size; ++x) {
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) {
                 ++quarters[static_cast<std::size_t>(at(x, y, channel) / 64)];
             }
         }
         for (const int quarter : quarters) {
-            CHECK(std::abs(quarter - Size * Size / 4) < Size * Size / 50);
+            CHECK(std::abs(quarter - size * size / 4) < size * size / 50);
         }
-        // Texels across its edges, which meet when it repeats, are as alike as neighbors inside it.
         int edges = 0;
         int inside = 0;
-        for (int i = 0; i < Size; ++i) {
-            edges += std::abs(at(Size - 1, i, channel) - at(0, i, channel)) +
-                     std::abs(at(i, Size - 1, channel) - at(i, 0, channel));
-            inside += std::abs(at(Size / 2 - 1, i, channel) - at(Size / 2, i, channel)) +
-                      std::abs(at(i, Size / 2 - 1, channel) - at(i, Size / 2, channel));
+        for (int i = 0; i < size; ++i) {
+            edges += std::abs(at(size - 1, i, channel) - at(0, i, channel)) +
+                     std::abs(at(i, size - 1, channel) - at(i, 0, channel));
+            inside += std::abs(at(size / 2 - 1, i, channel) - at(size / 2, i, channel)) +
+                      std::abs(at(i, size / 2 - 1, channel) - at(i, size / 2, channel));
         }
-        CHECK(edges < inside * 2 + Size);
+        CHECK(edges < inside * 2 + size);
     }
+}
+
+} // namespace
+
+TEST_CASE("The clouds' noise tiles, and spreads each channel evenly", "[sky]") {
+    const auto noise = Spot::Detail::GetCloudNoise();
+    CheckTilingNoise(noise, static_cast<int>(Spot::Detail::CloudNoiseSize));
+    // It is made once, and kept.
+    CHECK(Spot::Detail::GetCloudNoise().data() == noise.data());
+
+    const auto layers = Spot::Detail::GetCloudLayerNoise();
+    CheckTilingNoise(layers, static_cast<int>(Spot::Detail::CloudLayerNoiseSize));
+    CHECK(Spot::Detail::GetCloudLayerNoise().data() == layers.data());
 }
 
 TEST_CASE("The clouds' volume noise fills its cube, and spreads its channels evenly", "[sky]") {
@@ -289,7 +310,11 @@ TEST_CASE("Stars, the moon and clouds are saved with their scene", "[sky][serial
     auto& clouds = entity.AddComponent<Spot::Clouds>();
     clouds.coverage = 0.3f;
     clouds.height = 2500.0f;
+    clouds.cumulus = 0.2f;
+    clouds.altocumulus = 0.6f;
+    clouds.cirrus = 0.4f;
     clouds.SetOffset({10.0f, -20.0f});
+    clouds.SetTime(75.0f);
 
     Scene loaded;
     REQUIRE(loaded.LoadFromString(scene.SaveToString()));
@@ -304,5 +329,112 @@ TEST_CASE("Stars, the moon and clouds are saved with their scene", "[sky][serial
     CHECK(loadedClouds->coverage == 0.3f);
     CHECK(loadedClouds->height == 2500.0f);
     CHECK(loadedClouds->GetOffset() == Spot::Vector2{10.0f, -20.0f});
+    CHECK(loadedClouds->cumulus == 0.2f);
+    CHECK(loadedClouds->altocumulus == 0.6f);
+    CHECK(loadedClouds->cirrus == 0.4f);
+    CHECK(loadedClouds->GetTime() == 75.0f);
     CHECK(copy->GetSkyData().night.starRotation == 1.0f);
+}
+
+TEST_CASE("The sky is more overcast the more clouds cover it", "[sky]") {
+    CHECK(Spot::GetCloudOvercast({}) == 0.0f);
+    CHECK(Spot::GetCloudOvercast({.coverage = 0.25f}) == 0.0f);
+    const float broken = Spot::GetCloudOvercast({.coverage = 0.7f, .density = 0.9f});
+    CHECK(broken > 0.2f);
+    CHECK(broken < 0.8f);
+    CHECK(Spot::GetCloudOvercast({.coverage = 1.0f, .density = 1.0f}) == Approx(1.0f));
+    // A veil at mid levels makes it more overcast, and see-through clouds less.
+    CHECK(Spot::GetCloudOvercast({.coverage = 0.7f, .density = 0.9f, .altocumulus = 0.9f}) > broken);
+    CHECK(Spot::GetCloudOvercast({.coverage = 0.7f, .density = 0.3f}) < broken);
+}
+
+TEST_CASE("Weather turns the clouds from one cover to another over its transition", "[sky][weather]") {
+    Scene scene;
+    auto& entity = scene.CreateEntity("Sky");
+    entity.AddComponent<Sky>();
+    auto& clouds = entity.AddComponent<Spot::Clouds>();
+    clouds.height = 2000.0f;
+    auto& weather = entity.AddComponent<Spot::Weather>();
+    weather.cover = Spot::CloudCover::Clear;
+    weather.changes = false;
+    weather.transitionTime = 10.0f;
+    scene.Update(0.0f);
+    CHECK(clouds.coverage == 0.0f);
+    CHECK(clouds.GetOvercast() == 0.0f);
+
+    weather.cover = Spot::CloudCover::Overcast;
+    scene.Update(5.0f);
+    CHECK(weather.GetTransition() == Approx(0.5f));
+    CHECK(clouds.coverage > 0.2f);
+    CHECK(clouds.coverage < 0.8f);
+    scene.Update(6.0f);
+    CHECK(weather.GetTransition() == 1.0f);
+    CHECK(clouds.coverage == 1.0f);
+    CHECK(clouds.density == 1.0f);
+    // Overcast skies are sheets, not heaps; the clouds keep their altitude.
+    CHECK(clouds.cumulus < 0.3f);
+    CHECK(clouds.height == 2000.0f);
+    CHECK(clouds.GetOvercast() > 0.9f);
+
+    // Each cover takes the clouds within its range, and SetCover() goes there at once.
+    for (int cover = 0; cover < 5; ++cover) {
+        CAPTURE(cover);
+        weather.SetCover(static_cast<Spot::CloudCover>(cover));
+        CHECK(weather.GetTransition() == 1.0f);
+        constexpr std::array<std::array<float, 2>, 5> Coverage{
+            {{0.0f, 0.0f}, {0.1f, 0.25f}, {0.25f, 0.5f}, {0.55f, 0.8f}, {1.0f, 1.0f}}};
+        CHECK(clouds.coverage >= Coverage[static_cast<std::size_t>(cover)][0]);
+        CHECK(clouds.coverage <= Coverage[static_cast<std::size_t>(cover)][1]);
+    }
+}
+
+TEST_CASE("Weather changes on its own, to the next cover, the same way for the same seed", "[sky][weather]") {
+    const auto run = [](std::uint32_t seed) {
+        Scene scene;
+        auto& entity = scene.CreateEntity("Sky");
+        entity.AddComponent<Sky>();
+        entity.AddComponent<Spot::Clouds>();
+        auto& weather = entity.AddComponent<Spot::Weather>();
+        weather.seed = seed;
+        weather.minDuration = 10.0f;
+        weather.maxDuration = 20.0f;
+        weather.transitionTime = 5.0f;
+        std::vector<Spot::CloudCover> covers;
+        for (int second = 0; second < 600; ++second) {
+            scene.Update(1.0f);
+            if (covers.empty() || covers.back() != weather.cover) {
+                covers.push_back(weather.cover);
+            }
+        }
+        return covers;
+    };
+    const auto covers = run(7);
+    CHECK(covers.size() > 10);
+    for (std::size_t i = 1; i < covers.size(); ++i) {
+        CHECK(std::abs(static_cast<int>(covers[i]) - static_cast<int>(covers[i - 1])) == 1);
+    }
+    CHECK(run(7) == covers);
+    CHECK(run(8) != covers);
+}
+
+TEST_CASE("Weather is saved with its scene", "[sky][weather][serialization]") {
+    Scene scene;
+    auto& entity = scene.CreateEntity("Sky");
+    entity.AddComponent<Spot::Clouds>();
+    auto& weather = entity.AddComponent<Spot::Weather>();
+    weather.cover = Spot::CloudCover::Broken;
+    weather.changes = false;
+    weather.transitionTime = 30.0f;
+    weather.seed = 42;
+
+    Scene loaded;
+    REQUIRE(loaded.LoadFromString(scene.SaveToString()));
+    const auto* copy = loaded.FindComponent<Spot::Weather>();
+    REQUIRE(copy);
+    CHECK(copy->cover == Spot::CloudCover::Broken);
+    CHECK_FALSE(copy->changes);
+    CHECK(copy->transitionTime == 30.0f);
+    CHECK(copy->seed == 42u);
+    loaded.Update(0.0f);
+    CHECK(loaded.FindComponent<Spot::Clouds>()->coverage >= 0.55f);
 }

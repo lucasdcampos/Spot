@@ -25,6 +25,15 @@ Matrix4 Camera3D::GetView() const {
 }
 
 Matrix4 Camera3D::GetProjection(Vector2 viewSize) const {
+    const Matrix4 projection = GetUnjitteredProjection(viewSize);
+    if ((jitter.x == 0.0f && jitter.y == 0.0f) || viewSize.x <= 0.0f || viewSize.y <= 0.0f) {
+        return projection;
+    }
+    // Offsets clip space in proportion to w, so perspective and orthographic views move by the same pixels.
+    return Matrix4::Translation({2.0f * jitter.x / viewSize.x, -2.0f * jitter.y / viewSize.y, 0.0f}) * projection;
+}
+
+Matrix4 Camera3D::GetUnjitteredProjection(Vector2 viewSize) const {
     if (projectionOverride) {
         return *projectionOverride;
     }

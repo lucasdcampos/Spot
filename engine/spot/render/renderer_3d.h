@@ -10,9 +10,11 @@
 #include "spot/render/camera_3d.h"
 #include "spot/render/custom_surface.h"
 #include "spot/render/fog_data.h"
+#include "spot/render/irradiance_volume_data.h"
 #include "spot/render/light_data.h"
 #include "spot/render/material.h"
 #include "spot/render/mesh.h"
+#include "spot/render/mesh_instance.h"
 #include "spot/render/reflection_probe_data.h"
 #include "spot/render/sky_data.h"
 
@@ -29,6 +31,32 @@ class GraphicsDevice;
 class Model;
 class RenderWorld;
 struct Material;
+
+struct ScreenReflectionSettings {
+    static constexpr std::uint32_t MaxSteps = 32;
+    // Reflects what the view's previous frame shows on smooth surfaces, over the reflection probes and the sky, which
+    // still reflect what it misses: what is off screen, hidden or beyond maxDistance.
+    bool enabled = false;
+    // Rougher surfaces reflect their probes and the sky only; reflections fade out up to it.
+    float maxRoughness = 0.45f;
+    // In world units.
+    float maxDistance = 40.0f;
+    // How far behind what the depth holds a ray still hits it, in world units at a distance of 10 units from the
+    // camera and in proportion beyond, since depth is coarser there.
+    float thickness = 0.4f;
+    // Samples along each ray, up to MaxSteps.
+    std::uint32_t steps = 16;
+
+    bool operator==(const ScreenReflectionSettings&) const = default;
+};
+
+// The view's previous frame, which screen-space reflections trace and sample: its HDR color with the view depth of
+// each pixel in alpha, as TemporalAntialiasing's history holds it, and the camera it was drawn through, whose jitter is
+// ignored.
+struct PreviousFrameData {
+    const Texture* image = nullptr;
+    Camera3D camera;
+};
 
 struct Renderer3DConfig {
     TextureFilter filter = TextureFilter::Linear;
@@ -82,9 +110,24 @@ struct Renderer3DConfig {
     std::uint32_t skyOcclusionSize = 0;
     // How far it reaches from the camera along the ground, and up and down.
     float skyOcclusionDistance = 64.0f;
+    // In the main view, when given its previous frame (DrawPreviousFrame()); a march over it per smooth pixel.
+    ScreenReflectionSettings screenReflections = {};
+    // How many probes of the irradiance volume are captured in a frame, each drawing everything six times at a small
+    // size, while some are missing or out of date, or always when it refreshes.
+    std::uint32_t irradianceProbesPerFrame = 1;
+};
+
+// The wind that sways what is drawn to sway: along its direction, whose Y is left out, from a strength of 0, calm, to
+// 1, as strong as what sways was made for, in gusts that roll along it as its time, in seconds, goes on.
+struct WindData {
+    Vector3 direction = {1.0f, 0.0f, 0.0f};
+    float strength = 0.0f;
+    float time = 0.0f;
 };
 
 struct Renderer3DStats {
+    // Irradiance volume probes captured in the frame.
+    std::uint32_t irradianceProbeCaptures = 0;
     // In the view's pass. Meshes that share their mesh, material and pipeline are drawn together, as instances of one
     // draw call.
     std::uint32_t drawCalls = 0;
@@ -137,6 +180,7 @@ public:
     static constexpr std::size_t MaxShadowTiles = 32;
     // That light a frame; past them, those farthest from the camera are left out.
     static constexpr std::size_t MaxReflectionProbes = 16;
+    static constexpr std::size_t MaxIrradianceProbes = 1024;
 
     explicit Renderer3D(GraphicsDevice& device, const Renderer3DConfig& config = {});
     ~Renderer3D();
@@ -164,10 +208,23 @@ public:
     void DrawSky(const SkyData& sky);
     // Fogs everything drawn in the frame, the sky included; a later call replaces it.
     void DrawFog(const FogData& fog);
+    // Sways the instances drawn in the frame that sway (see MeshInstance::Make()), in their shadows too; a later call
+    // replaces it. Without one, nothing sways.
+    void DrawWind(const WindData& wind);
+    // Lights what is inside the volume's box with its probes in place of the sky's light from all around, once they
+    // are captured, over the frames from the first it is drawn in. One volume a frame; a later call replaces it.
+    void DrawIrradianceVolume(const IrradianceVolumeData& volume);
+    // Gives screen-space reflections the view's previous frame, of the target's size; without one, or with them off,
+    // surfaces reflect their probes and the sky only. A later call replaces it.
+    void DrawPreviousFrame(const PreviousFrameData& frame);
     // Lights what is inside the probe's box with its capture of the scene, from this frame on when it was captured
     // before, or once End() captured it: one probe a frame, the nearest the camera first, drawing everything drawn in
     // the frame six times, around the probe. See ReflectionProbeData.
     void DrawReflectionProbe(const ReflectionProbeData& probe);
+    // Lights this renderer's views with the reflection probes and irradiance volume the other renderer captured, as
+    // they were after its last End(), rather than capturing its own, as a view of the same scene from elsewhere, such
+    // as a mirror's, can; null captures its own again. The other renderer must outlive this one's use of it.
+    void UseProbesOf(const Renderer3D* source);
     // Meshes that do not cast shadows are still shadowed by the others.
     // Draws one of the mesh's submeshes, or all of it. Transforms that mirror, with a negative scale, are drawn the
     // right way out.
@@ -178,6 +235,11 @@ public:
                          const Matrix4& transform = {}, float boundsPadding = 1.0f, bool castsShadows = true,
                          std::uint32_t submesh = Mesh::AllSubmeshes);
     void DrawModel(const Model& model, const Matrix4& transform = {});
+    // Draws instances of the mesh kept in a buffer of the caller's, as plants scattered over a terrain are, with one
+    // command however many there are: the shaders leave out those outside each view and outside their range of screen
+    // sizes, which gives each its level of detail, and shadow views cull them one by one. For opaque and cutout
+    // materials; the buffer, its instances on the CPU and the mesh must stay alive and unchanged until End().
+    void DrawMeshInstances(const Mesh& mesh, const Material& material, const MeshInstancesDesc& instances);
     // Draws every mesh of the world on a layer the camera sees. The world and what its objects show must stay alive
     // and unchanged until End().
     void DrawWorld(const RenderWorld& world);
@@ -189,6 +251,10 @@ public:
     static DepthState GetShadowDepthState();
     // The camera Begin() was given.
     const Camera3D& GetCamera() const;
+    // Its view and projection for the pass's target, so what is drawn can leave out early what the camera cannot see.
+    const Matrix4& GetViewProjection() const;
+    // The device it draws with, for what is drawn to make its buffers on.
+    GraphicsDevice& GetDevice() const;
 
     // What the last End() drew.
     Renderer3DStats GetStats() const;

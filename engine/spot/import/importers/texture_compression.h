@@ -13,5 +13,7 @@ bool CanCompressTexture(const Image& image, bool mipmaps);
 // as light for colors. A quarter or an eighth of the memory of the pixels. With keepAlphaCoverage, each smaller level
 // has as much of it at half alpha or more as the image, so cutouts at that cutoff stay as dense from afar.
 TextureFile CompressTexture(const Image& image, bool srgb, bool keepAlphaCoverage = false);
+// Compresses authored RGBA mip levels without regenerating them.
+TextureFile CompressMipChain(TextureFile texture);
 
 } // namespace Spot::Detail

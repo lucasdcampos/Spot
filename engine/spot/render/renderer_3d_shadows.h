@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -50,6 +51,8 @@ private:
         bool valid = false;
         Matrix4 viewProjection;
         std::uint64_t casters = 0;
+        // The custom surfaces' shadow revisions; see CustomSurface::GetShadowRevision().
+        std::uint64_t surfaces = 0;
     };
     // The first tile a light was given, so a light that stays keeps its tiles and what they hold.
     struct LightTiles {
@@ -61,13 +64,19 @@ private:
     // Whether the shadow map could be created.
     bool DrawCascades(const LightData& light, ShadowUniforms& shadows);
     void DrawLocalShadows(SelectedLights& lights, ShadowUniforms& shadows);
+    // For a probe's capture: the tiles the last view drew, for the lights that still have the same views, without
+    // drawing anything. Whether there were any to give.
+    bool ReuseLocalShadows(SelectedLights& lights, ShadowUniforms& shadows);
+    // What the frame's custom surfaces draw into shadows, or nothing when one of them cannot tell.
+    std::optional<std::uint64_t> GetSurfaceShadowRevision() const;
     // Gives each light that casts its shadow a range of tiles, those it had last time where they are still free.
     void AssignTiles(SelectedLights& lights, std::span<const std::size_t> shadowed);
     // The depth of the highest casters around the camera, seen from above; whether it could be created.
     bool DrawSkyOcclusion(ShadowUniforms& shadows);
-    // From the candidates, a subset of the casters in their order, such as those within a light's reach.
+    // From the candidates, a subset of the casters in their order, such as those within a light's reach, leaving out
+    // those whose bounds are smaller than the radius.
     ViewCasters GatherCasters(const Matrix4& viewProjection, bool ignoreNear, bool withLook,
-                              std::span<const std::uint32_t> candidates);
+                              std::span<const std::uint32_t> candidates, float minRadius = 0.0f);
     void DrawCasters(RenderPass& pass, const Matrix4& viewProjection, bool ignoreNear, const ViewCasters& casters);
     void DrawCasters(RenderPass& pass, const Matrix4& viewProjection, bool ignoreNear) {
         DrawCasters(pass, viewProjection, ignoreNear, GatherCasters(viewProjection, ignoreNear, false, m_order));
@@ -97,6 +106,28 @@ private:
     std::unique_ptr<Texture> m_skyOcclusion;
     // Whether the sky's occlusion was drawn for the view being drawn, and so holds what the lit shaders read.
     bool m_skyOcclusionDrawn = false;
+    // What the sky's occlusion holds, drawn for the main view: kept for a few frames while the camera stays well
+    // inside it, as it changes slowly and covers far more than the camera moves in a frame.
+    struct SkyOcclusionContent {
+        bool valid = false;
+        Vector3 center;
+        float distance = 0.0f;
+        std::uint32_t size = 0;
+        std::uint32_t age = 0;
+        Matrix4 view;
+        Vector4 params;
+    };
+    SkyOcclusionContent m_skyContent;
+    // What each of the main view's cascades holds, for the far ones that are kept for a frame.
+    struct CascadeContent {
+        bool valid = false;
+        BoundingSphere bounds;
+        Vector3 lightDirection;
+        std::uint32_t size = 0;
+        std::uint32_t age = 0;
+        ShadowView view;
+    };
+    std::array<CascadeContent, MaxShadowCascades> m_cascades{};
     // The commands each shadow view draws, as indices into the instances.
     std::unique_ptr<Buffer> m_casters;
     // The commands that may cast shadows, in the order that keeps those that cast the same shadow side by side, which

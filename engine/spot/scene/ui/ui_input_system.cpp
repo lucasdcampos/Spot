@@ -26,6 +26,18 @@ void UiInputSystem::SetInputState(InputState* input) {
     m_input = input;
     UpdateCapture();
 }
+namespace {
+
+// A slider takes the arrows along its length, and the others go on to the next control; a scroll view takes them all.
+bool AdjustsAlong(const UiWidget* widget, Vector2 direction) {
+    if (const auto* slider = dynamic_cast<const UiSlider*>(widget)) {
+        return slider->vertical ? direction.y != 0.0f : direction.x != 0.0f;
+    }
+    return dynamic_cast<const UiScrollView*>(widget) != nullptr;
+}
+
+} // namespace
+
 UiWidget* UiInputSystem::FindWidget(EntityId id) const {
     auto* entity = GetScene().GetEntity(id);
     if (!entity)
@@ -162,15 +174,20 @@ void UiInputSystem::ClearFocus() {
     UpdateCapture();
 }
 void UiInputSystem::Tab(bool reverse) {
-    if (m_focusable.empty())
+    std::vector<EntityId> navigable;
+    for (const auto id : m_focusable) {
+        if (const auto* widget = FindWidget(id); widget && widget->IsNavigable())
+            navigable.push_back(id);
+    }
+    if (navigable.empty())
         return;
-    const auto found = std::ranges::find(m_focusable, m_focused);
+    const auto found = std::ranges::find(navigable, m_focused);
     std::size_t index =
-        found == m_focusable.end()
-            ? (reverse ? m_focusable.size() - 1 : 0)
-            : (static_cast<std::size_t>(found - m_focusable.begin()) + (reverse ? m_focusable.size() - 1 : 1)) %
-                  m_focusable.size();
-    Focus(m_focusable[index]);
+        found == navigable.end()
+            ? (reverse ? navigable.size() - 1 : 0)
+            : (static_cast<std::size_t>(found - navigable.begin()) + (reverse ? navigable.size() - 1 : 1)) %
+                  navigable.size();
+    Focus(navigable[index]);
 }
 void UiInputSystem::Navigate(Vector2 direction) {
     if (m_focused == EntityId::Invalid) {
@@ -184,11 +201,18 @@ void UiInputSystem::Navigate(Vector2 direction) {
     float bestScore = std::numeric_limits<float>::max();
     EntityId next = EntityId::Invalid;
     for (const auto id : m_focusable) {
-        if (id == m_focused)
+        const auto* widget = FindWidget(id);
+        if (id == m_focused || !widget || !widget->IsNavigable())
             continue;
-        const Vector2 difference = layout->Find(id)->bounds.GetCenter() - from->bounds.GetCenter();
+        const UiBounds& bounds = layout->Find(id)->bounds;
+        const Vector2 difference = bounds.GetCenter() - from->bounds.GetCenter();
         const float forward = difference.x * direction.x + difference.y * direction.y;
-        const float perpendicular = std::abs(difference.x * direction.y - difference.y * direction.x);
+        // How far apart they are across the direction: none when they overlap, so what is in line comes first whatever
+        // its size, as a narrow control in a row below a wide one.
+        const float perpendicular =
+            direction.x != 0.0f
+                ? std::max({bounds.min.y - from->bounds.max.y, from->bounds.min.y - bounds.max.y, 0.0f})
+                : std::max({bounds.min.x - from->bounds.max.x, from->bounds.min.x - bounds.max.x, 0.0f});
         const float score = forward + perpendicular * 4;
         if (forward > 0.01f && score < bestScore) {
             next = id;
@@ -381,8 +405,7 @@ bool UiInputSystem::HandleEvent(const Event& event) {
         if (key->key == Key::Down)
             direction = {0, -1};
         if (direction != Vector2{}) {
-            auto* widget = FindWidget(m_focused);
-            if (widget && (dynamic_cast<UiSlider*>(widget) || dynamic_cast<UiScrollView*>(widget)))
+            if (AdjustsAlong(FindWidget(m_focused), direction))
                 Send(m_focused,
                      {.type = UiEventType::Adjust, .position = direction, .value = direction.x + direction.y});
             else
@@ -419,8 +442,7 @@ bool UiInputSystem::HandleEvent(const Event& event) {
         if (pad->button == GamepadButton::DPadDown)
             direction = {0, -1};
         if (direction != Vector2{}) {
-            if (auto* widget = FindWidget(m_focused);
-                widget && (dynamic_cast<UiSlider*>(widget) || dynamic_cast<UiScrollView*>(widget)))
+            if (AdjustsAlong(FindWidget(m_focused), direction))
                 Send(m_focused,
                      {.type = UiEventType::Adjust, .position = direction, .value = direction.x + direction.y});
             else

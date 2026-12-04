@@ -32,6 +32,8 @@ add_library(spot_objects OBJECT
     spot/animation/animation_assets.cpp
     spot/assets/script_assets.h
     spot/assets/script_assets.cpp
+    spot/assets/heightmap.h
+    spot/assets/heightmap.cpp
 
     version.h
     version.cpp
@@ -69,6 +71,18 @@ add_library(spot_objects OBJECT
     spot/assets/material_source.cpp
     spot/audio/audio_device.h
     spot/audio/audio_device.cpp
+    spot/audio/audio_capture.h
+    spot/audio/audio_capture.cpp
+    spot/audio/audio_input.h
+    spot/audio/frame_source.h
+    spot/audio/live_audio.h
+    spot/audio/live_audio.cpp
+    spot/voice.h
+    spot/voice/voice_backend.h
+    spot/voice/voice_packet.h
+    spot/voice/voice_packet.cpp
+    spot/voice/voice_stream.h
+    spot/voice/voice_stream.cpp
     spot/audio/audio_output.h
     spot/audio/mixer.h
     spot/audio/mixer.cpp
@@ -142,6 +156,8 @@ add_library(spot_objects OBJECT
     spot/render/camera_2d.h
     spot/render/ambient_occlusion.cpp
     spot/render/ambient_occlusion.h
+    spot/render/auto_exposure.cpp
+    spot/render/auto_exposure.h
     spot/render/bloom.cpp
     spot/render/bloom.h
     spot/render/camera_2d.cpp
@@ -160,6 +176,9 @@ add_library(spot_objects OBJECT
     spot/render/fullscreen_pass.cpp
     spot/render/fxaa.cpp
     spot/render/fxaa.h
+    spot/render/irradiance_volume_data.h
+    spot/render/temporal_antialiasing.cpp
+    spot/render/temporal_antialiasing.h
     spot/render/fullscreen_pass.h
     spot/render/font_atlas.cpp
     spot/graphics/graphics_backend.h
@@ -259,6 +278,9 @@ add_library(spot_objects OBJECT
     spot/render/sky_data.h
     spot/render/text_layout.h
     spot/render/text_layout.cpp
+    spot/render/mesh_instance.h
+    spot/render/terrain_surface.h
+    spot/render/terrain_surface.cpp
     spot/graphics/texture.h
     spot/graphics/texture_table.h
     spot/render/tonemapper.cpp
@@ -286,6 +308,8 @@ add_library(spot_objects OBJECT
     spot/core/math/angles.h
     spot/core/math/glm_conversions.h
     spot/core/math/matrix.h
+    spot/core/math/noise.h
+    spot/core/math/noise.cpp
     spot/core/math/matrix.cpp
     spot/core/math/quaternion.h
     spot/core/math/quaternion.cpp
@@ -365,6 +389,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/light.cpp
     spot/scene/rendering/post_processing.cpp
     spot/scene/rendering/post_processing.h
+    spot/scene/rendering/irradiance_volume.cpp
+    spot/scene/rendering/irradiance_volume.h
     spot/scene/rendering/reflection_probe.cpp
     spot/scene/rendering/reflection_probe.h
     spot/scene/prefab.h
@@ -373,6 +399,10 @@ add_library(spot_objects OBJECT
     spot/scene/prefab_serialization.cpp
     spot/scene/rendering/mesh_renderer.h
     spot/scene/rendering/surface_renderer.h
+    spot/scene/rendering/terrain.h
+    spot/scene/rendering/terrain.cpp
+    spot/scene/rendering/terrain_foliage.h
+    spot/scene/rendering/terrain_foliage.cpp
     spot/scene/rendering/render_world_system.h
     spot/scene/missing_component.h
     spot/scene/rendering/mesh_renderer.cpp
@@ -398,6 +428,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/sky.cpp
     spot/scene/rendering/clouds.h
     spot/scene/rendering/clouds.cpp
+    spot/scene/rendering/weather.h
+    spot/scene/rendering/weather.cpp
     spot/scene/rendering/sprite_renderer.h
     spot/scene/rendering/sprite_renderer.cpp
     spot/scene/ui/ui_text_layout.cpp
@@ -456,6 +488,11 @@ add_library(spot_objects OBJECT
 spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/ambient_occlusion.frag.hlsl
     spot/render/shaders/ambient_occlusion_blur.frag.hlsl
+    spot/render/shaders/ambient_occlusion_upsample.frag.hlsl
+    spot/render/shaders/depth_copy.frag.hlsl
+    spot/render/shaders/exposure_clear.comp.hlsl
+    spot/render/shaders/exposure_histogram.comp.hlsl
+    spot/render/shaders/exposure_reduce.comp.hlsl
     spot/render/shaders/particle.vert.hlsl
     spot/render/shaders/particle.frag.hlsl
     spot/render/shaders/bloom_down.frag.hlsl
@@ -468,6 +505,11 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/mip_downsample.frag.hlsl
     spot/render/shaders/mip_downsample_layer.frag.hlsl
     spot/render/shaders/fxaa.frag.hlsl
+    spot/render/shaders/temporal_antialiasing.frag.hlsl
+    spot/render/shaders/temporal_sharpen.frag.hlsl
+    spot/render/shaders/terrain.vert.hlsl
+    spot/render/shaders/terrain.frag.hlsl
+    spot/render/shaders/volume_distance.frag.hlsl
     spot/render/shaders/hiz_reduce.frag.hlsl
     spot/render/shaders/world_cull.comp.hlsl
     spot/render/shaders/line.frag.hlsl
@@ -475,6 +517,7 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/planar_mirror.frag.hlsl
     spot/render/shaders/line.vert.hlsl
     spot/render/shaders/mesh.frag.hlsl
+    spot/render/shaders/mesh_coated.frag.hlsl
     spot/render/shaders/mesh_depth_cutout.frag.hlsl
     spot/render/shaders/skinned_mesh.vert.hlsl
     spot/render/shaders/skinned_shadow.vert.hlsl
@@ -595,6 +638,7 @@ if(SPOT_PLATFORM STREQUAL "SDL3")
         SYSTEM
     )
     FetchContent_MakeAvailable(SDL3)
+    include(${PROJECT_SOURCE_DIR}/cmake/spot_sdl_descriptor_heaps.cmake)
 
     target_sources(spot_objects PRIVATE
         spot/platform/sdl3/sdl3_clipboard.cpp
@@ -689,6 +733,7 @@ if(SPOT_AUDIO STREQUAL "SDL3")
 
     target_sources(spot_objects PRIVATE
         spot/audio/sdl3/sdl3_audio_output.cpp
+        spot/audio/sdl3/sdl3_audio_input.cpp
     )
 else()
     message(FATAL_ERROR "Unknown SPOT_AUDIO '${SPOT_AUDIO}'")

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <exception>
 #include <thread>
 #include <unordered_set>
@@ -266,7 +267,8 @@ AssetManager::PrepareWaves(std::span<const AssetId> ids, const std::unordered_ma
         });
         std::vector<AssetId> next;
         const auto refer = [&](AssetId id) {
-            if (id.IsValid() && known(id) && seen.insert(id).second) {
+            // Scene ids are destinations, not shared assets. Only explicitly requested scene roots are traversed.
+            if (id.IsValid() && known(id) && types.at(id) != AssetType::Scene && seen.insert(id).second) {
                 next.push_back(id);
             }
         };
@@ -335,14 +337,61 @@ std::vector<std::shared_ptr<const void>> AssetManager::FinishPreload(Detail::Pre
     if (!task.waves) {
         return {};
     }
+    while (!AdvancePreload(task, 1000.0)) {
+    }
+    return std::move(task.loaded);
+}
+
+bool AssetManager::AdvancePreload(Detail::PreloadTask& task, double budgetMilliseconds) {
+    if (!IsReady(task)) {
+        return false;
+    }
+    if (!task.waves) {
+        return true;
+    }
     auto& waves = *std::static_pointer_cast<std::vector<std::vector<Detail::PreparedAsset>>>(task.waves);
-    return FinishWaves(waves);
+    if (!task.total) {
+        for (const auto& wave : waves) {
+            task.total += wave.size();
+        }
+    }
+    const auto start = std::chrono::steady_clock::now();
+    while (!waves.empty()) {
+        auto& wave = waves.back();
+        if (wave.empty()) {
+            waves.pop_back();
+            continue;
+        }
+        auto asset = std::move(wave.back());
+        wave.pop_back();
+        ++task.completed;
+        if (asset.type != AssetType::Scene && asset.data && m_entries.contains(asset.id)) {
+            const auto id = asset.id;
+            const auto type = asset.type;
+            auto loaded = m_entries.at(id).loaded.lock();
+            if (!loaded) {
+                loaded = Keep(id, type, Finish(std::move(asset)));
+            }
+            if (loaded) {
+                task.loaded.push_back(std::move(loaded));
+            }
+        }
+        if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() >=
+            budgetMilliseconds) {
+            break;
+        }
+    }
+    while (!waves.empty() && waves.back().empty()) {
+        waves.pop_back();
+    }
+    return waves.empty();
 }
 
 std::vector<std::shared_ptr<const void>> AssetManager::PreloadReferencedBy(std::string_view text) {
     std::vector<AssetId> ids;
     ForEachIdInText(
-        std::as_bytes(std::span(text)), [this](AssetId id) { return m_entries.contains(id); },
+        std::as_bytes(std::span(text)),
+        [this](AssetId id) { return m_entries.contains(id) && GetType(id) != AssetType::Scene; },
         [&](AssetId id) { ids.push_back(id); });
     return Preload(ids);
 }

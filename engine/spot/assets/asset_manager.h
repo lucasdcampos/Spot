@@ -26,6 +26,7 @@ struct AnimationClip;
 struct AnimatorController;
 struct SpriteAtlas;
 struct ScriptSource;
+struct Heightmap;
 class Font;
 class Mesh;
 struct MeshData;
@@ -98,6 +99,11 @@ struct AssetTypeOf<ScriptSource> {
     static constexpr AssetType Value = AssetType::Script;
 };
 
+template <>
+struct AssetTypeOf<Heightmap> {
+    static constexpr AssetType Value = AssetType::Heightmap;
+};
+
 namespace Detail {
 class AssetPak;
 struct PreparedAsset;
@@ -118,6 +124,8 @@ struct PreloadTask {
     std::shared_ptr<const std::unordered_map<AssetId, AssetType>> types;
     std::shared_ptr<void> waves;
     std::atomic<bool> ready = false;
+    std::vector<std::shared_ptr<const void>> loaded;
+    std::size_t completed = 0, total = 0;
 };
 } // namespace Detail
 
@@ -209,6 +217,9 @@ public:
     std::shared_ptr<Detail::PreloadTask> StartPreload(std::span<const AssetId> ids);
     static bool IsReady(const Detail::PreloadTask& task) { return task.ready.load(); }
     std::vector<std::shared_ptr<const void>> FinishPreload(Detail::PreloadTask& task);
+    // Nonblocking preparation, then creation on this thread within a frame budget. Keeps completed assets in task.
+    // Individual asset creation is indivisible; a zero budget creates at most one asset per call.
+    bool AdvancePreload(Detail::PreloadTask& task, double budgetMilliseconds = 4.0);
     bool IsLoaded(AssetId id) const;
     // Preloads the assets text saved by the engine, such as a scene, names by their ids.
     std::vector<std::shared_ptr<const void>> PreloadReferencedBy(std::string_view text);

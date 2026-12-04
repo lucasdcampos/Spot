@@ -17,7 +17,7 @@ constexpr std::uint64_t KeptFrames = 3;
 bool SameDesc(const TextureDesc& a, const TextureDesc& b) {
     return a.width == b.width && a.height == b.height && a.format == b.format && a.type == b.type &&
            a.renderTarget == b.renderTarget && a.mipmaps == b.mipmaps && a.sampleCount == b.sampleCount &&
-           a.storage == b.storage;
+           a.storage == b.storage && a.normalVariance == b.normalVariance;
 }
 
 } // namespace

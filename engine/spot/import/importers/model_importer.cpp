@@ -6,6 +6,7 @@
 #include "spot/graphics/texture_asset_format.h"
 #include "spot/import/importers/fbx_reader.h"
 #include "spot/import/importers/importer.h"
+#include "spot/import/importers/roughness_mips.h"
 #include "spot/import/importers/texture_compression.h"
 #include "spot/render/model_data.h"
 
@@ -16,6 +17,7 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <map>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -268,6 +270,33 @@ bool ImportModel(ImportContext& context) {
         }
         animations.push_back(id);
     }
+    // Keep a filtered ORM per image pair: two materials may share roughness but use different normal maps.
+    std::map<std::pair<std::size_t, std::size_t>, AssetId> filteredRoughness;
+    for (const auto& material : model->materials) {
+        if (!material.metallicRoughnessImage || !material.normalImage) {
+            continue;
+        }
+        const auto pair = std::pair{*material.metallicRoughnessImage, *material.normalImage};
+        if (filteredRoughness.contains(pair)) {
+            continue;
+        }
+        auto filtered = GenerateRoughnessMips(model->images[pair.first], model->images[pair.second], true);
+        if (!filtered) {
+            return false;
+        }
+        if (CanCompressTexture(model->images[pair.first], true)) {
+            *filtered = CompressMipChain(std::move(*filtered));
+        }
+        BinaryWriter data;
+        Encode(data, *filtered);
+        const auto id =
+            context.WriteSubAsset(std::format("roughness:{}:{}", pair.first, pair.second), AssetType::Texture,
+                                  std::format("Filtered roughness {}", pair.first), data);
+        if (!id.IsValid()) {
+            return false;
+        }
+        filteredRoughness.emplace(pair, id);
+    }
     std::vector<AssetId> textures;
     for (std::size_t i = 0; i < model->images.size(); ++i) {
         BinaryWriter data;
@@ -299,11 +328,14 @@ bool ImportModel(ImportContext& context) {
 
     const auto writeMaterial = [&](std::string_view key, std::string name, const MaterialData& source) {
         const auto texture = [&](std::optional<std::size_t> image) { return image ? textures[*image] : AssetId(); };
+        const auto roughness = source.metallicRoughnessImage && source.normalImage
+                                   ? filteredRoughness.at({*source.metallicRoughnessImage, *source.normalImage})
+                                   : texture(source.metallicRoughnessImage);
         const MaterialSource material{.baseColor = source.baseColor,
                                       .baseColorTexture = texture(source.baseColorImage),
                                       .metallic = source.metallic,
                                       .roughness = source.roughness,
-                                      .metallicRoughnessTexture = texture(source.metallicRoughnessImage),
+                                      .metallicRoughnessTexture = roughness,
                                       .normalTexture = texture(source.normalImage),
                                       .normalScale = source.normalScale,
                                       .occlusionTexture = texture(source.occlusionImage),
@@ -312,7 +344,11 @@ bool ImportModel(ImportContext& context) {
                                       .emissiveTexture = texture(source.emissiveImage),
                                       .alphaMode = source.alphaMode,
                                       .alphaCutoff = source.alphaCutoff,
-                                      .doubleSided = source.doubleSided};
+                                      .doubleSided = source.doubleSided,
+                                      .transmission = source.transmission,
+                                      .clearcoat = source.clearcoat,
+                                      .clearcoatRoughness = source.clearcoatRoughness,
+                                      .crownOcclusion = source.crownOcclusion};
         BinaryWriter data;
         Encode(data, material);
         return context.WriteSubAsset(key, AssetType::Material, std::move(name), data);

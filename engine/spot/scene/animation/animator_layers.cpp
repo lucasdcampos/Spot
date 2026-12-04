@@ -1,5 +1,6 @@
 #include "spot/scene/animation/animator.h"
 
+#include "spot/animation/animation_binding.h"
 #include "spot/animation/pose.h"
 #include "spot/core/debug/log.h"
 
@@ -29,6 +30,16 @@ bool Animator::SetLayers(std::span<const AnimationLayer> layers) {
         if (!BuildBoneMask(*m_skeleton, layer.mask, instance.mask)) {
             Log::GetEngineLogger().Warning("Animation layer '{}' refers to a missing bone", layer.name);
             return false;
+        }
+        if (layer.mode == AnimationLayerMode::Additive && !layer.clip->rig.empty() &&
+            !IsClipForSkeleton(*layer.clip, *m_skeleton)) {
+            AnimationClip rest;
+            rest.duration = layer.clip->duration;
+            rest.rig = layer.clip->rig;
+            if (const auto bound = RetargetAnimationClip(rest, *m_skeleton)) {
+                instance.reference.resize(m_skeleton->bones.size());
+                Pose::Sample(*m_skeleton, *bound, 0, false, instance.reference);
+            }
         }
         runtime.push_back(std::move(instance));
     }
@@ -73,7 +84,8 @@ void Animator::ApplyLayers() {
         }
         const auto& runtime = m_layerRuntime[i];
         Pose::Sample(*m_skeleton, *Bind(config.clip), runtime.time, config.loop, m_layerPose);
-        ApplyAnimationLayer(m_local, m_layerPose, m_layerReference, runtime.mask, config.weight, config.mode, m_local);
+        ApplyAnimationLayer(m_local, m_layerPose, runtime.reference.empty() ? m_layerReference : runtime.reference,
+                            runtime.mask, config.weight, config.mode, m_local);
     }
 }
 

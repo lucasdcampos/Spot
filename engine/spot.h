@@ -15,4 +15,5 @@
 #include "spot/render.h"
 #include "spot/runtime.h"
 #include "spot/scene.h"
+#include "spot/voice.h"
 #include "version.h"

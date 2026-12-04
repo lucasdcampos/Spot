@@ -70,6 +70,16 @@ mix with `Render()`, as tests and offline rendering do.
 
 ## Voices
 
+`AudioCapture` records mono float samples, opening its microphone lazily, with device selection and a peak meter.
+Disabled capture never opens a microphone; manual capture accepts samples through `Push()` for headless tests.
+Stopping permits the last samples to drain; starting drops the previous capture's tail.
+
+`LiveAudio` is a bounded single-producer/single-consumer PCM queue. `AudioDevice::Play(live)` resamples and mixes it
+without decoding or taking locks on the audio thread. Starvation fades to silence and resumes on new samples;
+`Close()` ends playback after draining. Overflow rejects new frames. Network ordering, jitter and stale audio must
+be handled before writing samples. `AudioSource::PlayLive()` gives runtime streams the same spatial updates,
+scene pause, entity transfer and cleanup as asset sounds, without changing the source's asset.
+
 At most 64 sounds play at once (`SetMaxVoices()`); `GetVoiceCount()` tells how many do. Past the limit, a new sound
 takes the voice of the lowest `PlayParams::priority` playing, the oldest of them, and does not play when every sound
 playing ranks above it. `PlayParams::maxInstances` caps the playbacks of one sound, the oldest giving its voice to the

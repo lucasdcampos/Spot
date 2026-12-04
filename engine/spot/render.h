@@ -3,6 +3,7 @@
 // The code-only renderers, cameras, fonts and debug drawing (rendering level 2).
 
 #include "spot/render/ambient_occlusion.h"
+#include "spot/render/auto_exposure.h"
 #include "spot/render/bloom.h"
 #include "spot/render/camera_2d.h"
 #include "spot/render/camera_3d.h"
@@ -13,6 +14,7 @@
 #include "spot/render/font_atlas.h"
 #include "spot/render/fullscreen_pass.h"
 #include "spot/render/fxaa.h"
+#include "spot/render/irradiance_volume_data.h"
 #include "spot/render/light_data.h"
 #include "spot/render/line_renderer.h"
 #include "spot/render/material.h"
@@ -29,5 +31,8 @@
 #include "spot/render/renderer_2d.h"
 #include "spot/render/renderer_3d.h"
 #include "spot/render/sky_data.h"
+#include "spot/render/temporal_antialiasing.h"
+#include "spot/render/mesh_instance.h"
+#include "spot/render/terrain_surface.h"
 #include "spot/render/text_layout.h"
 #include "spot/render/tonemapper.h"

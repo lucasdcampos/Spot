@@ -17,7 +17,7 @@ std::optional<AssetType> ParseAssetType(std::string_view name);
 //   Model    .gltf .glb .fbx .obj             Font   .ttf .otf
 //   Material .material                        Scene  .scene
 //   Prefab   .prefab
-//   Script   .luau
+//   Script   .luau                            Heightmap .r16
 // Nothing for files that are not assets, such as .meta files, licenses or a .gltf's buffers.
 std::optional<AssetType> GetSourceAssetType(const std::filesystem::path& path);
 

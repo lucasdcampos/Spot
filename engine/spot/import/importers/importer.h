@@ -97,5 +97,6 @@ bool ImportScript(ImportContext& context);
 bool ImportPrefab(ImportContext& context);
 bool ImportSound(ImportContext& context);
 bool ImportFont(ImportContext& context);
+bool ImportHeightmap(ImportContext& context);
 
 } // namespace Spot::Detail

@@ -1,5 +1,8 @@
 #include "log_capture.h"
 #include "temp_directory.h"
+#include <spot/assets/asset_file.h>
+#include <spot/assets/asset_formats.h>
+#include <spot/assets/asset_manifest.h>
 #include <spot/scene/physics/physics_world.h>
 
 #include <spot.h>
@@ -298,6 +301,76 @@ TEST_CASE("Application is reachable only while it runs", "[application]") {
     CHECK(application.Run() == EXIT_SUCCESS);
     CHECK(application.seen == &application);
     CHECK(Spot::Application::TryGet() == nullptr);
+}
+
+TEST_CASE("Asynchronous scene loads keep frames running and support preparation failure and cancellation",
+          "[application][loading]") {
+    TempDirectory directory;
+    const auto id = Spot::AssetId::Generate();
+    Spot::Detail::Manifest manifest;
+    manifest.entries.push_back({.id = id, .type = Spot::AssetType::Scene, .path = "test.scene"});
+    REQUIRE(manifest.SaveToFile(Spot::Detail::Manifest::GetPath(directory.GetPath())));
+    Spot::Detail::BinaryWriter writer;
+    Spot::Detail::EncodeScene(writer, R"({"format":"spot-scene","version":2,"entities":[]})");
+    REQUIRE(Spot::Detail::WriteAssetFile(Spot::Detail::GetImportedAssetPath(directory.GetPath(), id),
+                                         Spot::AssetType::Scene, writer.GetData()));
+    class AsyncApplication final : public Spot::Application {
+    public:
+        AsyncApplication(Spot::ApplicationConfig config, Spot::AssetId sceneId) : Application(std::move(config)), id(sceneId) {}
+        Spot::AssetId id;
+        int frames = 0;
+        bool reject = false, cancel = false, prepared = false, completed = false, result = false;
+        void OnStart() override {
+            LoadSceneAsync(
+                id,
+                [this](Spot::Scene&) {
+                    CHECK(frames >= 2);
+                    prepared = true;
+                    return !reject;
+                },
+                [this](bool success) {
+                    result = success;
+                    completed = true;
+                    CHECK_FALSE(IsSceneLoading());
+                    if (success) {
+                        REQUIRE(GetScene());
+                        CHECK(GetScene()->GetSourceAsset() == id);
+                    }
+                    Quit();
+                });
+        }
+        void OnUpdate(float) override {
+            ++frames;
+            if (cancel && frames == 1) {
+                CancelSceneLoad();
+            }
+            if ((cancel && frames == 4) || frames > 2000) {
+                Quit();
+            }
+        }
+    };
+    auto config = MakeConfig();
+    config.window.headless = true;
+    config.assets.importDirectory = directory.GetPath();
+    config.maxFrameRate = 1000;
+    AsyncApplication application(config, id);
+    SECTION("Loads after presentation, and completes after activation") {
+    }
+    SECTION("Preparation can reject the scene") {
+        application.reject = true;
+    }
+    SECTION("Cancellation never calls the discarded preparation or completion hooks") {
+        application.cancel = true;
+    }
+    CHECK(application.Run() == EXIT_SUCCESS);
+    if (application.cancel) {
+        CHECK_FALSE(application.prepared);
+        CHECK_FALSE(application.completed);
+    } else {
+        CHECK(application.prepared);
+        CHECK(application.completed);
+        CHECK(application.result == !application.reject);
+    }
 }
 
 TEST_CASE("Application writes the log to the configured file while it exists", "[application]") {

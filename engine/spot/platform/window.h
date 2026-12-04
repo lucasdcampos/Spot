@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace Spot {
 
@@ -20,6 +21,23 @@ struct WindowConfig {
     // Needs no display and shows nothing, as for dedicated servers: the window exists for what asks for it, but gets
     // no input. With graphics disabled (GraphicsConfig::enabled), an application runs on machines without a screen.
     bool headless = false;
+};
+
+// How a window takes up the display.
+enum class WindowMode {
+    Windowed,
+    // Fills the display at its desktop resolution, in a window without borders.
+    Borderless,
+    // Takes the display over, at the resolution of the window.
+    Fullscreen,
+};
+
+// A size in pixels a display can show.
+struct DisplayResolution {
+    int width = 0;
+    int height = 0;
+
+    bool operator==(const DisplayResolution&) const = default;
 };
 
 // Shapes of the mouse cursor, as the OS draws them.
@@ -65,6 +83,15 @@ public:
     void Maximize();
     // Brings a maximized or minimized window back to its normal size.
     void Restore();
+
+    WindowMode GetMode() const;
+    // The size is the window's when windowed and the display's resolution when fullscreen; the closest the display has
+    // when it has not that one. Borderless ignores it. Returns false, after logging why, when the display refuses.
+    bool SetMode(WindowMode mode, DisplayResolution size);
+    // What the window's display can show, largest first; empty when it cannot say, as without a display.
+    std::vector<DisplayResolution> GetDisplayResolutions() const;
+    // Whether the window has the keyboard's focus, as a game asks to fall silent in the background.
+    bool IsFocused() const;
 
     const std::string& GetTitle() const;
     void SetTitle(std::string_view title);

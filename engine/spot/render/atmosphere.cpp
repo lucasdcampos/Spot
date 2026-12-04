@@ -302,9 +302,14 @@ std::shared_ptr<const AtmosphereTables> Atmosphere::GetTables() const {
 }
 
 Color Atmosphere::GetSunTransmittance(Vector3 toSun, float sunAngularRadius) const {
+    return GetSunTransmittance(toSun, sunAngularRadius, ViewerHeight * 1000.0f);
+}
+
+Color Atmosphere::GetSunTransmittance(Vector3 toSun, float sunAngularRadius, float altitude) const {
     toSun = Normalize(toSun);
+    const float viewerRadius = PlanetRadius + std::clamp(altitude * 0.001f, 0.0f, AtmosphereRadius - PlanetRadius);
     // The horizon of a viewer above the ground is a little below level, and the disc sets gradually across it.
-    const float horizonMu = -std::sqrt(1.0f - (PlanetRadius / ViewerRadius) * (PlanetRadius / ViewerRadius));
+    const float horizonMu = -std::sqrt(1.0f - (PlanetRadius / viewerRadius) * (PlanetRadius / viewerRadius));
     const float elevation = std::asin(std::clamp(toSun.y, -1.0f, 1.0f)) - std::asin(horizonMu);
     const float radius = std::max(sunAngularRadius, ToRadians(0.1f));
     const float visible = Smoothstep(-radius, radius, elevation);
@@ -314,7 +319,7 @@ Color Atmosphere::GetSunTransmittance(Vector3 toSun, float sunAngularRadius) con
     // Seen through the air just above the horizon while it sets.
     const float mu = std::max(toSun.y, horizonMu + 1e-4f);
     const Vector3 transmittance = Sample(GetTables()->transmittance, Tables::TransmittanceWidth,
-                                         Tables::TransmittanceHeight, GetTransmittanceUv(ViewerRadius, mu));
+                                         Tables::TransmittanceHeight, GetTransmittanceUv(viewerRadius, mu));
     return ToColor(transmittance * visible);
 }
 

@@ -230,3 +230,71 @@ TEST_CASE("Without a graphics device, drawn assets load as nothing, quietly, and
         CHECK(record.level < Spot::LogLevel::Warning);
     }
 }
+
+TEST_CASE("Incremental preloads yield between assets and retain their completed results",
+          "[assets][loaders][loading]") {
+    LoaderFixture fixture;
+    auto manifest = Spot::Detail::Manifest::LoadFromFile(Spot::Detail::Manifest::GetPath(fixture.directory.GetPath()));
+    REQUIRE(manifest);
+    std::vector<Spot::AssetId> ids{fixture.id};
+    for (int index = 0; index < 3; ++index) {
+        const auto id = Spot::AssetId::Generate();
+        ids.push_back(id);
+        manifest->entries.push_back(
+            {.id = id, .type = Spot::AssetType::Script, .path = std::to_string(index) + ".luau"});
+        Spot::Detail::BinaryWriter writer;
+        writer.Write(index);
+        REQUIRE(Spot::Detail::WriteAssetFile(Spot::Detail::GetImportedAssetPath(fixture.directory.GetPath(), id),
+                                             Spot::AssetType::Script, writer.GetData()));
+    }
+    REQUIRE(manifest->SaveToFile(Spot::Detail::Manifest::GetPath(fixture.directory.GetPath())));
+    Spot::AssetManager manager(fixture.directory.GetPath());
+    manager.RegisterLoader(Spot::AssetType::Script, ValueLoader(0));
+    auto task = manager.StartPreload(ids);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!Spot::AssetManager::IsReady(*task) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    REQUIRE(Spot::AssetManager::IsReady(*task));
+    CHECK_FALSE(manager.AdvancePreload(*task, 0.0));
+    CHECK(task->loaded.size() == 1);
+    CHECK(task->completed == 1);
+    for (int index = 0; index < 3; ++index) {
+        manager.AdvancePreload(*task, 0.0);
+    }
+    CHECK(task->completed == ids.size());
+    CHECK(manager.AdvancePreload(*task));
+    for (const auto id : ids) {
+        CHECK(manager.IsLoaded(id));
+    }
+}
+
+TEST_CASE("Preloading a scene does not load assets of other scene destinations", "[assets][loaders][loading]") {
+    LoaderFixture fixture;
+    auto manifest = Spot::Detail::Manifest::LoadFromFile(Spot::Detail::Manifest::GetPath(fixture.directory.GetPath()));
+    REQUIRE(manifest);
+    const auto scene = Spot::AssetId::Generate(), destination = Spot::AssetId::Generate();
+    for (const auto id : {scene, destination}) {
+        manifest->entries.push_back({.id = id, .type = Spot::AssetType::Scene, .path = id.ToString() + ".scene"});
+        Spot::Detail::BinaryWriter writer;
+        Spot::Detail::EncodeScene(writer, id == scene ? "{\"next\":\"" + destination.ToString() + "\"}"
+                                                      : "{\"asset\":\"" + fixture.id.ToString() + "\"}");
+        REQUIRE(Spot::Detail::WriteAssetFile(Spot::Detail::GetImportedAssetPath(fixture.directory.GetPath(), id),
+                                             Spot::AssetType::Scene, writer.GetData()));
+    }
+    REQUIRE(manifest->SaveToFile(Spot::Detail::Manifest::GetPath(fixture.directory.GetPath())));
+    Spot::AssetManager manager(fixture.directory.GetPath());
+    int created = 0;
+    auto loader = ValueLoader(0);
+    const auto create = loader.create;
+    loader.create = [&](Spot::AssetManager& assets, Spot::AssetId id, void* decoded) {
+        ++created;
+        return create(assets, id, decoded);
+    };
+    manager.RegisterLoader(Spot::AssetType::Script, std::move(loader));
+    auto task = manager.StartPreload(std::array{scene});
+    const auto kept = manager.FinishPreload(*task);
+    CHECK(created == 0);
+    const auto direct = manager.Preload(std::array{destination});
+    CHECK(created == 1);
+}

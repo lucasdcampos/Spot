@@ -19,6 +19,37 @@ namespace {
 
 using Calls = std::vector<std::string>;
 
+TEST_CASE("Scene warmup starts components across frames without simulating them", "[scene][loading]") {
+    class WarmupComponent final : public Spot::Component {
+    public:
+        WarmupComponent(int& starts, int& updates) : m_starts(starts), m_updates(updates) {}
+
+    protected:
+        void OnStart() override { ++m_starts; }
+        void OnUpdate(float) override { ++m_updates; }
+
+    private:
+        int& m_starts;
+        int& m_updates;
+    };
+    Scene scene;
+    int starts = 0, updates = 0;
+    for (int index = 0; index < 3; ++index) {
+        scene.CreateEntity().AddComponent<WarmupComponent>(starts, updates);
+    }
+    CHECK_FALSE(scene.Warmup(0.0));
+    CHECK(starts == 1);
+    CHECK(updates == 0);
+    CHECK_FALSE(scene.Warmup(0.0));
+    CHECK(starts == 2);
+    CHECK(scene.Warmup(0.0));
+    CHECK(starts == 3);
+    CHECK(updates == 0);
+    scene.Update(0.01f);
+    CHECK(starts == 3);
+    CHECK(updates == 3);
+}
+
 TEST_CASE("Cameras see from their entity, and the first active one is the main one", "[scene]") {
     Scene scene;
     CHECK(Spot::FindMainCamera(scene) == nullptr);

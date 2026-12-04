@@ -1,5 +1,6 @@
 #pragma once
 
+#include "spot/assets/heightmap.h"
 #include "spot/core/ids/asset_ref.h"
 #include "spot/core/math/vector.h"
 #include "spot/graphics/mesh_data.h"
@@ -144,6 +145,29 @@ private:
 
     AssetRef<MeshData> m_mesh;
     bool m_convex = false;
+};
+
+// Collides with a heightmap's surface, as a Terrain with the same heightmap and size draws it: its first sample at the
+// entity's position plus the center, spanning size.x along X and size.z along Z, and size.y up for samples at their
+// highest. The entity's scale does not apply, and it should not be rotated, as a Terrain is not. Bodies with one cannot
+// move by physics; dynamic Rigidbodies leave it out. The shape is built once per heightmap and size.
+class TerrainCollider final : public Collider {
+public:
+    TerrainCollider() = default;
+
+    const AssetRef<Heightmap>& GetHeightmap() const { return m_heightmap; }
+    void SetHeightmap(AssetRef<Heightmap> heightmap);
+    Vector3 GetSize() const { return m_size; }
+    void SetSize(Vector3 size);
+
+protected:
+    void Serialize(Archive& archive) override;
+
+private:
+    Shape3D GetShape(Vector3 scale) const override;
+
+    AssetRef<Heightmap> m_heightmap;
+    Vector3 m_size = {256.0f, 32.0f, 256.0f};
 };
 
 } // namespace Spot

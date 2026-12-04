@@ -49,7 +49,11 @@ void NetworkSession::Update() {
             OnPeerDisconnected.Emit(event.peer, event.reason);
             break;
         case NetEvent::Type::Received:
-            if (event.channel == MessageChannel) {
+            if (event.channel == MediaChannel) {
+                if (!event.data.empty() && event.data.size() <= MaxMediaBytes) {
+                    OnMediaReceived.Emit(event.peer, event.data);
+                }
+            } else if (event.channel == MessageChannel) {
                 m_messages.Dispatch(event.peer, event.data, &GetEntityMapper());
             } else if (m_system) {
                 m_system->Receive(event.peer, event.channel, event.data);
@@ -92,6 +96,14 @@ const NetEntityMapper& NetworkSession::GetEntityMapper() const {
 
 void NetworkSession::SendBytes(NetPeerId peer, std::span<const std::byte> data, NetDelivery delivery) {
     m_host->Send(peer, MessageChannel, data, delivery);
+}
+
+bool NetworkSession::SendMedia(NetPeerId peer, std::span<const std::byte> data) {
+    if (data.empty() || data.size() > MaxMediaBytes || !m_host->IsConnected(peer)) {
+        return false;
+    }
+    m_host->Send(peer, MediaChannel, data, NetDelivery::Unreliable);
+    return true;
 }
 
 void NetworkSession::Bind(NetworkSystem* system) {

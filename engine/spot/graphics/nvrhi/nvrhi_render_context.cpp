@@ -382,10 +382,21 @@ std::size_t NvrhiContext::BindingSetKeyHash::operator()(const BindingSetKey& key
 
 void NvrhiContext::PushUniforms(std::size_t stage, std::uint32_t slot, const void* data, std::uint32_t size) {
     SPOT_ASSERT(slot < MaxStageUniforms, "Uniform slot {} is past the last one", slot);
-    nvrhi::BufferHandle& buffer = stages[stage].uniforms[slot];
+    UniformArena& arena = m_uniformFrames[frameSlot][stage][slot];
+    // NVRHI frees a version only once it sees the GPU finish with it, so half of each ring is left for the versions
+    // this frame slot's last use may still hold.
+    if (arena.current < arena.chunks.size() &&
+        arena.chunks[arena.current].writes >= arena.chunks[arena.current].buffer->getDesc().maxVersions / 2) {
+        ++arena.current;
+    }
+    if (arena.current == arena.chunks.size()) {
+        arena.chunks.emplace_back();
+    }
+    UniformChunk& chunk = arena.chunks[arena.current];
+    nvrhi::BufferHandle& buffer = chunk.buffer;
     if (!buffer || buffer->getDesc().byteSize < size) {
         // Sized to a power of two, so uniforms that grow seldom need a new buffer; a version of it is taken by each
-        // push, from a ring of about two megabytes.
+        // push, from a ring of about two megabytes. An exhausted ring continues in another chunk.
         const std::uint64_t byteSize = std::max<std::uint64_t>(std::bit_ceil(static_cast<std::uint64_t>(size)), 256);
         nvrhi::BufferDesc desc;
         desc.byteSize = byteSize;
@@ -394,8 +405,12 @@ void NvrhiContext::PushUniforms(std::size_t stage, std::uint32_t slot, const voi
         desc.maxVersions = static_cast<std::uint32_t>(std::clamp<std::uint64_t>((2u << 20) / byteSize, 64, 16384));
         desc.debugName = stage == 0 ? "Vertex uniforms" : stage == 1 ? "Fragment uniforms" : "Compute uniforms";
         buffer = device->createBuffer(desc);
+        chunk.writes = 0;
     }
+    SPOT_ASSERT(buffer, "Failed to allocate a uniform buffer");
+    stages[stage].uniforms[slot] = buffer;
     commandList->writeBuffer(buffer, data, size);
+    ++chunk.writes;
 }
 
 nvrhi::IBindingSet* NvrhiContext::GetBindingSet(nvrhi::IBindingLayout* layout, const nvrhi::BindingSetDesc& desc) {
@@ -439,14 +454,19 @@ void NvrhiContext::BeginGpuTimer(std::string_view name) {
     const std::size_t index = timers.used++;
     timers.timings[index] = {std::string(name), 0.0, static_cast<std::uint32_t>(timers.open.size())};
     timers.open.push_back(index);
-    commandList->beginTimerQuery(timers.queries[index]);
+    // Devices hold a limited pool of queries; past it, the timer is kept but not timed.
+    if (timers.queries[index]) {
+        commandList->beginTimerQuery(timers.queries[index]);
+    }
 }
 
 void NvrhiContext::EndGpuTimer() {
     SPOT_ASSERT(frameOpen && !passOpen, "GPU timers end in a frame, between passes");
     FrameTimers& timers = m_timers[frameSlot];
     SPOT_ASSERT(!timers.open.empty(), "EndGpuTimer() without a timer begun");
-    commandList->endTimerQuery(timers.queries[timers.open.back()]);
+    if (const nvrhi::TimerQueryHandle& query = timers.queries[timers.open.back()]) {
+        commandList->endTimerQuery(query);
+    }
     timers.open.pop_back();
 }
 
@@ -458,14 +478,24 @@ void NvrhiContext::CollectTimers(std::size_t slot, std::vector<GpuTiming>& timin
     timings.clear();
     for (std::size_t i = 0; i < timers.used; ++i) {
         GpuTiming timing = timers.timings[i];
-        timing.milliseconds = device->getTimerQueryTime(timers.queries[i]) * 1000.0;
-        device->resetTimerQuery(timers.queries[i]);
+        if (timers.queries[i]) {
+            timing.milliseconds = device->getTimerQueryTime(timers.queries[i]) * 1000.0;
+            device->resetTimerQuery(timers.queries[i]);
+        }
         timings.push_back(std::move(timing));
     }
     timers.used = 0;
 }
 
 void NvrhiContext::FinishFrame() {
+    for (auto& stage : m_uniformFrames[frameSlot]) {
+        for (UniformArena& arena : stage) {
+            arena.current = 0;
+            for (UniformChunk& chunk : arena.chunks) {
+                chunk.writes = 0;
+            }
+        }
+    }
     std::erase_if(m_bindingSets, [this](const auto& entry) { return entry.second.lastUsed + CacheFrames < m_frame; });
     std::erase_if(m_framebuffers, [this](const auto& entry) { return entry.second.lastUsed + CacheFrames < m_frame; });
     // Pushed uniforms only last for the frame they were written in.
@@ -485,6 +515,7 @@ void NvrhiContext::Release() {
     m_mipVertexShader = nullptr;
     m_mipFragmentShaders = {};
     stages = {};
+    m_uniformFrames = {};
     commandList = nullptr;
 }
 

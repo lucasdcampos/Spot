@@ -31,13 +31,16 @@ void RegisterGraphicsAssets(AssetManager& assets, GraphicsDevice* device) {
                 if (texture && texture->compressedFormat) {
                     const auto format = *texture->compressedFormat;
                     const bool supported =
+                        format == TextureFormat::Rgba8 || format == TextureFormat::Rgba8Srgb ||
                         (format == TextureFormat::Bc1 && bc1) || (format == TextureFormat::Bc1Srgb && bc1Srgb) ||
                         (format == TextureFormat::Bc3 && bc3) || (format == TextureFormat::Bc3Srgb && bc3Srgb);
                     if (!supported) {
-                        texture->image = Image(
-                            texture->width, texture->height,
-                            Detail::DecompressBlocks(format, texture->width, texture->height, texture->levels[0]));
-                        texture->compressedFormat.reset();
+                        for (std::uint32_t level = 0; level < texture->levels.size(); ++level) {
+                            texture->levels[level] = Detail::DecompressBlocks(
+                                format, std::max(texture->width >> level, 1u), std::max(texture->height >> level, 1u),
+                                texture->levels[level]);
+                        }
+                        texture->compressedFormat = texture->srgb ? TextureFormat::Rgba8Srgb : TextureFormat::Rgba8;
                     }
                 }
                 return texture;
@@ -47,7 +50,8 @@ void RegisterGraphicsAssets(AssetManager& assets, GraphicsDevice* device) {
                     auto result = device->CreateTexture({.width = texture.width,
                                                          .height = texture.height,
                                                          .format = *texture.compressedFormat,
-                                                         .mipmaps = texture.levels.size() > 1});
+                                                         .mipmaps = texture.levels.size() > 1,
+                                                         .normalVariance = texture.normalVariance});
                     if (!result)
                         return nullptr;
                     for (std::uint32_t i = 0; i < texture.levels.size() && i < result->GetMipLevelCount(); ++i)

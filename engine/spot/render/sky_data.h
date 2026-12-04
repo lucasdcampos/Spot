@@ -6,26 +6,42 @@
 
 namespace Spot {
 
-// A layer of clouds over the land, lit as the sky is: white by day, glowing red at sunset, dark gray against the stars
-// at night. It lies at an altitude above the ground, curving down with the planet toward the horizon, where it fades
-// into the haze, and is drawn from wherever the camera is: under it, hidden by what is nearer, or above it, hiding the
-// ground. Its shapes are noise, so they need no texture, and moving offset makes them drift. With
-// Renderer3DConfig::volumetricClouds, the main view draws them as a volume, thickness tall from their altitude, which
-// a camera can fly through; otherwise, and in reflections, they are a layer at their altitude.
+// Clouds over the land, lit as the sky is: white by day, glowing red at sunset, dark gray against the stars at night.
+// The low clouds lie at an altitude above the ground, curving down with the planet toward the horizon, where they fade
+// into the haze, and are drawn from wherever the camera is: under them, hidden by what is nearer, or above them,
+// hiding the ground. They are heaped cumulus, sheets of stratocumulus and stratus, or a mix, gathered in some regions
+// and sparse in others. With Renderer3DConfig::volumetricClouds, the main view draws them as a volume, thickness tall
+// from their altitude, which a camera can fly through; otherwise, and in reflections, they are a layer at their
+// altitude, lit as though it had the volume's depth. Thin layers far above them, of small puffs or veils and of
+// streaks of ice, are drawn with the sky in every view. Their shapes are noise, so they need no texture; moving offset
+// makes them drift, and time makes them change shape as they go.
 struct SkyClouds {
-    // How much of the sky they cover, from 0, a clear sky, to 1, overcast.
+    // How much of the sky the low clouds cover, from 0, a clear sky, to 1, overcast.
     float coverage = 0.0f;
     // How opaque their thick parts are, from 0 to 1.
     float density = 0.9f;
     // How high the layer is above the ground (Y 0), and about how wide a cloud is, in meters.
     float height = 1500.0f;
     float size = 900.0f;
-    // How tall the layer is, from its altitude up, in meters: as a volume, the densest clouds rise this high.
+    // How tall the layer is, from its altitude up, in meters: the tallest heaps rise this high.
     float thickness = 1500.0f;
     // How blurred their edges are, from 0, crisp, to 1, wispy.
     float softness = 0.35f;
+    // How heaped they are, from 0, flat sheets (stratus, stratocumulus), to 1, separate cumulus that rise as tall as
+    // thickness where they gather. Varies across the sky around this.
+    float cumulus = 0.7f;
+    // How much of the sky the thin layers high above them cover, from 0 to 1: at mid levels, patches of small puffs
+    // that join into a gray veil as they spread (altocumulus, altostratus), and higher, streaks of ice drawn out by the
+    // wind (cirrus).
+    float altocumulus = 0.0f;
+    float cirrus = 0.0f;
     // How far the wind has carried them, in meters along X and Z.
     Vector2 offset = {};
+    // Seconds they have been changing for: as it goes on, they grow, merge and break up while they drift, and their
+    // billows churn.
+    float time = 0.0f;
+    // Where the wind blows, on the ground: streaks lie along it and tall clouds lean with it.
+    Vector2 windDirection = {1.0f, 0.0f};
     // Multiplies the light they get, white by default.
     Color color = Color::White;
 
@@ -92,6 +108,11 @@ struct SkyData {
 
     bool operator==(const SkyData&) const = default;
 };
+
+// How overcast the clouds leave the sky, from 0, clear or with scattered clouds, to 1, overcast: how much of the light
+// from above comes from the gray bases of clouds rather than the blue sky. The sky's light on the scene turns gray with
+// it, and the clouds' shade deepens.
+float GetCloudOvercast(const SkyClouds& clouds);
 
 // The exposure a camera would choose under the sky, as TonemapSettings::exposure takes it: about 1 under a high sun of
 // intensity 1, more as the light dims at sunset and much more at night, though less than would make the night as

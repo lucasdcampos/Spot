@@ -28,15 +28,15 @@ bool ImportContext::Write(AssetId id, AssetType type, const BinaryWriter& data) 
 ImporterInfo FindImporter(AssetType type) {
     switch (type) {
     case AssetType::Texture:
-        return {&ImportTexture, 4};
+        return {&ImportTexture, 5};
     case AssetType::SpriteAtlas:
         return {&ImportSpriteAtlas, 1};
     case AssetType::Model:
-        return {&ImportModel, 16};
+        return {&ImportModel, 20};
     case AssetType::AnimatorController:
         return {&ImportAnimatorController, 2};
     case AssetType::Material:
-        return {&ImportMaterial, 7};
+        return {&ImportMaterial, 10};
     case AssetType::Scene:
         return {&ImportScene, 2};
     case AssetType::Script:
@@ -47,6 +47,8 @@ ImporterInfo FindImporter(AssetType type) {
         return {&ImportSound, 2};
     case AssetType::Font:
         return {&ImportFont, 2};
+    case AssetType::Heightmap:
+        return {&ImportHeightmap, 1};
     default:
         return {};
     }

@@ -63,7 +63,23 @@ void PostProcessing::Serialize(Archive& archive) {
     archive.Field("exposure", exposure,
                   {.min = 0.0f, .max = 16.0f, .speed = 0.01f, .tooltip = "Multiplies the light; 2 is a stop brighter"});
     archive.Field("autoExposure", autoExposure,
-                  {.tooltip = "Exposes for the sky's light, as a camera would, with the exposure on top"});
+                  {.tooltip = "Meters scene luminance and adapts exposure, with exposure compensation on top"});
+    archive.Field("minExposure", exposureSettings.minExposure,
+                  {.min = 0.0001f, .max = 64.0f, .speed = 0.01f, .tooltip = "Darkest automatic exposure multiplier"});
+    archive.Field("maxExposure", exposureSettings.maxExposure,
+                  {.min = 0.0001f, .max = 64.0f, .speed = 0.01f, .tooltip = "Brightest automatic exposure multiplier"});
+    archive.Field(
+        "lightAdaptation", exposureSettings.lightAdaptation,
+        {.min = 0.0f, .max = 20.0f, .speed = 0.1f, .tooltip = "Adaptation rate when entering brighter light"});
+    archive.Field("darkAdaptation", exposureSettings.darkAdaptation,
+                  {.min = 0.0f, .max = 20.0f, .speed = 0.1f, .tooltip = "Adaptation rate when entering darkness"});
+    archive.Field("exposureLowPercentile", exposureSettings.lowPercentile,
+                  {.min = 0.0f, .max = 0.99f, .speed = 0.01f, .tooltip = "Darkest histogram fraction excluded"});
+    archive.Field("exposureHighPercentile", exposureSettings.highPercentile,
+                  {.min = 0.01f, .max = 1.0f, .speed = 0.01f, .tooltip = "Brightest retained histogram percentile"});
+    archive.Field(
+        "exposureCenterWeight", exposureSettings.centerWeight,
+        {.min = 0.0f, .max = 1.0f, .speed = 0.01f, .tooltip = "How strongly metering favors the image center"});
     archive.Field("bloomIntensity", bloomIntensity,
                   {.min = 0.0f, .max = 4.0f, .speed = 0.01f, .tooltip = "How much glow is added; 0 turns bloom off"});
     archive.Field("bloomThreshold", bloomThreshold,

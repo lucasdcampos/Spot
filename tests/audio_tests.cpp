@@ -74,6 +74,62 @@ std::vector<std::int16_t> MakeRamp(std::size_t frames) {
 
 } // namespace
 
+TEST_CASE("Manual microphone capture drains its tail and resets on restart", "[audio][capture]") {
+    Spot::AudioCapture capture({.manual = true});
+    const std::array<float, 4> samples{0.25f, -0.75f, 0.5f, 0.0f};
+    std::array<float, 2> output{};
+    capture.Push(samples);
+    CHECK(capture.Read(output) == 0);
+    REQUIRE(capture.Start());
+    capture.Push(samples);
+    REQUIRE(capture.Read(output) == 2);
+    CHECK(output[0] == 0.25f);
+    CHECK(capture.GetPeak() == 0.75f);
+    capture.Stop();
+    REQUIRE(capture.Read(output) == 2);
+    CHECK(output[0] == 0.5f);
+    CHECK(capture.Read(output) == 0);
+    CHECK(capture.GetPeak() == 0.0f);
+    REQUIRE(capture.Start());
+    capture.Push(samples);
+    REQUIRE(capture.Start());
+    CHECK(capture.Read(output) == 0);
+    Spot::AudioCapture disabled({.enabled = false, .manual = true});
+    CHECK_FALSE(disabled.Start());
+    disabled.Push(samples);
+    CHECK(disabled.Read(output) == 0);
+}
+
+TEST_CASE("Live audio recovers from starvation and ends only after closing", "[audio][live]") {
+    Spot::AudioDevice device({.manualMix = true});
+    auto live = std::make_shared<Spot::LiveAudio>(device.GetSampleRate(), 1, 0.01f);
+    const auto instance = device.Play(live);
+    std::vector<float> output(512);
+    device.Render(output);
+    CHECK(device.IsPlaying(instance));
+    CHECK(std::ranges::all_of(output, [](float value) { return value == 0.0f; }));
+    const std::vector<float> samples(256, 0.5f);
+    REQUIRE(live->Write(samples) == samples.size());
+    device.Render(output);
+    CHECK(std::ranges::any_of(output, [](float value) { return value > 0.1f; }));
+    device.Render(output);
+    CHECK(device.IsPlaying(instance));
+    REQUIRE(live->Write(samples) == samples.size());
+    live->Close();
+    CHECK(live->Write(samples) == 0);
+    device.Render(output);
+    device.Render(output);
+    CHECK_FALSE(device.IsPlaying(instance));
+}
+
+TEST_CASE("Live audio bounds its queue and preserves complete stereo frames", "[audio][live]") {
+    Spot::LiveAudio live(48000, 2, 0.0f);
+    const std::vector<float> samples(1025, 0.25f);
+    CHECK(live.Write(samples) == 512);
+    CHECK(live.GetBufferedFrames() == 256);
+    CHECK(live.Write(samples) == 0);
+}
+
 TEST_CASE("WAV sounds decode to float samples", "[audio]") {
     const auto wav = MakeWav(22050, 2, {0, 16384, -16384, -32768});
     const auto sound = Spot::Sound::LoadFromMemory(wav);

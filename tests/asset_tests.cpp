@@ -4,6 +4,7 @@
 #include <spot/assets/asset_formats.h>
 #include <spot/assets/asset_pak.h>
 #include <spot/graphics/texture_asset_format.h>
+#include <spot/import/importers/roughness_mips.h>
 #include <spot/import/importers/texture_compression.h>
 #include <spot/scene/physics/physics_world.h>
 
@@ -12,6 +13,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
@@ -670,8 +672,16 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
                                 .alphaMode = Spot::AlphaMode::Cutout,
                                 .alphaCutoff = 0.25f,
                                 .doubleSided = true,
+                                .transmission = 0.35f,
+                                .clearcoat = 0.8f,
+                                .clearcoatRoughness = 0.2f,
+                                .detailNormalScale = 0.6f,
+                                .detailNormalSize = 0.4f,
+                                .macroVariation = 0.25f,
+                                .crownOcclusion = 0.6f,
                                 .worldTextureSize = 2.0f,
-                                .nearestFiltering = true};
+                                .nearestFiltering = true,
+                                .decal = true};
     const auto reloaded = Spot::MaterialSource::LoadFromString(source.SaveToString());
     REQUIRE(reloaded.has_value());
     CHECK(reloaded->baseColorTexture == pixelsId);
@@ -687,9 +697,18 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     CHECK(reloaded->alphaMode == Spot::AlphaMode::Cutout);
     CHECK(reloaded->alphaCutoff == 0.25f);
     CHECK(reloaded->doubleSided);
+    CHECK(reloaded->transmission == source.transmission);
+    CHECK(reloaded->clearcoat == source.clearcoat);
+    CHECK(reloaded->clearcoatRoughness == source.clearcoatRoughness);
+    CHECK(reloaded->detailNormalScale == source.detailNormalScale);
+    CHECK(reloaded->detailNormalSize == source.detailNormalSize);
+    CHECK(reloaded->macroVariation == source.macroVariation);
+    CHECK(reloaded->crownOcclusion == source.crownOcclusion);
     CHECK(reloaded->worldTextureSize == 2.0f);
     CHECK(reloaded->nearestFiltering);
+    CHECK(reloaded->decal);
     CHECK_FALSE(Spot::MaterialSource::LoadFromString("{}")->nearestFiltering);
+    CHECK_FALSE(Spot::MaterialSource::LoadFromString("{}")->decal);
 
     REQUIRE(source.SaveToFile(sources / "red.material"));
     CHECK(database.Refresh() == 1);
@@ -699,8 +718,16 @@ TEST_CASE("Material files are assets that refer to textures by id", "[assets]") 
     REQUIRE(material);
     CHECK(material->baseColor == Spot::Color::Red);
     CHECK(material->doubleSided);
+    CHECK(material->transmission == source.transmission);
+    CHECK(material->clearcoat == source.clearcoat);
+    CHECK(material->clearcoatRoughness == source.clearcoatRoughness);
+    CHECK(material->detailNormalScale == source.detailNormalScale);
+    CHECK(material->detailNormalSize == source.detailNormalSize);
+    CHECK(material->macroVariation == source.macroVariation);
+    CHECK(material->crownOcclusion == source.crownOcclusion);
     CHECK(material->worldTextureSize == 2.0f);
     CHECK(material->nearestFiltering);
+    CHECK(material->decal);
     CHECK(material->metallic == 1.0f);
     CHECK(material->roughness == 0.25f);
     CHECK(material->normalScale == 0.5f);
@@ -1090,6 +1117,48 @@ TEST_CASE("Textures set to hold data import to be read as they are", "[assets]")
     CHECK_FALSE(read());
 }
 
+TEST_CASE("Imported material layers retain legacy projection and reject incomplete tails", "[assets][materials]") {
+    const Spot::MaterialSource source{.transmission = 0.4f,
+                                      .clearcoat = 0.75f,
+                                      .clearcoatRoughness = 0.15f,
+                                      .detailNormalScale = 0.5f,
+                                      .detailNormalSize = 0.2f,
+                                      .macroVariation = 0.3f,
+                                      .crownOcclusion = 0.7f,
+                                      .worldTextureSize = 3.0f,
+                                      .nearestFiltering = true,
+                                      .decal = true};
+    Spot::Detail::BinaryWriter writer;
+    Spot::Detail::Encode(writer, source);
+    const auto bytes = writer.GetData();
+    const auto current = Spot::Detail::DecodeMaterial(bytes);
+    REQUIRE(current);
+    CHECK(current->clearcoat == source.clearcoat);
+    CHECK(current->transmission == source.transmission);
+    CHECK(current->detailNormalSize == source.detailNormalSize);
+    CHECK(current->worldTextureSize == source.worldTextureSize);
+    CHECK(current->decal);
+    CHECK(current->crownOcclusion == source.crownOcclusion);
+    // Imported materials predating crown occlusion end with decals, which have none.
+    const auto decaled = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float)));
+    REQUIRE(decaled);
+    CHECK(decaled->decal);
+    CHECK(decaled->crownOcclusion == 0.0f);
+    // Those predating decals end with the layers; those predating layers before the six new floats.
+    const auto layered = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float) - 1));
+    REQUIRE(layered);
+    CHECK(layered->macroVariation == source.macroVariation);
+    CHECK_FALSE(layered->decal);
+    const auto legacy = Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - sizeof(float) - 1 - 6 * sizeof(float)));
+    REQUIRE(legacy);
+    CHECK(legacy->transmission == 0.0f);
+    CHECK(legacy->clearcoat == 0.0f);
+    CHECK(legacy->worldTextureSize == source.worldTextureSize);
+    CHECK(legacy->nearestFiltering);
+    CHECK_FALSE(legacy->decal);
+    CHECK_FALSE(Spot::Detail::DecodeMaterial(bytes.first(bytes.size() - 2)));
+}
+
 TEST_CASE("Materials saved before PBR get a roughness from their specular and shininess", "[assets]") {
     const auto glossy = Spot::MaterialSource::LoadFromString(R"({"specular": 0.5, "shininess": 254.0})");
     REQUIRE(glossy.has_value());
@@ -1148,6 +1217,202 @@ TEST_CASE("Textures with mipmaps import block-compressed, with every level, and 
     const auto alpha = Spot::Detail::DecompressBlocks(Spot::TextureFormat::Bc3, 16, 8, translucent.levels[0]);
     CHECK(std::abs(static_cast<int>(alpha[3]) - 100) <= 8);
     CHECK(alpha[7] == 255);
+}
+
+TEST_CASE("Authored RGBA mip chains retain exact levels and reject malformed sizes", "[assets][textures]") {
+    for (const auto format : {Spot::TextureFormat::Rgba8, Spot::TextureFormat::Rgba8Srgb}) {
+        Spot::Detail::TextureFile file{.image = Spot::Image(1, 1, {0, 0, 0, 0}),
+                                       .srgb = Spot::IsSrgbFormat(format),
+                                       .compressedFormat = format,
+                                       .width = 3,
+                                       .height = 5,
+                                       .levels = {std::vector<std::uint8_t>(3 * 5 * 4, 128),
+                                                  std::vector<std::uint8_t>(1 * 2 * 4, 64),
+                                                  std::vector<std::uint8_t>(4, 32)}};
+        Spot::Detail::BinaryWriter data;
+        Spot::Detail::Encode(data, file);
+        const auto loaded = Spot::Detail::DecodeTexture(data.GetData());
+        REQUIRE(loaded);
+        CHECK(loaded->compressedFormat == format);
+        CHECK(loaded->levels == file.levels);
+        file.levels[1].pop_back();
+        Spot::Detail::BinaryWriter malformed;
+        Spot::Detail::Encode(malformed, file);
+        CHECK_FALSE(Spot::Detail::DecodeTexture(malformed.GetData()));
+    }
+}
+
+TEST_CASE("Roughness mip moments retain normal variance and handle mismatched footprints", "[assets][textures]") {
+    const Spot::Image orm(2, 2, {255, 64, 0, 255, 255, 64, 0, 255, 255, 64, 0, 255, 255, 64, 0, 255});
+    const Spot::Image flat(1, 1, {128, 128, 255, 255});
+    const auto smooth = Spot::Detail::GenerateRoughnessMips(orm, flat, true);
+    REQUIRE(smooth);
+    CHECK(smooth->normalVariance);
+    REQUIRE(smooth->levels.size() == 2);
+    CHECK(smooth->levels[1] == std::vector<std::uint8_t>{255, 64, 0, 0});
+    const Spot::Image opposed(2, 2, {255, 128, 128, 255, 0, 128, 128, 255, 255, 128, 128, 255, 0, 128, 128, 255});
+    const auto varied = Spot::Detail::GenerateRoughnessMips(orm, opposed, true);
+    REQUIRE(varied);
+    CHECK(varied->levels[0][3] == 0);
+    CHECK(varied->levels[1][3] > 240);
+    CHECK(varied->levels[1][1] == 64);
+    const Spot::Image small(1, 1, {255, 64, 0, 255});
+    const auto footprint = Spot::Detail::GenerateRoughnessMips(small, opposed, false);
+    REQUIRE(footprint);
+    REQUIRE(footprint->levels.size() == 1);
+    CHECK(footprint->levels[0][3] > 240);
+    const Spot::Image mixed(2, 2, {255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 255, 0, 255});
+    const auto moment = Spot::Detail::GenerateRoughnessMips(mixed, flat, true);
+    REQUIRE(moment);
+    CHECK(std::abs(int{moment->levels[1][1]} - 180) <= 1);
+    const Spot::Image odd(3, 5, std::vector<std::uint8_t>(3 * 5 * 4, 128));
+    const auto rectangular = Spot::Detail::GenerateRoughnessMips(odd, flat, true);
+    REQUIRE(rectangular);
+    REQUIRE(rectangular->levels.size() == 3);
+    CHECK(rectangular->levels[1].size() == 8);
+    CHECK(rectangular->levels[2].size() == 4);
+    const auto edge = Spot::Detail::GenerateRoughnessMips(
+        Spot::Image(3, 1, {0, 64, 0, 255, 0, 64, 0, 255, 255, 64, 0, 255}), flat, true);
+    REQUIRE(edge);
+    CHECK(edge->levels[1][0] == 85);
+
+    const auto compressed = Spot::Detail::CompressMipChain(*varied);
+    CHECK(compressed.normalVariance);
+    CHECK(compressed.compressedFormat == Spot::TextureFormat::Bc3);
+    const auto last = Spot::Detail::DecompressBlocks(Spot::TextureFormat::Bc3, 1, 1, compressed.levels.back());
+    REQUIRE(last.size() == 4);
+    CHECK(last[3] > 240);
+    for (const auto& file : {*varied, compressed}) {
+        Spot::Detail::BinaryWriter writer;
+        Spot::Detail::Encode(writer, file);
+        const auto decoded = Spot::Detail::DecodeTexture(writer.GetData());
+        REQUIRE(decoded);
+        CHECK(decoded->normalVariance);
+        CHECK(decoded->levels == file.levels);
+    }
+}
+
+TEST_CASE("ORM imports track the normal image and preserve filtered compressed mip chains", "[assets][textures]") {
+    const TempDirectory project;
+    const auto sources = project.GetPath() / "assets";
+    const auto imported = project.GetPath() / "imported";
+    std::filesystem::create_directories(sources);
+    std::vector<std::uint8_t> pixels(4 * 4 * 4);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = 255;
+        pixels[i + 1] = 64;
+        pixels[i + 3] = 255;
+    }
+    REQUIRE(Spot::Image(4, 4, pixels).SavePng(sources / "orm.png"));
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = 128;
+        pixels[i + 1] = 128;
+        pixels[i + 2] = 255;
+    }
+    REQUIRE(Spot::Image(4, 4, pixels).SavePng(sources / "normal.png"));
+    AssetDatabase database(sources, imported);
+    database.Refresh();
+    const auto id = database.FindByPath("orm.png");
+    REQUIRE(id);
+    auto* meta = database.GetMeta(*id);
+    REQUIRE(meta);
+    meta->texture.roughnessNormalImage = "normal.png";
+    REQUIRE(database.SaveMeta(*id));
+    CHECK(database.Refresh() == 1);
+    const auto read = [&] {
+        const auto bytes =
+            Spot::Detail::ReadAssetFile(Spot::Detail::GetImportedAssetPath(imported, *id), AssetType::Texture);
+        REQUIRE(bytes);
+        const auto texture = Spot::Detail::DecodeTexture(*bytes);
+        REQUIRE(texture);
+        CHECK(texture->normalVariance);
+        CHECK_FALSE(texture->srgb);
+        return *texture;
+    };
+    const auto flat = read();
+    CHECK(flat.compressedFormat == Spot::TextureFormat::Bc3);
+    CHECK(flat.levels.size() == 3);
+    CHECK(Spot::Detail::DecompressBlocks(Spot::TextureFormat::Bc3, 1, 1, flat.levels.back())[3] == 0);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+        pixels[i] = (i / 4) % 2 == 0 ? 255 : 0;
+        pixels[i + 2] = 128;
+    }
+    const auto normalPath = sources / "normal.png";
+    REQUIRE(Spot::Image(4, 4, pixels).SavePng(normalPath));
+    std::filesystem::last_write_time(normalPath, std::filesystem::last_write_time(normalPath) + std::chrono::hours(1));
+    CHECK(database.Refresh() == 2);
+    const auto varied = read();
+    CHECK(Spot::Detail::DecompressBlocks(Spot::TextureFormat::Bc3, 1, 1, varied.levels.back())[3] > 240);
+    CHECK(database.Refresh() == 0);
+    database.GetMeta(*id)->texture.compress = false;
+    REQUIRE(database.SaveMeta(*id));
+    CHECK(database.Refresh() == 1);
+    CHECK(read().compressedFormat == Spot::TextureFormat::Rgba8);
+    const auto saved = AssetMeta::LoadFromString(database.GetMeta(*id)->SaveToString());
+    REQUIRE(saved);
+    CHECK(saved->texture.roughnessNormalImage == "normal.png");
+    CHECK(saved->id == *id);
+}
+
+TEST_CASE("Model ORM mipmaps follow each normal image and retain stable pair ids", "[assets][textures]") {
+    const TempDirectory project;
+    const auto sources = project.GetPath() / "assets";
+    const auto imported = project.GetPath() / "imported";
+    CopyFile(TestAssets / "models" / "textured quad.bin", sources / "textured quad.bin");
+    CopyFile(TestAssets / "pixels.png", sources / "orm.png");
+    REQUIRE(Spot::Image(1, 1, {128, 128, 255, 255}).SavePng(sources / "flat.png"));
+    REQUIRE(Spot::Image(2, 1, {255, 128, 128, 255, 0, 128, 128, 255}).SavePng(sources / "varied.png"));
+    std::ifstream file(TestAssets / "models" / "textured_quad.gltf");
+    auto json = nlohmann::json::parse(file);
+    json["images"] = {{{"uri", "orm.png"}}, {{"uri", "flat.png"}}, {{"uri", "varied.png"}}};
+    json["textures"] = {{{"source", 0}}, {{"source", 1}}, {{"source", 2}}};
+    auto material = json["materials"][0];
+    material["pbrMetallicRoughness"]["metallicRoughnessTexture"] = {{"index", 0}};
+    material["normalTexture"] = {{"index", 1}};
+    material["extensions"] = {
+        {"KHR_materials_clearcoat", {{"clearcoatFactor", 0.8f}, {"clearcoatRoughnessFactor", 0.2f}}}};
+    material["extras"] = {{"spot", {{"transmission", 0.35f}}}};
+    json["materials"] = nlohmann::json::array({material, material, material});
+    json["materials"][2]["normalTexture"]["index"] = 2;
+    std::ofstream(sources / "model.gltf") << json.dump();
+    AssetDatabase database(sources, imported);
+    database.Refresh();
+    const auto model = database.FindByPath("model.gltf");
+    REQUIRE(model);
+    const auto materialOrm = [&](std::string_view key) {
+        const auto& ids = database.GetMeta(*model)->subAssets;
+        const auto found = std::ranges::find(ids, key, &Spot::SubAssetId::key);
+        REQUIRE(found != ids.end());
+        const auto bytes =
+            Spot::Detail::ReadAssetFile(Spot::Detail::GetImportedAssetPath(imported, found->id), AssetType::Material);
+        REQUIRE(bytes);
+        const auto decoded = Spot::Detail::DecodeMaterial(*bytes);
+        REQUIRE(decoded);
+        CHECK(decoded->clearcoat == 0.8f);
+        CHECK(decoded->clearcoatRoughness == 0.2f);
+        CHECK(decoded->transmission == 0.35f);
+        return decoded->metallicRoughnessTexture;
+    };
+    const auto flat = materialOrm("material:0");
+    CHECK(materialOrm("material:1") == flat);
+    const auto varied = materialOrm("material:2");
+    CHECK(varied != flat);
+    for (const auto id : {flat, varied}) {
+        const auto bytes =
+            Spot::Detail::ReadAssetFile(Spot::Detail::GetImportedAssetPath(imported, id), AssetType::Texture);
+        REQUIRE(bytes);
+        const auto decoded = Spot::Detail::DecodeTexture(*bytes);
+        REQUIRE(decoded);
+        CHECK(decoded->normalVariance);
+        const auto& last = decoded->levels.back();
+        const auto pixels = Spot::IsCompressedFormat(*decoded->compressedFormat)
+                                ? Spot::Detail::DecompressBlocks(*decoded->compressedFormat, 1, 1, last)
+                                : last;
+        CHECK((pixels[3] > 240) == (id == varied));
+    }
+    REQUIRE(database.Reimport(*model));
+    CHECK(materialOrm("material:0") == flat);
+    CHECK(materialOrm("material:2") == varied);
 }
 
 TEST_CASE("Compressed cutout textures can keep their alpha coverage in smaller mipmaps", "[assets]") {

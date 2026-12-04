@@ -16,14 +16,14 @@ AudioCapture::~AudioCapture() = default;
 
 bool AudioCapture::Start() {
     m_peak = 0.0f;
+    if (!m_enabled) {
+        return false;
+    }
     if (m_manual) {
         m_pushed.clear();
         m_pushedRead = 0;
         m_capturing = true;
         return true;
-    }
-    if (!m_enabled) {
-        return false;
     }
     if (!m_input) {
         m_input = Detail::AudioInput::Open(m_device, m_sampleRate);

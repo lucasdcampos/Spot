@@ -58,12 +58,54 @@ void MaterialSource::Serialize(Archive& archive) {
         "alphaCutoff", alphaCutoff,
         {.min = 0.0f, .max = 1.0f, .speed = 0.005f, .tooltip = "Cutout pixels below this alpha are not drawn"});
     archive.Field("doubleSided", doubleSided, {.tooltip = "Draws back faces too, for thin surfaces like leaves"});
+    archive.Field("transmission", transmission,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.005f,
+                   .tooltip = "How much light shines through the thin surface toward the viewer when it faces a "
+                              "light, as with backlit leaves; double-sided surfaces only"});
+    archive.Field("clearcoat", clearcoat,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.005f,
+                   .tooltip = "A clear lacquer layer over the surface, adding sharp untinted reflections as car "
+                              "paint does"});
+    archive.Field(
+        "clearcoatRoughness", clearcoatRoughness,
+        {.min = 0.0f, .max = 1.0f, .speed = 0.005f, .tooltip = "From 0 for a mirror finish to 1 for a matte coat"});
+    archive.Field("detailNormalScale", detailNormalScale,
+                  {.min = 0.0f,
+                   .max = 10.0f,
+                   .speed = 0.01f,
+                   .tooltip = "How strongly a second, finer sample of the normal map tilts the surface; needs a "
+                              "world-projected texture (world texture size above 0)"});
+    archive.Field("detailNormalSize", detailNormalSize,
+                  {.min = 0.0f,
+                   .max = 1000.0f,
+                   .speed = 0.01f,
+                   .tooltip = "World units per repeat of the detail normal sample; 0 uses a quarter of the world "
+                              "texture size"});
+    archive.Field("macroVariation", macroVariation,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.005f,
+                   .tooltip = "How much a slow world-space variation of the albedo breaks tiled textures' "
+                              "repetition"});
+    archive.Field("crownOcclusion", crownOcclusion,
+                  {.min = 0.0f,
+                   .max = 1.0f,
+                   .speed = 0.005f,
+                   .tooltip = "How much light from all around is kept from the inside of a crown or a bush, more "
+                              "the nearer the middle of the mesh's bounds"});
     archive.Field("worldTextureSize", worldTextureSize,
                   {.min = 0.0f,
                    .max = 1000.0f,
                    .speed = 0.01f,
                    .tooltip = "When above 0, the textures repeat every this many units in the world instead of "
                               "following the UVs, keeping their size however the mesh is scaled"});
+    archive.Field("decal", decal,
+                  {.tooltip = "Draws a transparent surface over the one it lies on, as paint or a stain, without "
+                              "fighting it for depth at any distance"});
 }
 
 std::string MaterialSource::SaveToString() const {

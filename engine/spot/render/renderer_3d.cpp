@@ -16,8 +16,10 @@
 #include "spot/render/renderer_3d_worlds.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace Spot {
@@ -152,7 +154,14 @@ struct LightingUniforms {
     // What lights a point in place of the sky it is covered from.
     Color skyBounce;
     // The sky's clouds, which shade surfaces from the sun and the moon.
-    std::array<Vector4, 2> cloudShadow;
+    std::array<Vector4, 3> cloudShadow;
+    // Screen-space reflections: the previous frame's view projection, its camera's position (and 1 when there is a
+    // previous frame) and forward axis (and the rays' length), and the maximum roughness, thickness, steps and frame.
+    Matrix4 previousViewProjection;
+    Vector4 previousCamera;
+    Vector4 previousForward;
+    Vector4 screenReflections;
+    Detail::VolumeUniforms volume;
 };
 
 // Ambient lights are summed. Past MaxLights, the other lights that matter least to what is near the camera are dropped.
@@ -239,8 +248,17 @@ struct Renderer3D::Impl {
     // view. The main view also culls the worlds on the GPU, is darkened by ambient occlusion and lit by the reflection
     // probes; the faces of a probe's capture are not, so they hold the light that reaches the probe from outside.
     void DrawView(Detail::SelectedLights selected, bool main);
-    // Draws the six faces of the probe and blurs them into the light it gives, then goes back to the main view.
-    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected);
+    // Draws the faces of the probe from the first to before the end, and once the sixth is drawn blurs them into the
+    // light it gives, then goes back to the main view.
+    void CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected, std::uint32_t firstFace,
+                      std::uint32_t endFace);
+    // Likewise for the irradiance volume's probes, smaller, and the distances they see.
+    void CaptureVolumeProbes(const std::vector<std::uint32_t>& pending, const Detail::SelectedLights& selected,
+                             std::uint32_t firstFace, std::uint32_t endFace);
+    // Draws the frame's capture, if any: a probe never captured whole, so it lights the view at once, or else a face
+    // of a probe being refreshed. Drawing the scene six more times in one frame is what captures cost, and probes
+    // already lighting the view can take six frames to change.
+    void Capture(const Detail::SelectedLights& selected);
     // Sends the lights and the view's clusters of them to their buffers.
     bool UploadLights(const Detail::SelectedLights& lights);
     void BindLighting(RenderPass& pass, const Detail::SelectedLights& lights, const Detail::ShadowUniforms& shadows,
@@ -252,11 +270,21 @@ struct Renderer3D::Impl {
     Detail::SkyRenderer sky;
     Detail::WorldCuller worlds;
     Detail::ProbeRenderer probes;
+    // The renderer whose probes light this one's views, when not its own.
+    const Impl* probeSource = nullptr;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion;
 
     std::vector<LightData> lights;
     std::vector<ReflectionProbeData> probeData;
     std::optional<SkyData> skyData;
+    std::optional<PreviousFrameData> previousFrame;
+    std::optional<IrradianceVolumeData> volumeData;
+    std::uint32_t frameIndex = 0;
+    // The probes being refreshed a face a frame, and the next face of each.
+    std::optional<ReflectionProbeData> refreshingProbe;
+    std::uint32_t probeFace = 0;
+    std::optional<std::uint32_t> refreshingVolumeProbe;
+    std::uint32_t volumeFace = 0;
     std::optional<Detail::SkyLighting> skyLighting;
     // Of the camera's rotation and projection only, which turns directions into clip-space positions, and back.
     Matrix4 skyViewProjection;
@@ -294,7 +322,9 @@ void Renderer3D::Impl::End() {
                 }
             }
             // The sky lights from every direction, through its captured light; should that fail, it lights evenly.
+            state.context->BeginGpuTimer("Sky lighting");
             sky.SetLit(sky.Update(*skyData, *skyLighting));
+            state.context->EndGpuTimer();
             if (!sky.IsLit()) {
                 lights.push_back({.type = LightType::Ambient, .color = skyLighting->ambient});
             }
@@ -302,12 +332,58 @@ void Renderer3D::Impl::End() {
     }
     const Detail::SelectedLights selected = SelectLights(lights, state.camera.position, warnedAboutLights);
 
-    probes.Select(probeData);
-    if (const std::optional<ReflectionProbeData> capture = probes.GetPendingCapture()) {
-        CaptureProbe(*capture, selected);
+    if (!probeSource) {
+        probes.Select(probeData);
+        probes.SelectVolume(volumeData);
+        Capture(selected);
+        probes.Upload();
     }
-    probes.Upload();
     DrawView(selected, true);
+}
+
+void Renderer3D::Impl::Capture(const Detail::SelectedLights& selected) {
+    // A frame takes either a reflection probe's capture or the volume's, the reflection probe's first.
+    const std::optional<ReflectionProbeData> capture = probes.GetPendingCapture();
+    if (capture && !probes.IsCaptured(*capture)) {
+        // It draws over the capture of the probe being refreshed, which starts over.
+        refreshingProbe.reset();
+        CaptureProbe(*capture, selected, 0, 6);
+        return;
+    }
+    if (!refreshingProbe && capture) {
+        refreshingProbe = capture;
+        probeFace = 0;
+    }
+    if (refreshingProbe) {
+        CaptureProbe(*refreshingProbe, selected, probeFace, probeFace + 1);
+        if (++probeFace == 6) {
+            refreshingProbe.reset();
+        }
+        return;
+    }
+    // Another volume, or one whose probes start over, ends the refresh.
+    if (refreshingVolumeProbe && !probes.IsVolumeProbeCaptured(*refreshingVolumeProbe)) {
+        refreshingVolumeProbe.reset();
+    }
+    std::vector<std::uint32_t> pending = probes.GetPendingVolumeCaptures(state.config.irradianceProbesPerFrame);
+    const auto refreshed =
+        std::ranges::partition(pending, [this](std::uint32_t probe) { return !probes.IsVolumeProbeCaptured(probe); });
+    if (refreshed.begin() != pending.begin()) {
+        pending.erase(refreshed.begin(), refreshed.end());
+        refreshingVolumeProbe.reset();
+        CaptureVolumeProbes(pending, selected, 0, 6);
+        return;
+    }
+    if (!refreshingVolumeProbe && !pending.empty()) {
+        refreshingVolumeProbe = pending.front();
+        volumeFace = 0;
+    }
+    if (refreshingVolumeProbe) {
+        CaptureVolumeProbes({*refreshingVolumeProbe}, selected, volumeFace, volumeFace + 1);
+        if (++volumeFace == 6) {
+            refreshingVolumeProbe.reset();
+        }
+    }
 }
 
 void Renderer3D::Impl::SetView(const Camera3D& camera, const RenderPassDesc& target, Vector2 viewSize) {
@@ -321,54 +397,83 @@ void Renderer3D::Impl::SetView(const Camera3D& camera, const RenderPassDesc& tar
 }
 
 void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
+    // Only the main view times its stages: captures draw many views a frame, past what timer pools hold, and are
+    // timed as a whole.
+    const auto beginTimer = [&](std::string_view name) {
+        if (main) {
+            state.context->BeginGpuTimer(name);
+        }
+    };
+    const auto endTimer = [&] {
+        if (main) {
+            state.context->EndGpuTimer();
+        }
+    };
     meshes.Prepare();
     if (!meshes.UploadInstances()) {
         state.commands.clear();
     }
     Detail::ShadowUniforms shadowUniforms{};
-    state.context->BeginGpuTimer("Shadows");
+    beginTimer("Shadows");
     shadows.Draw(selected, shadowUniforms, sky.IsLit());
-    state.context->EndGpuTimer();
+    endTimer();
 
     if (!UploadLights(selected)) {
         state.commands.clear();
     }
     if (main) {
-        state.context->BeginGpuTimer("Visibility");
+        beginTimer("Visibility");
         worlds.Cull();
-        state.context->EndGpuTimer();
+        endTimer();
     }
-    const Texture* occlusion = nullptr;
-    if (main && ambientOcclusion && state.config.ambientOcclusion.intensity > 0.0f) {
-        state.context->BeginGpuTimer("Ambient occlusion");
-        if (const Texture* depth = meshes.RenderCameraDepth(*state.context)) {
-            cameraDepthDrawn = true;
-            occlusion = ambientOcclusion->Render(*state.context, *depth, state.camera, state.config.ambientOcclusion);
-        }
-        state.context->EndGpuTimer();
-    }
-    // The faces of a probe's capture are small and drawn once, so only the main view takes the prepass.
+    // The faces of a probe's capture are small and drawn once, so only the main view takes the prepass. It goes first,
+    // so that with a single sample the camera's depth is copied from it rather than drawn again.
     bool depthPrepassed = false;
     if (main && state.config.depthPrepass) {
-        state.context->BeginGpuTimer("Depth prepass");
+        beginTimer("Depth prepass");
         depthPrepassed = meshes.DrawDepthPrepass(*state.context);
-        state.context->EndGpuTimer();
+        endTimer();
+    }
+    const auto renderCameraDepth = [&]() -> const Texture* {
+        const Texture* prepassDepth = state.target.depthTarget;
+        const Texture* copied = depthPrepassed && prepassDepth
+                                    ? meshes.RenderCameraDepthFromPrepass(*state.context, *prepassDepth)
+                                    : nullptr;
+        return copied ? copied : meshes.RenderCameraDepth(*state.context);
+    };
+    const Texture* occlusion = nullptr;
+    if (main && ambientOcclusion &&
+        (state.config.ambientOcclusion.intensity > 0.0f || state.config.ambientOcclusion.contactShadows)) {
+        beginTimer("Ambient occlusion");
+        if (const Texture* depth = renderCameraDepth()) {
+            cameraDepthDrawn = true;
+            Vector3 toLight;
+            for (std::size_t i = 0; i < selected.lights.size(); ++i) {
+                if (selected.lights[i]->type == LightType::Directional && selected.shadows[i] >= 0.0f) {
+                    toLight = -selected.lights[i]->direction;
+                    break;
+                }
+            }
+            occlusion =
+                ambientOcclusion->Render(*state.context, *depth, state.camera, state.config.ambientOcclusion, toLight);
+        }
+        endTimer();
     }
     // Clouds are a layer around the planet, which orthographic views do not look through. The main view marches them
     // as a volume against the camera's depth, when asked to, before its pass opens.
     const bool clouds = skyData && !state.camera.orthographic && sky.PrepareClouds(*skyData);
     const Texture* cloudDepth = nullptr;
     if (clouds && main && sky.IsVolumetric()) {
-        state.context->BeginGpuTimer("Clouds");
-        cloudDepth = cameraDepthDrawn ? meshes.GetCameraDepth() : meshes.RenderCameraDepth(*state.context);
+        beginTimer("Clouds");
+        cloudDepth = cameraDepthDrawn ? meshes.GetCameraDepth() : renderCameraDepth();
         cameraDepthDrawn = cameraDepthDrawn || cloudDepth;
         if (cloudDepth) {
             sky.RenderVolumetricClouds(*skyData, *skyLighting, *cloudDepth, skyViewProjection,
                                        inverseSkyViewProjection);
         }
-        state.context->EndGpuTimer();
+        endTimer();
     }
-    state.context->BeginGpuTimer("Opaque");
+    beginTimer("Opaque");
     const std::uint32_t surfaceView =
         state.PrepareSurfaces(*state.context, SurfacePass::Lit, state.viewProjection, false);
     {
@@ -378,23 +483,26 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
             target.clearDepth.reset();
         }
         auto pass = state.context->BeginRenderPass(target);
-        if (skyData) {
-            sky.Draw(pass, *skyData, *skyLighting, inverseSkyViewProjection);
-        }
         // Surfaces draw before the meshes, as they are mostly large and in front, such as terrain, and so hide much
         // of what comes after them; transparent meshes, last, blend over them.
         BindLighting(pass, selected, shadowUniforms, main, occlusion);
         state.DrawSurfaces(pass, SurfacePass::Lit, state.viewProjection, false, surfaceView);
         meshes.Flush(pass, depthPrepassed, Detail::MeshLayer::Opaque);
-        // The clouds go over what is opaque, at their depth, and transparent meshes blend over both, so glass in front
-        // of them shows them through it. They push the sky's uniforms and texture over the lighting's, which is bound
-        // again for the meshes after them.
+        // The sky lies on the far plane, so drawn after what is opaque it is only worked out where nothing hides it,
+        // rather than under the whole view. The clouds go over both, at their depth, and transparent meshes blend over
+        // all of it, so glass in front of them shows them through it. Sky and clouds push their uniforms and textures
+        // over the lighting's, which is bound again for the meshes after them.
+        if (skyData) {
+            sky.Draw(pass, *skyData, *skyLighting, inverseSkyViewProjection);
+        }
         if (clouds) {
             if (cloudDepth) {
                 sky.CompositeClouds(pass, *cloudDepth);
             } else {
                 sky.DrawClouds(pass, *skyData, *skyLighting, skyViewProjection, inverseSkyViewProjection);
             }
+        }
+        if (skyData || clouds) {
             BindLighting(pass, selected, shadowUniforms, main, occlusion);
         }
         meshes.Flush(pass, depthPrepassed, Detail::MeshLayer::Transparent);
@@ -402,10 +510,11 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
     if (main) {
         worlds.UpdateOcclusionTiles();
     }
-    state.context->EndGpuTimer();
+    endTimer();
 }
 
-void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected) {
+void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Detail::SelectedLights& selected,
+                                    std::uint32_t firstFace, std::uint32_t endFace) {
     SPOT_PROFILE_SCOPE("Renderer3D::CaptureReflectionProbe");
     const std::optional<RenderPassDesc> faceTarget = probes.GetFaceTarget();
     if (!faceTarget) {
@@ -416,19 +525,66 @@ void Renderer3D::Impl::CaptureProbe(const ReflectionProbeData& probe, const Deta
     const Vector2 viewSize = state.viewSize;
     constexpr auto FaceSize = static_cast<float>(Detail::ProbeCaptureSize);
     state.context->BeginGpuTimer("Reflection probe");
-    for (std::uint32_t face = 0; face < 6; ++face) {
+    state.capturing = true;
+    for (std::uint32_t face = firstFace; face < endFace; ++face) {
         SetView(Detail::ProbeRenderer::GetFaceCamera(probe, face, camera), *faceTarget, {FaceSize, FaceSize});
         DrawView(selected, false);
         probes.FinishFace(face);
     }
-    probes.FinishCapture(probe);
+    state.capturing = false;
+    if (endFace == 6) {
+        probes.FinishCapture(probe);
+    }
     state.context->EndGpuTimer();
     SetView(camera, target, viewSize);
     // The stats are the main view's.
     const std::uint32_t skyLightingUpdates = state.stats.skyLightingUpdates;
     state.stats = {};
     state.stats.skyLightingUpdates = skyLightingUpdates;
-    state.stats.reflectionProbeCaptures = 1;
+    state.stats.reflectionProbeCaptures = endFace == 6 ? 1 : 0;
+}
+
+void Renderer3D::Impl::CaptureVolumeProbes(const std::vector<std::uint32_t>& pending,
+                                           const Detail::SelectedLights& selected, std::uint32_t firstFace,
+                                           std::uint32_t endFace) {
+    SPOT_PROFILE_SCOPE("Renderer3D::CaptureIrradianceProbes");
+    const std::optional<RenderPassDesc> faceTarget = probes.GetVolumeFaceTarget();
+    if (!faceTarget) {
+        return;
+    }
+    const Camera3D camera = state.camera;
+    const RenderPassDesc target = state.target;
+    const Vector2 viewSize = state.viewSize;
+    const Renderer3DStats stats = state.stats;
+    constexpr auto FaceSize = static_cast<float>(Detail::VolumeCaptureSize);
+    state.context->BeginGpuTimer("Irradiance volume");
+    state.capturing = true;
+    for (const std::uint32_t probe : pending) {
+        const ReflectionProbeData at{.position = probes.GetVolumeProbePosition(probe)};
+        for (std::uint32_t face = firstFace; face < endFace; ++face) {
+            Camera3D faceCamera = Detail::ProbeRenderer::GetFaceCamera(at, face, camera);
+            // Only what is near a probe changes its light much; the sky still shows past it. This keeps the six views
+            // to the meshes around the probe, rather than the whole world.
+            faceCamera.farPlane =
+                std::clamp(probes.GetVolumeViewDistance(), faceCamera.nearPlane * 10.0f, camera.farPlane);
+            SetView(faceCamera, *faceTarget, {FaceSize, FaceSize});
+            DrawView(selected, false);
+            if (!meshes.RenderCameraDepth(*state.context, probes.GetVolumeFaceDepth())) {
+                break;
+            }
+            probes.FinishVolumeFace(probe, face, faceCamera);
+        }
+        if (endFace == 6) {
+            probes.FinishVolumeCapture(probe);
+        }
+    }
+    state.capturing = false;
+    state.context->EndGpuTimer();
+    SetView(camera, target, viewSize);
+    // The stats are the main view's.
+    const std::uint32_t captures = state.stats.irradianceProbeCaptures;
+    state.stats = stats;
+    state.stats.irradianceProbeCaptures = captures;
 }
 
 bool Renderer3D::Impl::UploadLights(const Detail::SelectedLights& selected) {
@@ -456,20 +612,39 @@ bool Renderer3D::Impl::UploadLights(const Detail::SelectedLights& selected) {
 
 void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLights& selected,
                                     const Detail::ShadowUniforms& shadowUniforms, bool main, const Texture* occlusion) {
-    pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera));
+    pass.PushVertexUniforms(0, Detail::MakeFrameUniforms(state.viewProjection, state.camera, state.wind));
+    const Detail::ProbeRenderer& lightProbes = probeSource ? probeSource->probes : probes;
     const Vector3 forward = state.camera.GetForward();
+    const ScreenReflectionSettings& reflections = state.config.screenReflections;
+    const PreviousFrameData* previous =
+        main && reflections.enabled && previousFrame && previousFrame->image &&
+                previousFrame->image->GetWidth() == static_cast<std::uint32_t>(state.viewSize.x) &&
+                previousFrame->image->GetHeight() == static_cast<std::uint32_t>(state.viewSize.y)
+            ? &*previousFrame
+            : nullptr;
     const LightingUniforms lighting{
         .ambient = selected.ambient,
         .cameraPosition = Detail::ToVector4(state.camera.position, 1.0f),
-        .lightCount = {directionalLightCount, main ? probes.GetCount() : 0u, 0, 0},
+        .lightCount = {directionalLightCount, main ? lightProbes.GetCount() : 0u, 0, 0},
         .skyLighting = {sky.IsLit() ? 1.0f : 0.0f, static_cast<float>(Detail::SkyRenderer::ReflectionLevels - 1), 0.0f,
                         0.0f},
         .clusterGrid = {Detail::ClusterTilesX, Detail::ClusterTilesY, Detail::ClusterSlices, 0},
         .clusterDepth = {clusterNear, clusterScale, state.viewSize.x, state.viewSize.y},
         .viewForward = Detail::ToVector4(forward),
-        .probeAtlas = probes.GetAtlasUniforms(),
+        .probeAtlas = lightProbes.GetAtlasUniforms(),
         .skyBounce = sky.IsLit() && skyLighting ? skyLighting->bounce : Color::Black,
         .cloudShadow = sky.GetCloudShadowUniforms(skyData ? &*skyData : nullptr),
+        .previousViewProjection =
+            previous ? previous->camera.GetUnjitteredProjection(state.viewSize) * previous->camera.GetView()
+                     : Matrix4{},
+        .previousCamera = previous ? Detail::ToVector4(previous->camera.position, 1.0f) : Vector4{},
+        .previousForward =
+            previous ? Detail::ToVector4(previous->camera.GetForward(), std::max(reflections.maxDistance, 0.0f))
+                     : Vector4{},
+        .screenReflections = {std::clamp(reflections.maxRoughness, 0.0f, 1.0f), std::max(reflections.thickness, 0.001f),
+                              static_cast<float>(std::clamp(reflections.steps, 1u, ScreenReflectionSettings::MaxSteps)),
+                              static_cast<float>(frameIndex % 64)},
+        .volume = lightProbes.GetVolumeUniforms(),
     };
     pass.PushFragmentUniforms(0, lighting);
     if (lightBuffer && clusterBuffer && lightIndexBuffer) {
@@ -482,7 +657,8 @@ void Renderer3D::Impl::BindLighting(RenderPass& pass, const Detail::SelectedLigh
     shadows.Bind(pass);
     sky.Bind(pass);
     pass.BindFragmentTexture(10, occlusion ? *occlusion : *state.whiteTexture, *state.clampSampler);
-    probes.Bind(pass, main);
+    pass.BindFragmentTexture(14, previous ? *previous->image : *state.whiteTexture, *state.clampSampler);
+    lightProbes.Bind(pass, main);
     // The surfaces' own texture slots, white until a surface binds its own.
     for (const std::uint32_t slot : {0u, 3u, 4u, 5u, 6u}) {
         pass.BindFragmentTexture(slot, *state.whiteTexture, *state.sampler);
@@ -506,6 +682,14 @@ const Camera3D& Renderer3D::GetCamera() const {
     return m_impl->state.camera;
 }
 
+const Matrix4& Renderer3D::GetViewProjection() const {
+    return m_impl->state.viewProjection;
+}
+
+GraphicsDevice& Renderer3D::GetDevice() const {
+    return *m_impl->state.device;
+}
+
 Renderer3DStats Renderer3D::GetStats() const {
     return m_impl->state.stats;
 }
@@ -525,9 +709,12 @@ void Renderer3D::Begin(RenderContext& context, const RenderPassDesc& target, con
     state.surfaceViewIndex = 0;
     state.paletteData.clear();
     state.fog.reset();
+    state.wind = {};
     m_impl->lights.clear();
     m_impl->probeData.clear();
     m_impl->skyData.reset();
+    m_impl->previousFrame.reset();
+    m_impl->volumeData.reset();
     m_impl->cameraDepthDrawn = false;
 }
 
@@ -547,6 +734,7 @@ void Renderer3D::End() {
     Profiler::Count("Shadow draw calls", state.stats.shadowDrawCalls);
     state.context = nullptr;
     ++state.endCount;
+    ++m_impl->frameIndex;
     m_impl->worlds.ReleaseUnused();
 }
 
@@ -569,9 +757,26 @@ void Renderer3D::DrawSky(const SkyData& sky) {
     m_impl->skyData = sky;
 }
 
+void Renderer3D::DrawWind(const WindData& wind) {
+    SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
+    const float length = std::hypot(wind.direction.x, wind.direction.z);
+    const Vector2 along = length > 1e-6f ? Vector2{wind.direction.x, wind.direction.z} / length : Vector2{1.0f, 0.0f};
+    m_impl->state.wind = {along.x, along.y, std::max(wind.strength, 0.0f), wind.time};
+}
+
 void Renderer3D::DrawFog(const FogData& fog) {
     SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
     m_impl->state.fog = fog;
+}
+
+void Renderer3D::DrawIrradianceVolume(const IrradianceVolumeData& volume) {
+    SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
+    m_impl->volumeData = volume;
+}
+
+void Renderer3D::DrawPreviousFrame(const PreviousFrameData& frame) {
+    SPOT_ASSERT(m_impl->state.context, "Draw calls must come between Begin() and End()");
+    m_impl->previousFrame = frame;
 }
 
 void Renderer3D::DrawReflectionProbe(const ReflectionProbeData& probe) {
@@ -623,6 +828,10 @@ void Renderer3D::DrawModel(const Model& model, const Matrix4& transform) {
                      part.submesh);
         }
     }
+}
+
+void Renderer3D::UseProbesOf(const Renderer3D* source) {
+    m_impl->probeSource = source && source != this ? source->m_impl.get() : nullptr;
 }
 
 void Renderer3D::DrawWorld(const RenderWorld& world) {
@@ -681,6 +890,45 @@ void Renderer3D::DrawWorld(const RenderWorld& world) {
         command.instanceCount = batch.count;
         command.batch = static_cast<std::uint32_t>(&batch - cache->batches.data());
     }
+}
+
+MeshInstance MeshInstance::Make(const Matrix4& transform, const BoundingSphere& meshBounds, float minScreenSize,
+                                float maxScreenSize, float sway) {
+    const Vector4 center = transform * Vector4{meshBounds.center.x, meshBounds.center.y, meshBounds.center.z, 1.0f};
+    const auto& axes = transform.columns;
+    const float scale = std::sqrt(std::max({LengthSquared(Vector3{axes[0].x, axes[0].y, axes[0].z}),
+                                            LengthSquared(Vector3{axes[1].x, axes[1].y, axes[1].z}),
+                                            LengthSquared(Vector3{axes[2].x, axes[2].y, axes[2].z})}));
+    // How far it sways and the range of screen sizes go where skinned instances keep their skin, as render worlds'
+    // instances keep the range.
+    return {transform,
+            Detail::GetNormalMatrix(transform),
+            {0, std::bit_cast<std::uint32_t>(std::max(sway, 0.0f)), std::bit_cast<std::uint32_t>(minScreenSize),
+             std::bit_cast<std::uint32_t>(maxScreenSize)},
+            {center.x, center.y, center.z, meshBounds.radius * scale}};
+}
+
+void Renderer3D::DrawMeshInstances(const Mesh& mesh, const Material& material, const MeshInstancesDesc& instances) {
+    Detail::Renderer3DState& state = m_impl->state;
+    SPOT_ASSERT(state.context, "Draw calls must come between Begin() and End()");
+    if (!instances.buffer || instances.count == 0 ||
+        static_cast<std::size_t>(instances.first) + instances.count > instances.instances.size()) {
+        return;
+    }
+    // The same command as a batch of a render world kept on the GPU, whose instances the shaders cull themselves.
+    RenderMeshObject proxy;
+    if (!Detail::MakeMeshObject({.mesh = &mesh, .submesh = instances.submesh, .castsShadows = instances.castsShadows},
+                                proxy)) {
+        return;
+    }
+    proxy.bounds = instances.bounds;
+    proxy.levelCount = 1;
+    m_impl->meshes.AddCommand(proxy, material);
+    Detail::DrawCommand& command = state.commands.back();
+    command.instanceBuffer = instances.buffer;
+    command.instanceData = instances.instances.data();
+    command.instanceFirst = instances.first;
+    command.instanceCount = instances.count;
 }
 
 void Renderer3D::DrawSurface(CustomSurface& surface) {

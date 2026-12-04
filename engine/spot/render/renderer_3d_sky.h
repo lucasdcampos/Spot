@@ -27,7 +27,8 @@ public:
     bool IsLit() const { return m_lit; }
     // Fills the view behind everything with the sky.
     void Draw(RenderPass& pass, const SkyData& sky, const SkyLighting& lighting, const Matrix4& inverseViewProjection);
-    // Whether the sky has clouds to draw, making what they need the first time; called before the view's pass opens.
+    // Whether the sky has low clouds to draw, making what they and the thin layers above them, which the sky draws,
+    // need the first time; called before the view's pass opens.
     bool PrepareClouds(const SkyData& sky);
     // Draws the clouds over the opaque surfaces drawn so far, where each pixel's ray meets them first, from the camera
     // of the frame. The matrices are of its rotation and projection only, as the sky's.
@@ -45,9 +46,10 @@ public:
     // The captured light, or black, and the clouds' noise, or white, where the lit shaders read them.
     void Bind(RenderPass& pass) const;
     // The clouds' shadows as the lit shaders read them: their coverage, density, the altitude of the middle of their
-    // layer and their size; and their offset, how many clouds wide their noise is, and edge softness. A coverage of 0,
-    // without clouds, casts none.
-    std::array<Vector4, 2> GetCloudShadowUniforms(const SkyData* sky) const;
+    // layer and their size; their offset, how many clouds wide their noise is, and edge softness; and how heaped they
+    // are, how far they have changed, how overcast the sky is and how much light the thin layers above let through. A
+    // coverage of 0, without low clouds, casts no shade.
+    std::array<Vector4, 3> GetCloudShadowUniforms(const SkyData* sky) const;
 
     // The mip levels of the reflections, from a roughness of 0 to 1.
     static constexpr std::uint32_t ReflectionLevels = 5;
@@ -78,6 +80,8 @@ private:
     // sampler.
     std::unique_ptr<Texture> m_cloudNoise;
     std::unique_ptr<Sampler> m_cloudSampler;
+    // The noise of the thin layers high above them, made when a sky first has them.
+    std::unique_ptr<Texture> m_layerNoise;
 
     // The volume: its noise, the passes that march it and blend it with the frames before, at half the view's size,
     // and the pipeline that draws it into the view. The last two images take turns holding what is shown.

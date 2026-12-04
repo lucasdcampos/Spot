@@ -8,6 +8,11 @@ FetchContent_Declare(Catch2
 )
 FetchContent_MakeAvailable(Catch2)
 
+# Reusing a /Zi PCH copies its compiler PDB over the consumer's when the PCH changes. Objects that deliberately
+# skip the PCH may stay up to date but lose their type records in that copy, causing LNK1103 on incremental builds.
+# Embedded debug records keep each test object's types intact, including the PCH and the files that skip it.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>")
+
 # A precompiled header takes a few hundred megabytes in Debug, so the test programs, compiled alike, share one. A
 # target of its own makes it, so that building one program never waits for another.
 file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/precompiled_header.cpp CONTENT "")
@@ -24,6 +29,8 @@ add_executable(spot_tests
     asset_loader_tests.cpp
     audio_tests.cpp
     audio_scene_tests.cpp
+    voice_tests.cpp
+    media_network_tests.cpp
     cli_tests.cpp
     component_fault_tests.cpp
     component_requirement_tests.cpp
@@ -51,6 +58,7 @@ add_executable(spot_tests
     physics_query_tests.cpp
     physics_tests.cpp
     physics_3d_tests.cpp
+    terrain_tests.cpp
     physics_2d_tests.cpp
     model_data_tests.cpp
     model_instance_tests.cpp
@@ -124,7 +132,7 @@ target_precompile_headers(spot_tests REUSE_FROM spot_tests_precompiled_header)
 set_source_files_properties(core_reference_tests.cpp physics_3d_tests.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 
 # Each module header compiles on its own, in a file of its own.
-set(SPOT_MODULE_HEADERS core platform assets graphics render audio physics net animation particles scene runtime modules)
+set(SPOT_MODULE_HEADERS core platform assets graphics render audio voice physics net animation particles scene runtime modules)
 if(SPOT_SCRIPTING)
     list(APPEND SPOT_MODULE_HEADERS scripting)
 endif()
@@ -148,6 +156,34 @@ add_dependencies(spot_tests spot_player)
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
+
+if(WIN32)
+    find_program(spot_powershell NAMES pwsh powershell REQUIRED)
+    add_test(NAME "Run wrapper builds the editor before launching it"
+        COMMAND ${CMAKE_COMMAND}
+            "-DRUN_SCRIPT=${PROJECT_SOURCE_DIR}/run.ps1"
+            "-DPOWERSHELL=${spot_powershell}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_wrapper_test.cmake")
+    add_test(NAME "Runtime DLLs refresh without relinking the executable"
+        COMMAND ${CMAKE_COMMAND}
+            "-DSPOT_SOURCE_DIRECTORY=${PROJECT_SOURCE_DIR}"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DPLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DTOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DINSTANCE=${CMAKE_GENERATOR_INSTANCE}"
+            "-DCOMPILER=${CMAKE_CXX_COMPILER}"
+            "-DCONFIGURATION=$<CONFIG>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/runtime_dlls_test.cmake")
+    set_tests_properties("Runtime DLLs refresh without relinking the executable" PROPERTIES TIMEOUT 120)
+else()
+    add_test(NAME "Run wrapper builds the editor before launching it"
+        COMMAND ${CMAKE_COMMAND}
+            "-DRUN_SCRIPT=${PROJECT_SOURCE_DIR}/run.sh"
+            "-DTEST_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/run_wrapper_test.cmake")
+endif()
+
 add_executable(spot_script_asset_tests script_asset_tests.cpp)
 target_link_libraries(spot_script_asset_tests PRIVATE spot::import spot::spot Catch2::Catch2WithMain)
 spot_set_compile_options(spot_script_asset_tests)
@@ -242,6 +278,7 @@ spot_add_shaders(spot_gpu_tests
     shaders/indirect_arguments.comp.hlsl
     shaders/quad.vert.hlsl
     shaders/solid.frag.hlsl
+    shaders/specular_filter.frag.hlsl
     shaders/surface.frag.hlsl
     shaders/surface.vert.hlsl
     shaders/surface_depth.frag.hlsl

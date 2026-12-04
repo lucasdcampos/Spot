@@ -1,4 +1,9 @@
 #include "sky.hlsl"
+#include "clouds.hlsl"
+
+// render/cloud_noise.h tells what each channel holds: the noise of the thin layers of clouds high in the sky.
+Texture2D<float4> layerNoise : register(t2, space2);
+SamplerState layerSampler : register(s2, space2);
 
 struct Input {
     float4 position : SV_Position;
@@ -22,17 +27,134 @@ static const float HaloBrightness = 0.5;
 static const float HorizonFade = 0.08;
 
 // The light from the direction, as the sky lights the scene with it, and as GetSkyLighting() says on the CPU. There is
-// no sun, which the scene's directional light already is, nor fog, which surfaces get on their own.
+// no sun, which the scene's directional light already is, nor fog, which surfaces get on their own. Clouds moving
+// every frame are left out, but as they cover the sky, the light from above turns to the gray of their bases.
 float3 GetCapturedLight(float3 direction, float3 toSun) {
     float3 transmittance;
     const float3 level = float3(direction.x, 0.0, direction.z);
     const float3 horizon = dot(level, level) > 1e-8 ? normalize(level) : float3(1.0, 0.0, 0.0);
     const float3 air = GetSkyLight(direction.y >= 0.0 ? direction : horizon, toSun, transmittance);
-    float3 light = air;
+    float3 light = lerp(air, overcast.rgb, overcast.a * smoothstep(-0.1, 0.15, direction.y));
     if (direction.y < 0.0) {
-        light = lerp(air, groundColor.rgb * groundLight.rgb, 1.0 - exp(direction.y / HorizonFade));
+        light = lerp(light, groundColor.rgb * groundLight.rgb, 1.0 - exp(direction.y / HorizonFade));
     }
     return light * capture.y;
+}
+
+// The thin layers of clouds: how many meters their noise spans, cirrus' along the wind and across it, and how much
+// light they take where they are thickest, seen straight up.
+static const float2 CirrusTile = float2(24000.0, 7000.0);
+static const float AltocumulusTile = 11000.0;
+static const float CirrusDepth = 0.7;
+static const float AltocumulusDepth = 5.0;
+// How much faster than the low clouds the wind carries them, as winds strengthen with height.
+static const float AltocumulusWind = 1.15;
+static const float CirrusWind = 1.4;
+
+// The distance from the camera, under the layer at the altitude, along the ray to where it meets it; negative when it
+// does not, as for a camera above it.
+float GetThinLayerDistance(float altitude, float mu) {
+    const float height = view.y;
+    if (height >= altitude) {
+        return -1.0;
+    }
+    const float b = (PlanetRadiusMeters + height) * mu;
+    const float c = (height - altitude) * (2.0 * PlanetRadiusMeters + height + altitude);
+    return -c / (b + sqrt(max(b * b - c, 0.0)));
+}
+
+// Where a point of a thin layer lies on its noise: along the wind and across it, in tiles.
+float2 ToLayerUv(float2 position, float2 tile) {
+    const float2 wind = layers.zw;
+    return float2(dot(position, wind), dot(position, float2(-wind.y, wind.x))) / tile;
+}
+
+// A thin layer seen through the air in front of it: the light it scatters toward the viewer, its opacity in w, both
+// before the exposure. Most of the sky's blue comes from the air below it, which stays in front of it, and its light
+// crosses that air, which dims and reddens it toward the horizon.
+float4 SeeThinLayer(float3 cloudLight, float opticalDepth, float altitude, float3 transmittance) {
+    const float opacity = 1.0 - exp(-opticalDepth);
+    const float below = 1.0 - exp(-altitude * 0.001 / RayleighHeight);
+    return float4(cloudLight * pow(max(transmittance, 1e-4), below) * opacity, opacity);
+}
+
+// Streaks of ice, high up, drawn out along the wind, in patches that come and go; where they spread they join into a
+// faint veil. Ice scatters light forward more than water does, so they glow around the sun.
+float4 GetCirrus(float3 direction, float3 toLight, float3 transmittance) {
+    const float altitude = layerPlacement.y;
+    const float distance = GetThinLayerDistance(altitude, direction.y);
+    const float2 position = view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * CirrusWind;
+    const float2 uv = ToLayerUv(position, CirrusTile);
+    const float2 dx = ddx(uv);
+    const float2 dy = ddy(uv);
+    const float coverage = layers.y;
+    if (coverage <= 0.0 || distance <= 0.0) {
+        return 0.0;
+    }
+    const float patches = layerNoise.SampleGrad(layerSampler, uv * 0.31 + 0.5, dx * 0.31, dy * 0.31).a;
+    const float presence = smoothstep(1.0 - coverage * 1.2, 1.4 - coverage * 1.2, patches);
+    // Soft tufts, longer along the wind than across, which strands fill, bent into hooks and curls by the wind's
+    // eddies, and between them a faint veil where they spread.
+    const float2 stretch = float2(1.3, 1.6);
+    const float tufts = layerNoise.SampleGrad(layerSampler, uv * stretch + 0.13, dx * stretch, dy * stretch).b;
+    const float2 bend = float2(0.02, 0.12) * (tufts - 0.5) + float2(0.0, 0.05) * (patches - 0.5);
+    const float4 noise = layerNoise.SampleGrad(layerSampler, uv + bend, dx, dy);
+    const float tuft = smoothstep(0.4, 0.95, tufts);
+    const float strands = lerp(0.25, 1.0, smoothstep(0.3, 0.95, noise.r));
+    const float veil = smoothstep(0.4, 1.0, noise.b) * coverage * coverage;
+    const float layerCos = abs((PlanetRadiusMeters + view.y) * direction.y + distance) /
+                           (PlanetRadiusMeters + altitude);
+    const float depth = CirrusDepth * presence * (tuft * tuft * strands + 0.25 * veil) / max(layerCos, 0.25);
+    const float cosAngle = dot(direction, toLight);
+    const float phase = min(lerp(GetPhase(cosAngle, 0.15), GetPhase(cosAngle, 0.8), 0.35), 12.0);
+    const float3 light = highLight.rgb * (0.25 + 0.3 * phase) + skylight.rgb * 0.45;
+    // Far away they fade into the haze, as the low clouds do.
+    const float haze = exp(-distance * max(settings.y, 0.05) / (HazeDistance * 4.0));
+    return SeeThinLayer(cloudColor.rgb * light, depth, altitude, transmittance) * haze;
+}
+
+// Small puffs at mid levels, in rows across the wind, in patches; as they spread they join into a gray veil that the
+// sun shows through as through frosted glass. A puff toward the light shades the one behind it.
+float4 GetAltocumulus(float3 direction, float3 toLight, float3 transmittance) {
+    const float altitude = layerPlacement.x;
+    const float distance = GetThinLayerDistance(altitude, direction.y);
+    const float2 position = view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * AltocumulusWind;
+    const float2 uv = ToLayerUv(position, AltocumulusTile);
+    const float2 dx = ddx(uv);
+    const float2 dy = ddy(uv);
+    const float coverage = layers.x;
+    if (coverage <= 0.0 || distance <= 0.0) {
+        return 0.0;
+    }
+    const float2 drift = float2(0.7, -0.4) * volume.w * cloudMotion.z * cloudShape.w / AltocumulusTile;
+    const float patches =
+        layerNoise.SampleGrad(layerSampler, uv * 0.11 + drift * 0.11 + 0.25, dx * 0.11, dy * 0.11).a;
+    const float presence = smoothstep(1.0 - coverage * 1.15, 1.3 - coverage * 1.15, patches);
+    if (presence <= 0.0) {
+        return 0.0;
+    }
+    const float4 noise = layerNoise.SampleGrad(layerSampler, uv + drift, dx, dy);
+    // Where a pixel spans many puffs, it shows their average, which does not shimmer.
+    const float far = smoothstep(0.008, 0.04, max(length(dx), length(dy)));
+    // Puffs of every size, larger where the veil's noise is high, so they do not line up as a grid.
+    const float threshold = 1.0 - presence * lerp(0.55, 1.0, coverage) + (0.5 - noise.b) * 0.2;
+    const float puff = lerp(smoothstep(threshold, threshold + 0.5, noise.g), presence * 0.5, far);
+    const float sheet = smoothstep(0.45, 1.0, coverage) * presence * lerp(0.5, 1.0, noise.b);
+    const float thickness = max(puff, sheet);
+    const float layerCos = abs((PlanetRadiusMeters + view.y) * direction.y + distance) /
+                           (PlanetRadiusMeters + altitude);
+    const float depth = AltocumulusDepth * thickness / max(layerCos, 0.1);
+    // The puff a little toward the light, about a third of one away.
+    const float2 toward = ToLayerUv(toLight.xz, AltocumulusTile) * (100.0 / max(length(toLight.xz), 0.2));
+    const float shading = layerNoise.SampleGrad(layerSampler, uv + drift + toward * 0.35, dx, dy).g;
+    const float shade = max(lerp(smoothstep(threshold, threshold + 0.5, shading), presence * 0.5, far), sheet);
+    const float lightDepth = AltocumulusDepth * (0.5 * thickness + 0.8 * shade) / max(toLight.y, 0.15);
+    const float cosAngle = dot(direction, toLight);
+    const float3 ground = groundColor.rgb * groundLight.rgb;
+    const float3 light =
+        midLight.rgb * (GetScattering(lightDepth, cosAngle) + 0.08) + skylight.rgb * 0.6 + ground * 0.2;
+    const float haze = exp(-distance * max(settings.y, 0.05) / (HazeDistance * 2.0));
+    return SeeThinLayer(cloudColor.rgb * light, depth, altitude, transmittance) * haze;
 }
 
 // Hashes from 0 to 1 made only of arithmetic, so every backend gives the same ones.
@@ -156,10 +278,25 @@ float4 main(Input input) : SV_Target0 {
                                HaloBrightness / (1.0 + glowDistance * glowDistance / 16.0));
     }
 
+    const float3 level = float3(direction.x, 0.0, direction.z);
+    const float3 horizon = dot(level, level) > 1e-8 ? normalize(level) : float3(1.0, 0.0, 0.0);
+    const float3 skyLight = GetSkyLight(direction.y >= 0.0 ? direction : horizon, toSun, transmittance);
+
+    // The thin layers of clouds, the higher behind the lower, in front of what lies beyond the air, and behind most
+    // of it, which is below them. Worked out for every pixel, so their noise filters by its derivatives everywhere.
+    const float3 toLight = toCloudLight.xyz;
+    const float4 cirrus = GetCirrus(direction, toLight, transmittance);
+    const float4 altocumulus = GetAltocumulus(direction, toLight, transmittance);
+    const float aboveHorizon = direction.y >= 0.0 ? 1.0 : 0.0;
+    const float4 clouds = (altocumulus + cirrus * (1.0 - altocumulus.a)) * aboveHorizon;
+    const float beyond = (cirrus.a * exp(-layerPlacement.y * 0.001 / RayleighHeight) * (1.0 - altocumulus.a) +
+                          altocumulus.a * exp(-layerPlacement.x * 0.001 / RayleighHeight)) *
+                         aboveHorizon;
+
     if (direction.y >= 0.0) {
-        float3 light = GetSkyLight(direction, toSun, transmittance) + glow;
+        float3 light = skyLight * (1.0 - beyond) + glow + clouds.rgb;
         // Stars and the moon come out once the sun has set, as the twilight darkens, dimmed by the air in front of
-        // them.
+        // them and hidden by clouds.
         const float night = sunDirection.w > 0.5 ? saturate((-0.035 - toSun.y) / 0.15) : 1.0;
         if (night > 0.0) {
             float disc = 0.0;
@@ -167,27 +304,25 @@ float4 main(Input input) : SV_Target0 {
             if (sunDirection.w > 0.5) {
                 moonLight = GetMoon(direction, -toSun, disc);
             }
-            light += (GetStars(direction) * (1.0 - disc) + moonLight) * night * transmittance;
+            light += (GetStars(direction) * (1.0 - disc) + moonLight) * night * transmittance * (1.0 - clouds.a);
         }
         color = Expose(light);
     } else {
         // The ground fades in below the horizon out of the haze there, so the two meet without a line.
-        const float3 level = float3(direction.x, 0.0, direction.z);
-        const float3 horizon = dot(level, level) > 1e-8 ? normalize(level) : float3(1.0, 0.0, 0.0);
-        const float3 haze = Expose(GetSkyLight(horizon, toSun, transmittance) + glow);
+        const float3 haze = Expose(skyLight + glow);
         const float3 ground = groundColor.rgb * groundLight.rgb;
         color = lerp(haze, ground, 1.0 - exp(direction.y / HorizonFade));
     }
 
     // The disc, with an edge as wide as a pixel, over the sky in front of it. Its light is what crossed the air, so it
-    // reddens and fades as the sun sets.
+    // reddens and fades as the sun sets, and the thin clouds in front of it dim it.
     const float brightest = max(max(sunLight.r, sunLight.g), sunLight.b);
     const float fromCenter = length(direction - toSun) / max(sunRadius, 1e-6);
     // Outside the branch, where every pixel around takes part in the derivative. A disc only a few pixels wide keeps
     // its middle solid.
     const float edge = clamp(fwidth(fromCenter) * 1.5, 1e-3, 0.5);
     if (hasSun && direction.y >= 0.0 && brightest > 0.0 && fromCenter < 1.5) {
-        const float disc = 1.0 - smoothstep(1.0 - edge, 1.0, fromCenter);
+        const float disc = (1.0 - smoothstep(1.0 - edge, 1.0, fromCenter)) * (1.0 - clouds.a);
         const float mu = sqrt(saturate(1.0 - fromCenter * fromCenter));
         const float3 limb = (1.0 - SunLimbDarkening * (1.0 - mu)) / (1.0 - SunLimbDarkening / 3.0);
         if (hdr) {

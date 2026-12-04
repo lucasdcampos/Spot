@@ -245,6 +245,9 @@ public:
     // Entities go in the order they were created, components in the order they were added, and systems by their
     // order. Components added while it runs may have to wait for the next Update() to start.
     void Update(float deltaTime);
+    // Starts pending components within a frame budget, without advancing simulation. True once active components
+    // have started; individual hooks remain indivisible. Used before rendering a scene behind a loading screen.
+    bool Warmup(double budgetMilliseconds = 4.0);
 
     // Calls the systems' OnBeforeRender(). Whatever draws the scene calls it once per frame it is drawn, before
     // drawing it; the application does for its scenes.
@@ -428,7 +431,7 @@ private:
     void RemoveFromList(HookList list, Component& component);
     void CompactHookLists();
     // Starts the components due to, as Update() does first.
-    void StartComponents();
+    bool StartComponents(double budgetMilliseconds = -1.0);
     // Calls the update hook for the active components of the list, leaving out types found not to override it.
     template <typename F>
     void RunHook(HookList list, Detail::ComponentHook hook, std::string_view name, F&& call);

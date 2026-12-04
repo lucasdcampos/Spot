@@ -47,7 +47,7 @@ struct GradingSettings {
 };
 
 struct TonemapSettings {
-    TonemapOperator op = TonemapOperator::Aces;
+    TonemapOperator op = TonemapOperator::AgX;
     // Multiplies the light before the curve: 2 is one stop brighter.
     float exposure = 1.0f;
     // Adds noise of under a step of 8 bits, which hides the banding of smooth gradients.
@@ -62,10 +62,11 @@ public:
     static std::unique_ptr<Tonemapper> Create(GraphicsDevice& device, TextureFormat targetFormat);
 
     // Draws the HDR texture into the pass's target, which it covers, with the glow of Bloom added or mixed in as its
-    // settings say, and graded.
+    // settings say, and graded. An HDR texture smaller than the target, as at a render scale under 1, is filtered.
     void Draw(RenderPass& pass, const Texture& hdr, const TonemapSettings& settings,
               const GradingSettings& grading = {}, const Texture* bloom = nullptr,
-              const BloomSettings& bloomSettings = {}) const;
+              const BloomSettings& bloomSettings = {}, const Texture* automaticExposure = nullptr,
+              bool filtered = false) const;
 
 private:
     Tonemapper() = default;
@@ -73,9 +74,11 @@ private:
     std::unique_ptr<FullscreenPass> m_pass;
     std::unique_ptr<Sampler> m_sampler;
     std::unique_ptr<Sampler> m_bloomSampler;
+    std::unique_ptr<Sampler> m_scaledSampler;
     std::unique_ptr<Sampler> m_lutSampler;
     // Added when there is no bloom.
     std::unique_ptr<Texture> m_black;
+    std::unique_ptr<Texture> m_unitExposure;
 };
 
 // A LUT that changes nothing, in the strip format GradingSettings::lut takes, for grading in an image editor.

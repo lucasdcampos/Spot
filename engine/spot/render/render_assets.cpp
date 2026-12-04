@@ -92,8 +92,16 @@ void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
                          .alphaMode = material.alphaMode,
                          .alphaCutoff = material.alphaCutoff,
                          .doubleSided = material.doubleSided,
+                         .transmission = material.transmission,
+                         .clearcoat = material.clearcoat,
+                         .clearcoatRoughness = material.clearcoatRoughness,
+                         .detailNormalScale = material.detailNormalScale,
+                         .detailNormalSize = material.detailNormalSize,
+                         .macroVariation = material.macroVariation,
+                         .crownOcclusion = material.crownOcclusion,
                          .worldTextureSize = material.worldTextureSize,
-                         .nearestFiltering = material.nearestFiltering});
+                         .nearestFiltering = material.nearestFiltering,
+                         .decal = material.decal});
         });
     materialLoader.references = [](const void* data) {
         return MaterialReferences(*static_cast<const MaterialSource*>(data));

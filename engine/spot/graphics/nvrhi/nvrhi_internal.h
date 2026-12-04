@@ -151,6 +151,7 @@ struct NvrhiComputePipeline final : ComputePipeline::Impl {
 constexpr std::size_t MaxStageTextures = 16;
 constexpr std::size_t MaxStageStorageBuffers = 8;
 constexpr std::size_t MaxStageUniforms = 4;
+constexpr std::size_t NvrhiFramesInFlight = 2;
 
 class NvrhiContext final : public RenderContext::Impl {
 public:
@@ -187,7 +188,7 @@ public:
     // The vertex, fragment and compute stages.
     static constexpr std::size_t ComputeStage = 2;
     std::array<StageBindings, 3> stages;
-    // Writes uniforms into a volatile constant buffer of the stage's slot, grown when they outgrow it.
+    // Writes uniforms into reusable chunks owned by the fenced frame slot.
     void PushUniforms(std::size_t stage, std::uint32_t slot, const void* data, std::uint32_t size);
     // Binding sets and framebuffers made for draws, kept while they are used and let go a few frames after.
     nvrhi::IBindingSet* GetBindingSet(nvrhi::IBindingLayout* layout, const nvrhi::BindingSetDesc& desc);
@@ -206,6 +207,17 @@ public:
     void Release();
 
 private:
+    struct UniformChunk {
+        nvrhi::BufferHandle buffer;
+        std::uint32_t writes = 0;
+    };
+    struct UniformArena {
+        std::vector<UniformChunk> chunks;
+        std::size_t current = 0;
+    };
+    // The device waits for this frame slot before recording into it again, so every chunk can use its whole ring.
+    std::array<std::array<std::array<UniformArena, MaxStageUniforms>, 3>, NvrhiFramesInFlight> m_uniformFrames;
+
     struct CachedBindingSet {
         nvrhi::BindingSetHandle handle;
         std::uint64_t lastUsed = 0;
@@ -302,7 +314,7 @@ private:
     nvrhi::IDevice* m_device;
     NvrhiContext m_context;
     // A query per frame in flight, so a frame waits for the GPU to finish the one that used its slot before.
-    static constexpr std::size_t FramesInFlight = 2;
+    static constexpr std::size_t FramesInFlight = NvrhiFramesInFlight;
     std::array<nvrhi::EventQueryHandle, FramesInFlight> m_frameQueries;
     std::array<bool, FramesInFlight> m_frameQueried = {};
     std::size_t m_frameSlot = 0;

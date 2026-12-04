@@ -1,9 +1,13 @@
+#include "wind.hlsl"
+
 cbuffer Frame : register(b0, space1) {
     float4x4 viewProjection;
     // The planes of the view, which batches culled here test their instances' bounds against.
     float4 cullPlanes[6];
     // Where the camera that picks levels of detail is, and how it sizes things (see InSizeRange()).
     float4 lodView;
+    // Its direction along X and Z, its strength and its gusts' phase, which sway instances that sway (GetWindSway()).
+    float4 wind;
 };
 
 struct Instance {
@@ -69,6 +73,8 @@ struct Output {
     float3 textureAxisX : TEXCOORD6;
     float3 textureAxisY : TEXCOORD7;
     float3 textureAxisZ : TEXCOORD8;
+    // The instance's bounds in the world, for crown occlusion (see mesh_input.hlsl).
+    float4 bounds : TEXCOORD9;
 };
 
 // Projected textures come from the world, or, when the normal matrix's last column says so, from the mesh's own space
@@ -109,6 +115,7 @@ Output main(Input input, uint instanceId : SV_InstanceID) {
     // The depth prepass draws with this shader too, and the view's pass then tests for the very same depth: precise
     // keeps compilers from fusing these steps differently in the two pipelines.
     precise float4 worldPosition = mul(model, float4(input.position, 1.0));
+    worldPosition.xyz += GetWindSway(input.position, model, asfloat(instance.skin.y), wind);
     precise float4 position = mul(viewProjection, worldPosition);
     output.position = position;
     output.worldPosition = worldPosition.xyz;
@@ -117,5 +124,6 @@ Output main(Input input, uint instanceId : SV_InstanceID) {
     // Tangents follow the surface, so the model matrix itself turns them.
     output.tangent = float4(mul(model, float4(input.tangent.xyz, 0.0)).xyz, input.tangent.w * normalMatrix[3][3]);
     SetTextureSpace(output, model, normalMatrix, input.position, input.normal);
+    output.bounds = instance.bounds;
     return output;
 }

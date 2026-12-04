@@ -505,6 +505,7 @@ ImVec4 GetTypeColor(AssetType type, std::string_view path) {
         return SourceAccent;
     case AssetType::SpriteAtlas:
     case AssetType::Texture:
+    case AssetType::Heightmap:
         return TextureAccent;
     case AssetType::Mesh:
         return MeshAccent;
@@ -579,6 +580,7 @@ void DrawAsset(ImDrawList* drawList, ImVec2 min, float size, AssetType type, std
     }
     case AssetType::SpriteAtlas:
     case AssetType::Texture:
+    case AssetType::Heightmap:
         DrawTexture(drawList, min, size);
         return;
     case AssetType::Mesh:

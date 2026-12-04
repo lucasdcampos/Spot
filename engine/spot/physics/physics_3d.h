@@ -11,6 +11,8 @@
 
 namespace Spot {
 
+struct Heightmap;
+
 enum class BodyId3D : std::uint32_t { Invalid = 0xffffffff };
 enum class CharacterId3D : std::uint32_t { Invalid = 0xffffffff };
 enum class JointId3D : std::uint32_t { Invalid = 0xffffffff };
@@ -78,6 +80,8 @@ enum class ShapeKind3D {
     Mesh,
     // The smallest convex shape around the mesh's vertices, which any body can have.
     ConvexHull,
+    // A heightmap's surface, its first sample at the shape's center, which only static bodies can have.
+    HeightField,
 };
 
 // A shape in the space of its body, already scaled. Backends keep shapes that are too small to simulate at a minimum
@@ -95,6 +99,10 @@ struct Shape3D {
     // it while the mesh lives.
     std::shared_ptr<const MeshData> mesh = {};
     Vector3 meshScale = {1.0f, 1.0f, 1.0f};
+    // Height fields only: spanning size.x along X and size.z along Z, and size.y up for samples at their highest, as a
+    // terrain draws it. Backends build a shape once per heightmap and size and reuse it while the heightmap lives.
+    std::shared_ptr<const Heightmap> heightmap = {};
+    Vector3 heightFieldSize = {};
 
     bool operator==(const Shape3D&) const = default;
 };

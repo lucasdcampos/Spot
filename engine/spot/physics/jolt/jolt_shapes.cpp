@@ -1,11 +1,13 @@
 #include "spot/physics/jolt/jolt_shapes.h"
 
+#include "spot/assets/heightmap.h"
 #include "spot/core/debug/log.h"
 
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/EmptyShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
@@ -49,7 +51,54 @@ JPH::RefConst<JPH::Shape> BuildMeshShape(const MeshData& mesh, bool convex) {
     return result.Get();
 }
 
+// Jolt's height fields are square, of a multiple of their blocks along each side: grids of other sides are padded with
+// samples that collide with nothing.
+JPH::RefConst<JPH::Shape> BuildHeightFieldShape(const Heightmap& heightmap, Vector3 size) {
+    constexpr std::uint32_t BlockSize = 4;
+    const std::uint32_t side =
+        std::max((std::max(heightmap.columns, heightmap.rows) + BlockSize - 1) / BlockSize * BlockSize, 2 * BlockSize);
+    std::vector<float> samples(static_cast<std::size_t>(side) * side,
+                               JPH::HeightFieldShapeConstants::cNoCollisionValue);
+    for (std::uint32_t z = 0; z < heightmap.rows; ++z) {
+        for (std::uint32_t x = 0; x < heightmap.columns; ++x) {
+            samples[static_cast<std::size_t>(z) * side + x] = heightmap.GetSample(x, z);
+        }
+    }
+    JPH::HeightFieldShapeSettings settings(samples.data(), JPH::Vec3::sZero(),
+                                           JPH::Vec3(size.x / static_cast<float>(heightmap.columns - 1), size.y,
+                                                     size.z / static_cast<float>(heightmap.rows - 1)),
+                                           side);
+    settings.mBlockSize = BlockSize;
+    // Within a centimeter of the heights drawn.
+    settings.mBitsPerSample = settings.CalculateBitsPerSampleForError(0.01f / std::max(size.y, 0.01f));
+    const JPH::ShapeSettings::ShapeResult result = settings.Create();
+    if (result.HasError()) {
+        Log::GetEngineLogger().Error("Could not build a height field from a heightmap of {} by {} samples: {}",
+                                     heightmap.columns, heightmap.rows, result.GetError().c_str());
+        return nullptr;
+    }
+    return result.Get();
+}
+
 } // namespace
+
+JPH::RefConst<JPH::Shape> MeshShapeCache::GetHeightField(const std::shared_ptr<const Heightmap>& heightmap,
+                                                         Vector3 size) {
+    if (!heightmap || !heightmap->IsValid() || size.x <= 0.0f || size.z <= 0.0f) {
+        return nullptr;
+    }
+    std::erase_if(m_heightFields, [](const HeightField& field) { return field.heightmap.expired(); });
+    for (const HeightField& field : m_heightFields) {
+        if (field.heightmap.lock() == heightmap && field.size == size) {
+            return field.shape;
+        }
+    }
+    JPH::RefConst<JPH::Shape> shape = BuildHeightFieldShape(*heightmap, size);
+    if (shape) {
+        m_heightFields.push_back({heightmap, size, shape});
+    }
+    return shape;
+}
 
 JPH::RefConst<JPH::Shape> MeshShapeCache::Get(const std::shared_ptr<const MeshData>& mesh, bool convex) {
     if (!mesh) {
@@ -81,6 +130,10 @@ JPH::RefConst<JPH::Shape> CreateShape(const Shape3D& shape, MeshShapeCache& mesh
             return built;
         }
         return new JPH::ScaledShape(built, built->MakeScaleValid(scale));
+    }
+    case ShapeKind3D::HeightField: {
+        JPH::RefConst<JPH::Shape> built = meshes.GetHeightField(shape.heightmap, shape.heightFieldSize);
+        return built ? built : JPH::RefConst<JPH::Shape>(new JPH::EmptyShape());
     }
     case ShapeKind3D::Box: {
         const JPH::Vec3 halfExtents = JPH::Vec3::sMax(ToJolt(shape.halfExtents), JPH::Vec3::sReplicate(MinShapeSize));

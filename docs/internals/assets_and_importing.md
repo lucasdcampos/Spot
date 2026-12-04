@@ -7,6 +7,13 @@ made from the sources, which is all a shipped game loads. Importing is for tools
 
 ## Source assets and `.meta` files
 
+Background preload tasks can be finalized with `AdvancePreload(task, budgetMilliseconds)` over successive frames.
+It never waits for worker decoding; completed assets stay owned by the task until released. A zero budget processes
+at most one prepared asset, while a normal budget bounds a batch between indivisible resource creations. Scene ids
+are traversed only when explicitly requested as preload roots: references to restart/menu/next scenes identify
+destinations and do not bring those scenes' assets into memory. This also prevents a menu reference from recursively
+preloading an entire game before its first frame.
+
 Every source asset has a `.meta` file beside it, committed with it. It holds the asset's `AssetId`, which never
 changes, and its import settings. References between assets and from scenes go through ids, so files can be moved
 and renamed without breaking anything. Never edit ids in `.meta` files by hand.
@@ -23,6 +30,7 @@ Files are recognized by extension (`GetSourceAssetType()` in `engine/spot/assets
 | Scene | `.scene` (JSON) |
 | Prefab | `.prefab` (one entity tree in scene JSON) |
 | Script | `.luau` (UTF-8 source text) |
+| Heightmap | `.r16` (square grids of little-endian 16-bit samples; see [Terrain](terrain.md)) |
 
 Folders whose name starts with `.` are skipped. A source can make sub-assets, such as a model's meshes and materials,
 which get ids of their own under a key that names the part (`models/house.glb#Roof`).
@@ -70,6 +78,21 @@ embedded images are compressed the same way. The block encoder is `stb_dxt`
 (`engine/spot/import/importers/texture_compression.cpp`). Averaging alpha makes cutouts such as leaves thin out in the
 smaller levels, as their gaps blend in and sink below the cutoff; `keepAlphaCoverage` scales each level's alpha so as
 much of it stays at half alpha or more as in the full image, and foliage keeps its density from afar.
+
+An ORM image can set `roughnessNormalImage` to a normal-image path relative to itself. The texture importer tracks
+that dependency and builds normal-aware mipmaps: green averages roughness to the fourth power, and alpha stores
+the square root of the variance derived from averaged unit normals. Raw moments propagate through the mip chain
+so variance is counted once, including odd dimensions and normal images of a different resolution. This replaces
+the ORM's unused alpha and forces linear sampling. Compression uses BC3 to retain it; uncompressed imports and
+decompression fallbacks preserve every authored level. The texture's `normalVariance` flag identifies this encoding,
+so existing textures keep their original interpretation. Models automatically create a filtered ORM sub-asset for
+each distinct ORM/normal image pair; shared roughness with different normals remains separate, while the original
+image stays available for occlusion and extraction. Model importer version 17 enables these pairs by default.
+Version 19 also imports scalar `KHR_materials_clearcoat` factors and thin-sheet transmission from material
+`extras.spot.transmission`. Material importer version 9 stores these layers, projected detail normals and macro
+variation. The six new floats form an optional binary tail, so old cooked materials retain projection/filtering
+and default to no added layers; incomplete tails are rejected. These versions also invalidate the intermediate
+18/8 layout, which placed the layers before projection. Direct `Model::Create` copies the same layer factors.
 
 ## Loading imported assets
 

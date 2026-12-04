@@ -15,9 +15,14 @@ How to make games with Spot. Start with [Getting started](getting_started/instal
 | Page | What it covers |
 |---|---|
 | [Mirrors](guides/mirrors.md) | Placing flat mirrors and limiting the cost of their reflections |
+| [Realistic materials](guides/materials.md) | Linear ORM data, normal-aware roughness mipmaps and material factors |
+| [Terrain](guides/terrain.md) | Ground from a heightmap: importing it, its layers, colliding with it and growing plants on it |
+| [Sky, clouds and weather](guides/sky_and_weather.md) | The sky, the kinds and layers of clouds, and weather that turns a clear sky overcast and back |
+| [Exposure and post-processing](guides/post_processing.md) | Automatic metering, adaptation, fixed exposure and restrained grading |
 | [Scripting](guides/scripting.md) | How scripts run: hooks, fields, finding entities, events, coroutines and writing scripts in your own editor |
 | [Characters and animations](guides/characters_and_animations.md) | Importing characters and their animations from FBX or glTF files, such as Mixamo's, with their materials |
 | [Multiplayer](guides/multiplayer.md) | Networked objects, who decides what, messages, hosting and joining, and testing over a bad network |
+| [Voice chat](guides/voice.md) | Pluggable capture and decoding, per-speaker playback and media transport |
 
 ## Reference
 

@@ -31,6 +31,9 @@ struct Camera3D {
     PixelPerfectSettings pixelPerfect = {};
     // Off-axis views, such as a mirror whose near plane is its surface.
     std::optional<Matrix4> projectionOverride;
+    // Moves the projected image by a fraction of a pixel, +x right and +y down, which temporal antialiasing changes
+    // every frame so that successive frames sample within each pixel. Applied over the override too.
+    Vector2 jitter = {};
 
     // Turns the camera toward the target, keeping the up direction as close to up as it allows.
     void LookAt(Vector3 target, Vector3 up = {0.0f, 1.0f, 0.0f});
@@ -42,6 +45,8 @@ struct Camera3D {
     Matrix4 GetView() const;
     // The view size only sets the aspect ratio, so it can be in pixels or points.
     Matrix4 GetProjection(Vector2 viewSize) const;
+    // Without the jitter, as the image is meant to be seen once temporal antialiasing has resolved it.
+    Matrix4 GetUnjitteredProjection(Vector2 viewSize) const;
     Matrix4 GetViewProjection(Vector2 viewSize) const;
 };
 

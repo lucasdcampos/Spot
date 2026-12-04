@@ -39,7 +39,7 @@ public:
     AudioCapture& operator=(const AudioCapture&) = delete;
 
     // Records until Stop(), dropping what was recorded and not read before. False, after logging why, when there is
-    // no device to record from; a manual capture always starts.
+    // no device to record from or capture is disabled; an enabled manual capture always starts.
     bool Start();
     void Stop();
     bool IsCapturing() const { return m_capturing; }

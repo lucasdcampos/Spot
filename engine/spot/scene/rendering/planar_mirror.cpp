@@ -55,6 +55,8 @@ Camera3D PlanarMirror::GetReflectionCamera(const Camera3D& viewer) const {
     camera.cullingMask = reflectionMask;
     camera.orthographic = false;
     camera.pixelPerfect.enabled = false;
+    // The mirror's texture is resolved by the viewer's temporal antialiasing where it shows.
+    camera.jitter = {};
     camera.nearPlane = std::max(distance, 0.01f);
     camera.farPlane = std::max(viewer.farPlane, camera.nearPlane + 1);
     const Matrix4 world = transform.GetWorldMatrix();

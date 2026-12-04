@@ -28,12 +28,7 @@ namespace Spot::Detail {
 using MaterialTextures = std::array<const Texture*, 5>;
 
 // As the mesh shaders read each instance.
-struct InstanceData {
-    Matrix4 model;
-    Matrix4 normalMatrix;
-    std::array<std::uint32_t, 4> skin;
-    Vector4 bounds;
-};
+using InstanceData = MeshInstance;
 
 struct DrawCommand {
     const Mesh* mesh;
@@ -48,6 +43,15 @@ struct DrawCommand {
     AlphaMode alphaMode;
     float alphaCutoff;
     bool doubleSided;
+    // Light through the thin surface, a lacquer layer and its roughness, a finer world-projected normal sample and
+    // a slow albedo variation; see Material.
+    float transmission;
+    float clearcoat;
+    float clearcoatRoughness;
+    float detailNormalScale;
+    float detailNormalSize;
+    float macroVariation;
+    float crownOcclusion;
     float worldTextureSize;
     TextureSpace textureSpace = TextureSpace::World;
     Matrix4 transform;
@@ -80,6 +84,8 @@ struct DrawCommand {
     const Buffer* arguments = nullptr;
     std::uint32_t batch = 0;
     bool nearestFiltering = false;
+    // Transparent and drawn over the surface it lies on, pulled toward the viewer; see Material::decal.
+    bool decal = false;
 };
 
 // The view, and its planes, which batches whose instances the shaders cull test them against.
@@ -89,10 +95,13 @@ struct FrameUniforms {
     // Where the camera that picks levels of detail is, and how it sizes things: an instance's screen size is its
     // radius times w over its distance, or times -w alone when w is negative, for orthographic cameras.
     Vector4 lodView;
+    // The wind's direction along X and Z, its strength and its gusts' phase (see wind.hlsl).
+    Vector4 wind;
 };
 
-inline FrameUniforms MakeFrameUniforms(const Matrix4& viewProjection, const Camera3D& camera, bool ignoreNear = false) {
-    return {viewProjection, Frustum(viewProjection, ignoreNear).GetPlanes(), GetLodView(camera)};
+inline FrameUniforms MakeFrameUniforms(const Matrix4& viewProjection, const Camera3D& camera, Vector4 wind,
+                                       bool ignoreNear = false) {
+    return {viewProjection, Frustum(viewProjection, ignoreNear).GetPlanes(), GetLodView(camera), wind};
 }
 
 // These mirror the shaders' buffers.
@@ -233,7 +242,12 @@ struct Renderer3DState {
     Matrix4 viewProjection;
     Vector2 viewSize = {1.0f, 1.0f};
     float aspectRatio = 1.0f;
+    // A probe's capture is being drawn: its views are small and blurred, so they take one shadow cascade, and sky
+    // occlusion only as far as they see.
+    bool capturing = false;
     std::optional<FogData> fog;
+    // As FrameUniforms::wind holds it.
+    Vector4 wind;
     std::vector<DrawCommand> commands;
     std::vector<Matrix4> paletteData;
     // The frame's custom surfaces, kept until the next Begin() for RenderCameraDepth().

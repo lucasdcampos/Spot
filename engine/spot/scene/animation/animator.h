@@ -121,10 +121,16 @@ private:
                         bool includeStart);
     void ResizePose();
     void SampleState(int state, float time, std::span<TransformComponents> pose);
+    // A blend tree's time is a place in its cycle, which lasts as long as the blend now says: when that changes, the
+    // time moves with it, so the clips go on from where they are rather than jumping to another place in their cycle.
+    void KeepTreePhase(int state, float& time, float& duration);
     struct LayerRuntime {
         float time = 0;
         bool emitStart = true;
         std::vector<float> mask;
+        // What an additive clip made for another rig is measured from: that rig's rest as it plays on this skeleton,
+        // whose own rest may lie otherwise, as a T-pose against hanging arms. Empty for the skeleton's bind pose.
+        std::vector<TransformComponents> reference;
     };
     struct LayerEventStep {
         AssetRef<AnimationClip> clip;
@@ -167,6 +173,10 @@ private:
     AssetRef<AnimationClip> m_fadeClip;
     float m_fadeClipTime = 0;
     bool m_fadeLoop = true;
+    // How long the cycle of the blend tree playing, and of the one fading out, lasted when last looked at; 0 when no
+    // time has been measured against it yet.
+    float m_treeDuration = 0;
+    float m_fadeTreeDuration = 0;
     std::vector<TransformComponents> m_local;
     std::vector<TransformComponents> m_fadeSource;
     std::vector<Matrix4> m_model;

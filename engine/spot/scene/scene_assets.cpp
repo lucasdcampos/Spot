@@ -3,7 +3,9 @@
 #include "spot/assets/asset_formats.h"
 #include "spot/assets/asset_manager.h"
 #include "spot/assets/assets.h"
+#include "spot/assets/heightmap.h"
 #include "spot/core/debug/log.h"
+#include "spot/core/io/archive_state.h"
 #include "spot/core/jobs/job_system.h"
 #include "spot/scene/prefab.h"
 #include "spot/scene/scene.h"
@@ -12,6 +14,51 @@
 #include <utility>
 
 namespace Spot {
+
+namespace {
+bool ReadComponent(AssetManager& assets, AssetId id, AssetType assetType, std::string_view type,
+                   const std::function<void(Archive&)>& read, std::string* entityName) {
+    const auto data = assets.ReadImportedData(id, assetType);
+    const auto text = data ? Detail::DecodeScene(*data) : std::nullopt;
+    auto document = text ? nlohmann::json::parse(*text, nullptr, false) : nlohmann::json();
+    if (!document.is_object() || !document.contains("entities") || !document["entities"].is_array()) {
+        return false;
+    }
+    for (auto& entity : document["entities"]) {
+        if (!entity.is_object() || !entity.contains("components") || !entity["components"].is_array()) {
+            continue;
+        }
+        if (assetType == AssetType::Prefab && entity.contains("parent") && !entity["parent"].is_null() &&
+            entity["parent"] != 0) {
+            continue;
+        }
+        for (auto& component : entity["components"]) {
+            if (component.is_object() && component.contains("type") && component["type"].is_string() &&
+                component["type"].get<std::string>() == type && component.contains("data") &&
+                component["data"].is_object()) {
+                Detail::ArchiveState state{.loading = true, .nodes = {&component["data"]}};
+                Archive archive(state);
+                read(archive);
+                if (entityName && entity.contains("name") && entity["name"].is_string()) {
+                    *entityName = entity["name"].get<std::string>();
+                }
+                return true;
+            }
+        }
+    }
+    return false;
+}
+} // namespace
+
+bool ReadSceneComponent(AssetManager& assets, AssetId scene, std::string_view type,
+                        const std::function<void(Archive&)>& read) {
+    return ReadComponent(assets, scene, AssetType::Scene, type, read, nullptr);
+}
+
+bool ReadPrefabComponent(AssetManager& assets, AssetId prefab, std::string_view type,
+                         const std::function<void(Archive&)>& read, std::string* entityName) {
+    return ReadComponent(assets, prefab, AssetType::Prefab, type, read, entityName);
+}
 
 void RegisterSceneAssets(AssetManager& assets) {
     auto loader = MakeAssetLoader<Prefab>(
@@ -26,6 +73,7 @@ void RegisterSceneAssets(AssetManager& assets) {
         return std::vector<AssetId>(dependencies.begin(), dependencies.end());
     };
     assets.RegisterLoader(AssetType::Prefab, std::move(loader));
+    RegisterHeightmapAssets(assets);
 }
 
 struct Scene::PendingChunk {

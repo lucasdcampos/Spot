@@ -1,8 +1,9 @@
 # The sky, clouds, stars and the moon
 
 The `Sky` component draws an atmosphere lit by the scene's sun (see [Rendering](rendering.md)). The same shader
-(`render/shaders/sky.frag.hlsl`) draws stars and a moon at night, and a layer of clouds lies over the land, drawn over
-the scene. None of them needs an asset or a mesh: they are noise and hashes evaluated for each pixel, so any game gets
+(`render/shaders/sky.frag.hlsl`) draws stars and a moon at night and thin layers of high clouds, low clouds lie over
+the land, drawn over the scene, and a `Weather` component changes them over time. None of them needs an asset or a
+mesh: they are noise and hashes evaluated for each pixel, so any game gets
 a moving sky by adding components and setting them in its scene. The atmosphere, the sky's uniforms and how its light
 is exposed are shared by the sky's and the clouds' shaders, in `render/shaders/include/sky.hlsl`.
 
@@ -70,84 +71,130 @@ auto& sky = scene.CreateEntity("Sky");
 sky.AddComponent<Spot::Sky>();
 auto& clouds = sky.AddComponent<Spot::Clouds>();
 clouds.coverage = 0.6f;      // 0 clear, 1 overcast
+clouds.cumulus = 0.7f;       // 0 sheets, 1 heaps
 clouds.height = 1500.0f;     // meters above the ground (Y 0)
 clouds.size = 900.0f;        // about how wide a cloud is, in meters
+clouds.cirrus = 0.3f;        // high streaks of ice
 clouds.windDirection = {1.0f, 0.0f, 0.3f};
 clouds.windSpeed = 15.0f;    // meters per second
 ```
 
-The clouds are a layer in the world, at `height` above the ground, which curves down with the planet toward the
-horizon. They stay where they are as the camera moves, and can be flown over. `Renderer3D` draws them in the view's
-pass after the opaque surfaces (`render/shaders/clouds.frag.hlsl`): each pixel's ray meets the layer, from below or from
-above, and the shader writes the depth there, so what is nearer, a mountain or an aircraft, hides them, and they hide
-what is beyond, such as the ground seen from above. Transparent meshes come after them, so glass shows them through
-it. A camera crossing the layer sees it fade out, since a layer has no inside to fly through; drawn as a volume (see
-below), they can be flown through.
+There are three layers. The low clouds, at `height` and up to `thickness` above it, are heaps (cumulus), sheets
+(stratocumulus, stratus) or a mix; they stay where they are as the camera moves and can be flown over and, drawn as a
+volume, through. Far above them are two thin layers drawn by the sky's own shader (`sky.frag.hlsl`), in every view:
+altocumulus at 5 km, small puffs in patches that join into a gray veil (altostratus) as `altocumulus` nears 1, and
+cirrus at 9.5 km, soft tufts filled with strands drawn out along the wind, which join into a faint veil. Both sit higher
+when the low clouds would rise into them (`GetLayerAltitudes()`).
 
-Their shapes come from a texture of tiling noise, made on the CPU the first time a process draws clouds
+### Where the low clouds are, and of what kind
+
+What the low clouds' layer, their volume and their shadows all read is in `include/cloud_shapes.hlsl`, so the three
+show the same clouds. It looks up a tiling texture of noise made on the CPU the first time a process draws clouds
 (`render/cloud_noise.cpp`): smooth noise, lumpy with cells, for the shapes, `size` wide; finer cells, the billows,
-that carve their edges into rounded lumps; finer smooth noise, the wisps, that frays them instead as `softness` rises;
-and wide noise for the weather. Each channel is equalized, spread evenly from 0 to 1, so `coverage` is about the share
-of the sky they cover, and `density` how opaque their thick parts are. The shapes are read twice
-(`include/cloud_shapes.hlsl`): coarser, turned and stretched, for large formations, long streets and broad masses, and
-at their own scale for single clouds, mixed so clouds of every size and kind share the sky. The weather, read far
-wider still, pushes the coverage up and down by most of its range: it clears whole regions, gathers others into dense
-masses and leaves isolated clouds between, and where clouds gather they grow taller. The wind's
-`offset` carries them along. Where a pixel spans much of a cloud they fade into their average, filtered by the
-texture's mipmaps, and far away into the haze, which the sky behind them shows, so they do not shimmer.
+that carve their edges into rounded lumps; finer smooth noise, the wisps, that frays them instead as `softness`
+rises; and wide noise for the weather. Each channel is equalized, spread evenly from 0 to 1, so `coverage` is about the
+share of the sky they cover.
 
-They are lit as the sky is, by the sunlight that crossed the air, orange at sunset, and at night by the moon's. A
-cloud is a layer of the optical depth its density gives: a thick one reflects most of the light back the way it came
-and lets a share through, scattered, while a thin one lets most of it through. So, seen from below, their thick parts
-are gray and their thin edges bright, glowing in front of the sun with the light they scatter forward; seen from above,
-they are white. The sky's light from above (`SkyLighting::skylight`) and the ground's from below light them too. They
-stand as tall as they are dense, so a low sun shades the sides of each that face away from it, behind those around it.
-At night the moon lights them gray against the dark sky, and they hide the stars.
+- **The weather** (`GetCloudWeather()`) reads the wide noise twice: as regions, tens of clouds across, and as clusters
+  of a few. Together they push the coverage up and down by most of its range, clearing whole regions, gathering others
+  into dense masses and leaving isolated clouds between. Where clusters gather, the air rises and clouds heap up:
+  the local kind is `cumulus` moved by them, so heaps and sheets share the sky.
+- **The shapes** (`GetCloudShape()`) read the shape noise twice: coarser, turned and stretched, for large formations,
+  long streets and broad masses, and at their own scale for single clouds, more of the first for sheets, which spread
+  with them, and more of the second for heaps, which stand apart. The single clouds are looked up through a warp, smooth
+  noise a couple of clouds across that pushes their outlines about, so they are not blobs of noise cut at a level.
+- **How tall** (`GetCloudTop()`): heaps the more the deeper inside their shape and the more the weather gathers them,
+  sheets low and flat.
+- **Over time**, the wind's `offset` carries everything along, and each field moves at its own velocity besides
+  (`WeatherDrift`, `WarpDrift`, `ShapeDrift`): the weather crosses the clouds, so they grow entering a region that
+  gathers clouds and wane leaving it, and the warp and single shapes slide under the formations, so outlines bulge,
+  split and merge. `SkyClouds::time`, which `Clouds` moves on as the scene updates and saves with it, drives it,
+  passed as how far a field moving at 1 m/s has moved in the noise.
 
-### Their shadows
+### As a layer
+
+Where no volume is drawn, `Renderer3D` draws them in the view's pass after the opaque surfaces
+(`render/shaders/clouds.frag.hlsl`), as a heightfield: the shapes stand on the layer's altitude as domes as tall as the
+volume's clouds fill (`DomeHeight` of `GetCloudTop()`), carved in from their edges as the volume's billows carve those
+(`ColumnErosion`), lumpy with billows. Each pixel's ray steps through the slab they stand in, up to a couple of clouds
+across, from the base from below, from the top of the tallest the weather makes there from above, or from the camera
+among them, and finds where it first goes into a dome: the base of a cloud overhead, the side of one beside it, or a
+top. That point is found between the steps where the ray went in and looked up again twice, and the cloud the view
+crosses from there is added up at three points that move with it, so the steps never show as bands and thin edges let
+the sky through. Below, the slab of an overcast sky is filled as the volume's is. The point is lit as the volume's
+clouds are: the light reaches it through the domes toward the light, its own under a high sun and its neighbors' under a
+low one, so sides facing the sun are lit and the others shaded; the billows over it mottle the bases, and a lump toward
+the light shades the one beside it. The shader writes the depth of that point, so what is nearer, a mountain or an
+aircraft, hides them, and they hide what is beyond, such as the ground seen from above. Transparent meshes come after
+them, so glass shows them through it. Where a pixel spans much of a cloud they fade into their average, and far away
+into the haze, which the sky behind them shows.
+
+### How they are lit
+
+They are lit as the sky is, by the sunlight that crossed the air down to their altitude
+(`Atmosphere::GetSunTransmittance()` with an altitude), so they redden later than the ground and stay lit a little
+after the sun sets for it, and through the veils of the thin layers above them; once the sun lights none of them, by
+the moon's light (`GetCloudLighting()`). Light scattered in a cloud goes through three octaves, ever less dimmed and
+ever more evenly, through a phase that scatters mostly forward (`GetScattering()` in `include/clouds.hlsl`), so
+seen from below their thick parts are gray and their thin edges bright, glowing in front of the sun. The sky's light
+from above (`SkyLighting::skylight`) and the ground's from below light them too. At night they hide the stars.
+
+The thin layers are seen through the air in front of them: most of the sky's blue comes from the air below them, which
+stays in front, and their light crosses that air, dimmed and reddened toward the horizon. They hide the sun's disc
+behind them and the stars.
+
+### Their shadows, and an overcast sky
 
 Clouds shade what is under them from the sun and the moon. For each directional light, the lit shaders
 (`GetCloudShadow()` in `surface_lighting.hlsl`, which every mesh and custom surface goes through) follow the light's ray
-from the point up to the middle of the layer, look up the same noise, with the same coverage and weather
-(`include/cloud_shapes.hlsl`, shared with both ways of drawing them), and dim the light the deeper inside a cloud's
-shape the ray crosses it. Full-resolution noise and the layer's shared edge erosion keep the shadow inside the
-cloud outline; an optical depth of 1.5 keeps cloud darkening moderate. The final cloud-motion uniform holds softness. They drift with the
-clouds, need no shadow map, and leave the light from all around as it is. What is above the clouds, or lit from
-within a couple of degrees of the horizon, is not shaded. `SkyRenderer::GetCloudShadowUniforms()` and `Bind()` hand
-the lit pass the clouds and their noise (slot 13).
+from the point up to the lower part of the layer, look up the same weather and shapes, with the layer's edge erosion,
+and dim the light the deeper inside a cloud the ray crosses it, by an optical depth of about 1 for thin sheets up to 3
+for tall heaps, so the blue sky still lights what thin clouds shade. The veils of the thin layers dim it everywhere,
+as they come straight through. They drift with the clouds, need no shadow map, and leave the light from all around as
+it is. What is above the clouds, or lit from within a couple of degrees of the horizon, is not shaded.
+`SkyRenderer::GetCloudShadowUniforms()` and `Bind()` hand the lit pass the clouds and their noise (slot 13).
+
+As clouds cover the sky, the light from above turns from the sky's blue to the gray of their bases: `GetCloudOvercast()`
+says how overcast they leave it, from 0 to 1, and the sky's light captured for the scene's lighting, which leaves the
+moving clouds out, turns toward the light an overcast sky's bases send down by that much (`overcast` in the clouds'
+uniforms). The capture is made again only when that crosses one of 16 steps, kept as the clouds' coverage of the
+lighting sky (`GetLightingSky()`). Under an overcast sky the clouds' shade deepens too, up to 2.5 times, so the sun
+casts almost no shadows and the gray light from all around lights the scene.
 
 ### As a volume
 
 With `Renderer3DConfig::volumetricClouds` (`volumetricClouds` in the rendering settings, on by default for games),
-the main view of an HDR target draws the clouds as a volume between `height` and `height + thickness`, which a
+the main view of an HDR target draws the low clouds as a volume between `height` and `height + thickness`, which a
 camera flies through and mountains rise into. `SkyRenderer::RenderVolumetricClouds()` does it before the view's pass,
 in three steps:
 
 - **March** (`clouds_volume.frag.hlsl`), at half the view's size: each ray crosses the layer from where it enters it
   to where it leaves it, or to the camera's depth (`RenderCameraDepth()`, which ambient occlusion often drew already),
-  in 56 steps. At each, the density is built in three levels (`GetCloudDensity()`), each working only within what
-  the one above made, so the inside of a cloud varies as much as its edges while details never move the clouds:
-  - the **macrostructure** (`GetMacroDensity()`) places them and sizes them: the weather and the layer's shapes say
-    where clouds are and how tall they rise, the deeper inside a shape and the more the weather gathers them the
-    higher, from a flat base that sets in within a few meters; the smooth swells of a 32³ tiling volume of noise
-    (`GetCloudVolumeNoise()`, a `TextureType::Texture3D`) raise some parts into towers and hollow others out;
+  a step about every 60 m, from 20 to 40 of them, so crossings overhead cost less than those toward the horizon; the
+  blend over frames evens out what so few steps skip. At each, the weather is read once, and the density built in three levels (`GetCloudDensity()`), each
+  working only within what the one above made, so the inside of a cloud varies as much as its edges while details
+  never move the clouds:
+  - the **macrostructure** (`GetMacroDensity()`) places them and sizes them from the layer's weather and shapes: heaps
+    rise from a flat base that sets in within a few meters and round off toward their tops, sheets have softer bases
+    and flatter tops, and an overcast sky is one sheet nothing carves through; the smooth swells of a 32³ tiling
+    volume of noise (`GetCloudVolumeNoise()`, a `TextureType::Texture3D`) raise some parts into towers and hollow
+    others out. The wind carries the upper parts farther (`Shear`), so tall clouds lean downwind;
   - the **mesostructure** (`ApplyMesostructure()`): its billows raise bulges and dig cavities, little at the base and
-    more toward the irregular tops, and thin the inside unevenly;
+    more toward the irregular tops, less in sheets, and thin the inside unevenly;
   - the **microstructure** (`ApplyMicrostructure()`): its fine billows, swirled by the billows as turbulence would,
     fray the edges into wisps and leave thinner pockets.
 
-  The finer levels fade out where a pixel spans more than one of their waves, since the volume has no mipmaps, and then
-  take what they would on average, known since the noise is equalized, so clouds keep their mass and silhouette near
-  and far. The constants of each level are at the top of the shader, named after it. Each step in a cloud marches five
-  steps toward the light to find how much cloud shades it, dimmed more than the view is so the middle of a large
-  cloud lies in its own shade, and lights it with three octaves of light scattered ever more times, ever less dimmed
-  and ever more evenly (Wrenninge 2013), through a phase that scatters mostly forward, kept broad and below a ceiling
-  so the edges in front of the sun glow without burning out into white outlines; seen away from the light, the
-  folds of the sunlit side darken ("powder", Schneider 2015). The sky's light from above and the ground's from below
-  light it too, a little fainter toward the base and in dense pockets, with a share of the sunlight the cloud field
-  scatters about, so no side of a cloud is black by day. Far away, the air between them and the camera gives them the color of the sky toward the
-  horizon, so they lose their contrast, then fade into it slowly, to nothing before the farthest the rays reach (90
-  km); the fog takes them as it does the layer.
+  Both finer levels rise through the clouds over time (`BillowRise`, `ChurnRise`), so they churn as they drift. They
+  fade out where a pixel spans more than one of their waves, since the volume has no mipmaps, and then take what they
+  would on average, known since the noise is equalized, so clouds keep their mass and silhouette near and far. The
+  constants of each level are at the top of the shader, named after it. Each step in a cloud marches four steps toward
+  the light, under the same weather, to find how much cloud shades it, dimmed more than the view is so the middle of
+  a large cloud lies in its own shade; seen away from the light, the folds of the sunlit side darken ("powder",
+  Schneider 2015). The sky's light from above and the ground's from below light it too, a little fainter toward the
+  base and in dense pockets, with a share of the sunlight the cloud field scatters about, so no side of a cloud is
+  black by day. Far away, the air between them and the camera gives them the color of the sky toward the horizon, so
+  they lose their contrast, then fade into it slowly, to nothing before the farthest the rays reach (90 km); the fog
+  takes them as it does the layer.
 - **Resolve** (`clouds_resolve.frag.hlsl`): each frame starts its rays a different share of a step along (interleaved
   gradient noise turned by the frame), and blends a tenth of what it finds with the frames before. Where a pixel's
   clouds were a frame ago comes from where its ray enters them, moved by the camera and against the wind; what was
@@ -159,9 +206,21 @@ in three steps:
 
 Reflection probes and views that are not HDR still draw the layer, which has the same shapes.
 
-`Clouds` moves its offset every update by the wind; `GetOffset()`/`SetOffset()` save and restore where they are, and
-the offset is saved with the scene. Changing `coverage` over time makes weather. Without a scene, set
+`Clouds` moves its offset and time every update; `GetOffset()`/`SetOffset()` and `GetTime()`/`SetTime()` save and
+restore where they are and how they have changed, and both are saved with the scene. Without a scene, set
 `SkyData::clouds` (`SkyClouds`) on what `Renderer3D::DrawSky()` takes.
+
+## Weather
+
+`Weather` (`scene/rendering/weather.h`) turns the scene's `Clouds` from one `CloudCover` to another: Clear, Few,
+Scattered, Broken and Overcast. Each cover is a range of coverage, density, kind and thin layers (`GetLook()`), picked
+within by the seed and how many times the weather has changed, so a cover looks a little different each time; changing
+`cover` blends from what the clouds are to the new look over `transitionTime`, with a smootherstep, which grows clouds
+from their cores rather than fading them in. With `changes`, after a duration between `minDuration` and `maxDuration`
+it moves to the cover next to it, more often toward the middle, and now and then stays, all from the seed, so the same
+seed gives the same weather. It leaves the clouds' altitude, size, thickness and wind as they are. As a `Replicated`
+component on an entity with a `NetworkObject`, it sends its state and where the clouds are, so every machine shows the
+authority's. Games match the rest of the scene to it with `Clouds::GetOvercast()`.
 
 ## Stars and the moon
 
@@ -182,19 +241,22 @@ them out, so they move every frame without capturing it again.
 ### Comparing changes
 
 The GPU test `Clouds are captured in fixed reference views` renders the same clouds (coverage 0.5, density 0.85,
-1500 m up, 1000 m wide, 1500 m tall, no wind) from six fixed views into `build/<preset>/tests/cloud_references/`:
-below at noon, below toward a low sun, at sunset, toward the horizon, from above and from inside the layer, each
-after twelve frames, so the blend over frames has evened out the noise. Capturing them before and after a change to
+1500 m up, 1000 m wide, 1500 m tall, no wind, and the component's default thin layers) from six fixed views into
+`build/<preset>/tests/cloud_references/`: below at noon, below toward a low sun, at sunset, toward the horizon, from
+above and from inside the layer, each after twelve frames, so the blend over frames has evened out the noise; as a
+volume, and as the layer under the same names with `layer_` before them. Capturing them before and after a change to
 the clouds shows what it changed, view by view.
 
 ## Where to start
 
-- `engine/spot/scene/rendering/clouds.h` and `sky.h`: the components.
-- `engine/spot/render/sky_data.h`: `SkyClouds` and `SkyNight`, what the renderer draws.
-- `engine/spot/render/shaders/sky.frag.hlsl`: `GetStars()` and `GetMoon()`.
-- `engine/spot/render/shaders/clouds.frag.hlsl` and `engine/spot/render/cloud_noise.cpp`: the clouds, drawn by
-  `SkyRenderer::DrawClouds()` between the opaque and the transparent meshes; `include/clouds.hlsl`, what the layer and
-  the volume share.
+- `engine/spot/scene/rendering/clouds.h`, `weather.h` and `sky.h`: the components.
+- `engine/spot/render/sky_data.h`: `SkyClouds` and `SkyNight`, what the renderer draws, and `GetCloudOvercast()`.
+- `engine/spot/render/shaders/sky.frag.hlsl`: `GetStars()`, `GetMoon()`, and the thin layers, `GetCirrus()` and
+  `GetAltocumulus()`.
+- `engine/spot/render/shaders/include/cloud_shapes.hlsl` and `engine/spot/render/cloud_noise.cpp`: where the low clouds
+  are and of what kind, for all that draws or shades them; `include/clouds.hlsl`, their uniforms and lighting.
+- `engine/spot/render/shaders/clouds.frag.hlsl`: the layer, drawn by `SkyRenderer::DrawClouds()` between the opaque
+  and the transparent meshes.
 - `clouds_volume.frag.hlsl`, `clouds_resolve.frag.hlsl` and `clouds_composite.frag.hlsl`: the volume, from
   `SkyRenderer::RenderVolumetricClouds()` and `CompositeClouds()`.
 - A `DayCycle` component can rotate celestial objects with the time of day.

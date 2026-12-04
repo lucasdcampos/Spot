@@ -147,6 +147,7 @@ bool Animator::CrossFade(AssetRef<AnimationClip> clip, float duration, bool loop
     m_fadeSource = m_local;
     m_fadeClip = m_fadeDuration > 0 ? AssetRef<AnimationClip>{} : m_clip;
     m_fadeClipTime = m_time;
+    m_fadeTreeDuration = m_treeDuration;
     m_fadeClipSpeed = m_controllerRuntime.GetState() >= 0
                           ? m_controller->states[static_cast<std::size_t>(m_controllerRuntime.GetState())].speed
                           : 1;
@@ -154,6 +155,7 @@ bool Animator::CrossFade(AssetRef<AnimationClip> clip, float duration, bool loop
     m_clip = std::move(clip);
     m_loop = loop;
     m_time = 0;
+    m_treeDuration = 0;
     m_playing = true;
     m_fadeTime = 0;
     m_fadeDuration = duration;
@@ -190,6 +192,7 @@ void Animator::SetSpeed(float speed) {
 
 void Animator::Seek(float time) {
     m_time = std::isfinite(time) ? time : 0;
+    m_treeDuration = 0;
     m_fadeDuration = 0;
     m_emitStart = false;
     for (std::size_t i = 0; i < m_layerRuntime.size(); ++i) {
@@ -205,9 +208,34 @@ void Animator::Simulate(float deltaTime) {
     }
 }
 
+void Animator::KeepTreePhase(int stateIndex, float& time, float& duration) {
+    if (stateIndex < 0 || !m_controller) {
+        duration = 0;
+        return;
+    }
+    const auto& tree = m_controller->states[static_cast<std::size_t>(stateIndex)].blendTree;
+    if (tree.type == BlendTreeType::None) {
+        duration = 0;
+        return;
+    }
+    const Vector2 value{static_cast<float>(m_controllerRuntime.GetParameter(tree.parameterX).value_or(0)),
+                        static_cast<float>(m_controllerRuntime.GetParameter(tree.parameterY).value_or(0))};
+    const auto weights = std::span(m_blendWeights).first(tree.motions.size());
+    ComputeBlendWeights(tree, value, weights);
+    const float now = GetBlendDuration(tree, weights);
+    if (duration > 0 && now > 0) {
+        time *= now / duration;
+    }
+    duration = now;
+}
+
 bool Animator::BeginSimulate(float deltaTime) {
     if (!std::isfinite(deltaTime) || deltaTime < 0 || !m_playing) {
         return false;
+    }
+    KeepTreePhase(m_controllerRuntime.GetState(), m_time, m_treeDuration);
+    if (m_fadeDuration > 0) {
+        KeepTreePhase(m_fadeState, m_fadeClipTime, m_fadeTreeDuration);
     }
     std::array<LayerEventStep, MaxLayers>& layerEvents = m_pendingLayerEvents;
     layerEvents = {};

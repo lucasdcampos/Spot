@@ -21,9 +21,11 @@ add_library(spot_import STATIC
     importers/script_importer.cpp
     importers/sound_importer.cpp
     importers/texture_compression.cpp
+    importers/roughness_mips.cpp
     importers/texture_compression.h
     importers/texture_importer.cpp
     importers/sprite_atlas_importer.cpp
+    importers/heightmap_importer.cpp
     ../../spot_import.h
 )
 add_library(spot::import ALIAS spot_import)

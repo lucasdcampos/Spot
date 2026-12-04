@@ -57,8 +57,7 @@ std::array<float, MaxShadowCascades> GetCascadeEnds(float nearPlane, float shado
     return ends;
 }
 
-ShadowView GetCascadeView(const Camera3D& camera, float aspectRatio, float nearDistance, float farDistance,
-                          Vector3 lightDirection, std::uint32_t mapSize) {
+BoundingSphere GetCascadeBounds(const Camera3D& camera, float aspectRatio, float nearDistance, float farDistance) {
     // The slice of the view is symmetric around the camera's forward axis, so the smallest sphere around its corners
     // is centered on that axis, where the near and far corners are equally far, unless that is past the far plane.
     const float tanY = std::tan(camera.fieldOfView * 0.5f);
@@ -69,7 +68,17 @@ ShadowView GetCascadeView(const Camera3D& camera, float aspectRatio, float nearD
         std::sqrt((farDistance - centerDistance) * (farDistance - centerDistance) + farDistance * farDistance * spread);
     // Rounding keeps the size, and so the texels, from changing at every small change of the slice.
     radius = std::ceil(radius * 16.0f) / 16.0f;
-    const Vector3 center = camera.position + camera.GetForward() * centerDistance;
+    return {camera.position + camera.GetForward() * centerDistance, radius};
+}
+
+ShadowView GetCascadeView(const Camera3D& camera, float aspectRatio, float nearDistance, float farDistance,
+                          Vector3 lightDirection, std::uint32_t mapSize) {
+    return GetCascadeView(GetCascadeBounds(camera, aspectRatio, nearDistance, farDistance), lightDirection, mapSize);
+}
+
+ShadowView GetCascadeView(const BoundingSphere& bounds, Vector3 lightDirection, std::uint32_t mapSize) {
+    const Vector3 center = bounds.center;
+    const float radius = bounds.radius;
 
     // The light's view only rotates, so moving in the world moves as much in it, and its texels stay on a fixed grid.
     const Quaternion rotation = Quaternion::LookRotation(lightDirection, GetUpFor(lightDirection));

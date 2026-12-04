@@ -4,8 +4,11 @@
 #include "spot/render/material.h"
 #include "spot/render/mesh.h"
 
+#include "depth_copy.frag.h"
+#include "fullscreen.vert.h"
 #include "mesh.frag.h"
 #include "mesh.vert.h"
+#include "mesh_coated.frag.h"
 #include "mesh_depth_cutout.frag.h"
 #include "shadow.frag.h"
 #include "shadow.vert.h"
@@ -23,6 +26,9 @@ namespace Spot::Detail {
 
 namespace {
 
+// How many pixels across a mesh's bounds must be for a view to draw it.
+constexpr float MinVisiblePixels = 1.0f;
+
 struct MaterialUniforms {
     Color baseColor;
     Color emissive;
@@ -35,6 +41,11 @@ struct MaterialUniforms {
     float worldTextureSize;
     float alphaMode;
     float alphaCutoff;
+    Vector4 mipFiltering;
+    // Light through the thin surface, the lacquer layer and its roughness, and the slow albedo variation.
+    Vector4 surfaceLayer;
+    // The finer world-projected normal sample's strength and world size, and the crown occlusion.
+    Vector4 detailNormal;
 };
 
 // Whether the two commands draw the same mesh the same way, so they can be instances of one draw.
@@ -80,6 +91,7 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
     const Renderer3DConfig& config = state.config;
     const auto vertexShader = device.CreateShader(Detail::Shaders::MeshVert);
     const auto fragmentShader = device.CreateShader(Detail::Shaders::MeshFrag);
+    m_coatedFragment = device.CreateShader(Detail::Shaders::MeshCoatedFrag);
     if (vertexShader && fragmentShader) {
         PipelineDesc desc{
             .vertexShader = vertexShader.get(),
@@ -101,6 +113,16 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
         m_transparentPipeline = device.CreatePipeline(desc);
         desc.cullMode = CullMode::Front;
         m_mirroredTransparentPipeline = device.CreatePipeline(desc);
+        // Decals are pulled toward the viewer by a few of the depth format's steps, and by a pixel's worth of how
+        // steeply they slope away, so they stay over the surface they lie on far off and seen at a glancing angle.
+        DepthState decalDepth{.format = config.depthFormat, .write = false, .biasConstant = -4.0f, .biasSlope = -1.0f};
+        desc.depth = decalDepth;
+        m_mirroredDecalPipeline = device.CreatePipeline(desc);
+        desc.cullMode = CullMode::Back;
+        m_decalPipeline = device.CreatePipeline(desc);
+        desc.cullMode = CullMode::None;
+        m_doubleSidedDecalPipeline = device.CreatePipeline(desc);
+        desc.cullMode = CullMode::Front;
         desc.blendMode = BlendMode::None;
         desc.depth = DepthState{.format = config.depthFormat};
         m_mirroredPipeline = device.CreatePipeline(desc);
@@ -124,7 +146,8 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
     }
 
     // The prepass draws with the view's vertex shaders, so the depths match exactly, and the view's pass then keeps
-    // only the fragments at that depth: the nearest, shaded once.
+    // only the fragments at that depth: the nearest, shaded once. Equal rather than less or equal also rejects, before
+    // they are shaded, the cut-out texels of the leaves in front of them, which the prepass left out of the depth.
     const auto opaqueDepth = device.CreateShader(Detail::Shaders::ShadowFrag);
     const auto cutoutDepth = device.CreateShader(Detail::Shaders::MeshDepthCutoutFrag);
     if (config.depthPrepass && vertexShader && skinnedVertex && fragmentShader && opaqueDepth && cutoutDepth) {
@@ -155,7 +178,7 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
                  .vertexBuffers = layouts,
                  .cullMode = GetCullMode(i),
                  .targetFormat = config.targetFormat,
-                 .depth = DepthState{.format = config.depthFormat, .write = false, .compare = CompareOp::LessOrEqual},
+                 .depth = DepthState{.format = config.depthFormat, .write = false, .compare = CompareOp::Equal},
                  .sampleCount = config.sampleCount});
         }
     }
@@ -165,7 +188,8 @@ MeshBatcher::MeshBatcher(Renderer3DState& state) : m_state(state) {
 bool MeshBatcher::IsValid() const {
     return std::ranges::all_of(m_skinnedPipelines, [](const auto& p) { return !!p; }) && m_pipeline &&
            m_doubleSidedPipeline && m_transparentPipeline && m_doubleSidedTransparentPipeline && m_mirroredPipeline &&
-           m_mirroredTransparentPipeline && m_noVisible;
+           m_mirroredTransparentPipeline && m_decalPipeline && m_doubleSidedDecalPipeline && m_mirroredDecalPipeline &&
+           m_coatedFragment && m_noVisible;
 }
 
 void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& material, std::uint32_t level) {
@@ -183,6 +207,13 @@ void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& mat
          material.alphaMode,
          material.alphaCutoff,
          material.doubleSided,
+         material.transmission,
+         material.clearcoat,
+         material.clearcoatRoughness,
+         material.detailNormalScale,
+         material.detailNormalSize,
+         material.macroVariation,
+         material.crownOcclusion,
          material.worldTextureSize,
          object.desc.textureSpace,
          object.desc.transform,
@@ -190,16 +221,22 @@ void MeshBatcher::AddCommand(const RenderMeshObject& object, const Material& mat
          object.desc.castsShadows});
     DrawCommand& command = m_state.commands.back();
     command.nearestFiltering = material.nearestFiltering;
+    command.decal = material.decal && material.alphaMode == AlphaMode::Transparent;
     command.firstIndex = range.firstIndex;
     command.indexCount = range.indexCount;
     command.mirrored = object.mirrored;
 }
 
 void MeshBatcher::Prepare() {
-    // Shadow passes cull against their own views; the view's pass leaves out what the camera cannot see.
+    // Shadow passes cull against their own views; the view's pass leaves out what the camera cannot see, and what is
+    // under a pixel across, which costs its vertices in every pass of the view for no more than a flicker. Batches of
+    // render worlds are culled instance by instance elsewhere.
     const Frustum view(m_state.viewProjection);
+    const float pixelsAcross = m_state.viewSize.y;
     for (DrawCommand& command : m_state.commands) {
-        command.visible = view.Contains(command.bounds.center, command.bounds.radius);
+        command.visible = view.Contains(command.bounds.center, command.bounds.radius) &&
+                          (command.instanceBuffer ||
+                           GetScreenSize(m_state.camera, command.bounds) * pixelsAcross >= MinVisiblePixels);
         // A batch the shaders cull counts as seen whole, as far as the CPU can tell.
         (command.visible ? m_state.stats.visibleMeshes : m_state.stats.culledMeshes) += command.instanceCount;
     }
@@ -278,7 +315,7 @@ void MeshBatcher::AssignLooks() {
     // Materials look the same when their textures and every value match, as copies of a material do.
     struct Look {
         MaterialTextures textures;
-        std::array<float, 16> values;
+        std::array<float, 23> values;
         bool operator==(const Look&) const = default;
     };
     struct LookHash {
@@ -299,10 +336,29 @@ void MeshBatcher::AssignLooks() {
     std::unordered_map<Look, std::uint32_t, LookHash> looks;
     for (DrawCommand& c : m_state.commands) {
         const Look look{c.textures,
-                        {c.color.r, c.color.g, c.color.b, c.color.a, c.metallic, c.roughness, c.normalScale,
-                         c.occlusionStrength, c.emissive.r, c.emissive.g, c.emissive.b, c.alphaCutoff,
-                         c.worldTextureSize, static_cast<float>(c.alphaMode), c.doubleSided ? 1.0f : 0.0f,
-                         c.nearestFiltering ? 1.0f : 0.0f}};
+                        {c.color.r,
+                         c.color.g,
+                         c.color.b,
+                         c.color.a,
+                         c.metallic,
+                         c.roughness,
+                         c.normalScale,
+                         c.occlusionStrength,
+                         c.emissive.r,
+                         c.emissive.g,
+                         c.emissive.b,
+                         c.alphaCutoff,
+                         c.worldTextureSize,
+                         static_cast<float>(c.alphaMode),
+                         c.doubleSided ? 1.0f : 0.0f,
+                         c.nearestFiltering ? 1.0f : 0.0f,
+                         c.transmission,
+                         c.clearcoat,
+                         c.clearcoatRoughness,
+                         c.detailNormalScale,
+                         c.detailNormalSize,
+                         c.macroVariation,
+                         c.crownOcclusion}};
         c.look = looks.try_emplace(look, static_cast<std::uint32_t>(looks.size())).first->second;
     }
 }
@@ -312,7 +368,9 @@ bool MeshBatcher::UploadInstances() {
     if (m_state.commands.empty()) {
         return true;
     }
-    std::vector<InstanceData> instances;
+    // Kept from view to view, as every view of a frame, captures' included, uploads them again in its own order.
+    std::vector<InstanceData>& instances = m_instanceData;
+    instances.clear();
     instances.reserve(m_state.commands.size());
     for (const DrawCommand& command : m_state.commands) {
         instances.push_back({command.transform,
@@ -324,7 +382,40 @@ bool MeshBatcher::UploadInstances() {
            UploadStorage(*m_state.device, m_state.palettes, m_state.paletteData);
 }
 
-const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthPrepassed) const {
+const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthPrepassed) {
+    if (command.clearcoat > 0.0f) {
+        const bool skinned = command.skinCount != 0;
+        const bool transparent = command.alphaMode == AlphaMode::Transparent;
+        const bool prepassed = depthPrepassed && !transparent;
+        const auto variant = prepassed ? 12 + GetCullVariant(command) + (skinned ? 3 : 0)
+                                       : GetCullVariant(command) + (transparent ? 3 : 0) + (skinned ? 6 : 0);
+        auto& pipeline = m_coatedPipelines[variant];
+        if (!pipeline) {
+            auto& vertex = m_coatedVertices[skinned ? 1 : 0];
+            if (!vertex) {
+                vertex = m_state.device->CreateShader(skinned ? Shaders::SkinnedMeshVert : Shaders::MeshVert);
+            }
+            if (!vertex) {
+                return nullptr;
+            }
+            std::vector<VertexBufferLayout> layouts{Mesh::GetVertexLayout()};
+            if (skinned) {
+                layouts.push_back(Mesh::GetSkinLayout());
+            }
+            pipeline = m_state.device->CreatePipeline(
+                {.vertexShader = vertex.get(),
+                 .fragmentShader = m_coatedFragment.get(),
+                 .vertexBuffers = std::move(layouts),
+                 .blendMode = transparent ? BlendMode::Premultiplied : BlendMode::None,
+                 .cullMode = GetCullMode(GetCullVariant(command)),
+                 .targetFormat = m_state.config.targetFormat,
+                 .depth = DepthState{.format = m_state.config.depthFormat,
+                                     .write = !transparent && !prepassed,
+                                     .compare = prepassed ? CompareOp::Equal : CompareOp::Less},
+                 .sampleCount = m_state.config.sampleCount});
+        }
+        return pipeline.get();
+    }
     if (depthPrepassed && command.alphaMode != AlphaMode::Transparent) {
         return m_prepassedPipelines[GetCullVariant(command) + (command.skinCount ? 3 : 0)].get();
     }
@@ -333,6 +424,11 @@ const Pipeline* MeshBatcher::GetPipeline(const DrawCommand& command, bool depthP
                                                                                         : command.mirrored  ? 1u
                                                                                                             : 0u);
         return m_skinnedPipelines[variant].get();
+    }
+    if (command.decal) {
+        return command.doubleSided ? m_doubleSidedDecalPipeline.get()
+               : command.mirrored  ? m_mirroredDecalPipeline.get()
+                                   : m_decalPipeline.get();
     }
     if (command.alphaMode == AlphaMode::Transparent) {
         return command.doubleSided ? m_doubleSidedTransparentPipeline.get()
@@ -354,7 +450,7 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
     }
 
     // Surfaces drawn before may have changed what the view's uniforms and the instances' slots hold.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     pass.BindVertexStorageBuffer(0, *m_state.instances);
     const Buffer* boundInstances = m_state.instances.get();
     const Buffer* boundVisible = nullptr;
@@ -377,6 +473,10 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
         }
         const auto instanceCount = static_cast<std::uint32_t>(end - first);
         const Pipeline* pipeline = GetPipeline(command, depthPrepassed);
+        if (!pipeline) {
+            first = end;
+            continue;
+        }
         if (pipeline != boundPipeline) {
             pass.BindPipeline(*pipeline);
             boundPipeline = pipeline;
@@ -399,16 +499,21 @@ void MeshBatcher::Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer) 
             }
         }
         boundSampler = command.nearestFiltering ? m_state.nearestSampler.get() : m_state.sampler.get();
-        const MaterialUniforms material{.baseColor = command.color,
-                                        .emissive = command.emissive,
-                                        .metallic = command.metallic,
-                                        .roughness = command.roughness,
-                                        .normalScale = command.normalScale,
-                                        .occlusionStrength = command.occlusionStrength,
-                                        .doubleSided = command.doubleSided ? 1.0f : 0.0f,
-                                        .worldTextureSize = command.worldTextureSize,
-                                        .alphaMode = static_cast<float>(command.alphaMode),
-                                        .alphaCutoff = command.alphaCutoff};
+        const MaterialUniforms material{
+            .baseColor = command.color,
+            .emissive = command.emissive,
+            .metallic = command.metallic,
+            .roughness = command.roughness,
+            .normalScale = command.normalScale,
+            .occlusionStrength = command.occlusionStrength,
+            .doubleSided = command.doubleSided ? 1.0f : 0.0f,
+            .worldTextureSize = command.worldTextureSize,
+            .alphaMode = static_cast<float>(command.alphaMode),
+            .alphaCutoff = command.alphaCutoff,
+            .mipFiltering = {command.textures[1] && command.textures[1]->HasNormalVariance() ? 1.0f : 0.0f, 0, 0, 0},
+            .surfaceLayer = {command.transmission, command.clearcoat, command.clearcoatRoughness,
+                             command.macroVariation},
+            .detailNormal = {command.detailNormalScale, command.detailNormalSize, command.crownOcclusion, 0}};
         if (!boundMaterial || std::memcmp(&*boundMaterial, &material, sizeof(MaterialUniforms)) != 0) {
             pass.PushFragmentUniforms(1, material);
             boundMaterial = material;
@@ -482,7 +587,7 @@ bool MeshBatcher::DrawDepthPrepass(RenderContext& context) {
     auto pass =
         context.BeginRenderPass({.depthTarget = depth, .clearDepth = m_state.target.clearDepth, .depthOnly = true});
     // As the view's pass pushes them, since batches of render worlds cull their instances against the view's planes.
-    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera));
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     // Slot 1 holds the order, which direct draws read their commands through so repeated meshes share a draw, the
     // instances a culling pass kept, or the joints of skinned meshes.
     const Buffer* boundInstances = nullptr;
@@ -566,15 +671,16 @@ bool MeshBatcher::DrawDepthPrepass(RenderContext& context) {
     return true;
 }
 
-const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
+const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* into) {
     SPOT_PROFILE_SCOPE("Renderer3D::RenderCameraDepth");
     const auto width = static_cast<std::uint32_t>(m_state.viewSize.x),
                height = static_cast<std::uint32_t>(m_state.viewSize.y);
-    if (!m_cameraDepth || m_cameraDepth->GetWidth() != width || m_cameraDepth->GetHeight() != height) {
+    if (!into && (!m_cameraDepth || m_cameraDepth->GetWidth() != width || m_cameraDepth->GetHeight() != height)) {
         m_cameraDepth = m_state.device->CreateTexture(
             {.width = width, .height = height, .format = TextureFormat::Depth32Float, .renderTarget = true});
     }
-    if (!m_cameraDepth)
+    Texture* const depth = into ? into : m_cameraDepth.get();
+    if (!depth || depth->GetWidth() != width || depth->GetHeight() != height)
         return nullptr;
     if (!m_cameraDepthPipelines[0]) {
         const auto vertex = m_state.device->CreateShader(Shaders::ShadowVert);
@@ -620,7 +726,7 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
     }
     const std::uint32_t surfaceView =
         m_state.PrepareSurfaces(context, SurfacePass::Depth, m_state.viewProjection, false);
-    auto pass = context.BeginRenderPass({.depthTarget = m_cameraDepth.get(), .clearDepth = 1.0f, .depthOnly = true});
+    auto pass = context.BeginRenderPass({.depthTarget = depth, .clearDepth = 1.0f, .depthOnly = true});
     if (!m_cameraDepthOrder.empty()) {
         pass.BindVertexStorageBuffer(0, *m_state.instances);
         pass.BindVertexStorageBuffer(1, *m_cameraDepthIndices);
@@ -699,6 +805,49 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context) {
         }
         Profiler::Count("Camera depth draw calls", draws);
     }
+    // Surfaces read the frame's uniforms where the meshes read their view.
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
+    m_state.DrawSurfaces(pass, SurfacePass::Depth, m_state.viewProjection, false, surfaceView);
+    return depth;
+}
+
+const Texture* MeshBatcher::RenderCameraDepthFromPrepass(RenderContext& context, const Texture& prepassDepth) {
+    SPOT_PROFILE_SCOPE("Renderer3D::RenderCameraDepth");
+    const auto width = static_cast<std::uint32_t>(m_state.viewSize.x),
+               height = static_cast<std::uint32_t>(m_state.viewSize.y);
+    if (prepassDepth.GetSampleCount() != 1 || prepassDepth.GetWidth() != width || prepassDepth.GetHeight() != height) {
+        return nullptr;
+    }
+    if (!m_cameraDepth || m_cameraDepth->GetWidth() != width || m_cameraDepth->GetHeight() != height) {
+        m_cameraDepth = m_state.device->CreateTexture(
+            {.width = width, .height = height, .format = TextureFormat::Depth32Float, .renderTarget = true});
+        if (!m_cameraDepth) {
+            return nullptr;
+        }
+    }
+    if (!m_depthCopyPipeline) {
+        const auto vertex = m_state.device->CreateShader(Shaders::FullscreenVert);
+        const auto fragment = m_state.device->CreateShader(Shaders::DepthCopyFrag);
+        if (!vertex || !fragment) {
+            return nullptr;
+        }
+        m_depthCopyPipeline = m_state.device->CreatePipeline({.vertexShader = vertex.get(),
+                                                              .fragmentShader = fragment.get(),
+                                                              .depthOnly = true,
+                                                              .depth = DepthState{.compare = CompareOp::Always}});
+        if (!m_depthCopyPipeline) {
+            return nullptr;
+        }
+    }
+    const std::uint32_t surfaceView =
+        m_state.PrepareSurfaces(context, SurfacePass::Depth, m_state.viewProjection, false);
+    // The copy writes every pixel, so the target needs no clear.
+    auto pass = context.BeginRenderPass({.depthTarget = m_cameraDepth.get(), .depthOnly = true});
+    pass.BindPipeline(*m_depthCopyPipeline);
+    pass.BindFragmentTexture(0, prepassDepth, *m_state.nearestSampler);
+    pass.Draw(3);
+    // The surfaces after it read the frame's uniforms, which the copy needs none of.
+    pass.PushVertexUniforms(0, MakeFrameUniforms(m_state.viewProjection, m_state.camera, m_state.wind));
     m_state.DrawSurfaces(pass, SurfacePass::Depth, m_state.viewProjection, false, surfaceView);
     return m_cameraDepth.get();
 }

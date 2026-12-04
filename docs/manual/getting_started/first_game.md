@@ -27,6 +27,10 @@ Coins/
 The template's scene has a camera, a sun, a sky, the ground and a cube. Open it in the editor (double-click
 `scenes/Main.scene` in **Assets**), or run it now with `spot run Coins`.
 
+New projects use AgX tonemapping to retain detail in shadows and compress bright highlights. Choose the tonemapper
+and exposure in **Project Settings > Rendering**, or add **PostProcessing** to a scene to give it its own look.
+A saved tonemapper selection overrides the project default.
+
 Every asset gets a `.meta` file beside it the first time it is imported. It holds the asset's id, which scenes use
 to refer to it: keep it with the asset, and commit both.
 
@@ -160,6 +164,14 @@ spot run Coins
 `spot.` calls: see [writing scripts in your own editor](../guides/scripting.md#writing-scripts-in-your-own-editor).
 
 ## Next
+
+For larger C++ games, set `ApplicationConfig::asynchronousSceneLoading = true` to keep frames running while the
+startup scene's assets load. Draw an intro or loading overlay from a module's `OnEndRender()` and keep it visible
+while `application.IsSceneLoading()` is true. Later, call `application.LoadSceneAsync(sceneId)` instead of calling
+`InstantiateScene()` before `LoadScene()`. The optional preparation callback configures the scene before it starts;
+the completion callback reports success after activation and warmup. `GetSceneLoadProgress()` reports asset
+preparation progress. `CancelSceneLoad()` cancels activation without calling the discarded callbacks. Individual
+GPU uploads and scene/component initialization still run on the main thread, so keep startup hooks short.
 
 - [Scripting](../guides/scripting.md): the hooks, events, coroutines and how scripts call each other.
 - [Scripting API](../reference/scripting_api.md): everything scripts can reach.

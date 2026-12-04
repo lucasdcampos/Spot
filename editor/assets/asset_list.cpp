@@ -81,6 +81,8 @@ const char* GetAssetTypeIcon(AssetType type) {
         return ICON_FA_FONT;
     case AssetType::Scene:
         return ICON_FA_MOUNTAIN_SUN;
+    case AssetType::Heightmap:
+        return ICON_FA_IMAGE;
     case AssetType::AnimatorController:
     case AssetType::Skeleton:
     case AssetType::AnimationClip:

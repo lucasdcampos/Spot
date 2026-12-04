@@ -85,6 +85,11 @@ Inactive children do not contribute. Groups retain their child and geometry buff
 `ArrangeUiLayoutGroup()` expose the mechanism separately; an output-vector overload reuses storage.
 Group and fitter state serializes normally, while generated rectangles remain transient.
 
+`UiGroup::opacity` fades an entity's UI and everything below it together, as a panel coming in or going out. Layout
+multiplies the opacities of the groups on an entity and above it into `UiLayoutEntry::opacity`, and drawing gives that
+to `Renderer2D::SetOpacity()`, which multiplies the alpha of what follows until `Begin()` or the next call puts it
+back. An entry at 0 is skipped. A faded group still takes the pointer; hide it to stop that.
+
 ## Input and navigation
 
 The application routes viewport events to scene UI before gameplay input/action updates. Use

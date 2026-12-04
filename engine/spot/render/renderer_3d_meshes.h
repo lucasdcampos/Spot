@@ -2,6 +2,7 @@
 
 // Engine-internal: how Renderer3D batches the meshes of a frame and draws them, into the view and the camera's depth.
 
+#include "spot/graphics/shader.h"
 #include "spot/render/renderer_3d_internal.h"
 
 #include <array>
@@ -40,14 +41,19 @@ public:
     void Flush(RenderPass& pass, bool depthPrepassed, MeshLayer layer);
     // Draws what the view's pass drew, but transparent surfaces, into readable single-sample depth. Repeated meshes
     // share instanced draws; GPU worlds reuse their compact visible lists when available.
-    const Texture* RenderCameraDepth(RenderContext& context);
+    // Into the target when given, which must be the view's size, rather than its own texture.
+    const Texture* RenderCameraDepth(RenderContext& context, Texture* into = nullptr);
+    // The same as RenderCameraDepth(), from the depth DrawDepthPrepass() left in the view's single-sample target:
+    // copies it, then draws only the custom surfaces over it, rather than every mesh again. Null when the target
+    // cannot be read so.
+    const Texture* RenderCameraDepthFromPrepass(RenderContext& context, const Texture& prepassDepth);
     // What RenderCameraDepth() drew last.
     const Texture* GetCameraDepth() const { return m_cameraDepth.get(); }
 
 private:
     // Gives the commands their looks.
     void AssignLooks();
-    const Pipeline* GetPipeline(const DrawCommand& command, bool depthPrepassed) const;
+    const Pipeline* GetPipeline(const DrawCommand& command, bool depthPrepassed);
 
     Renderer3DState& m_state;
     std::unique_ptr<Pipeline> m_pipeline;
@@ -57,7 +63,16 @@ private:
     // Single-sided ones for mirroring transforms, which cull front faces, as the mirror winds them clockwise.
     std::unique_ptr<Pipeline> m_mirroredPipeline;
     std::unique_ptr<Pipeline> m_mirroredTransparentPipeline;
+    // Transparent surfaces lying on others, pulled toward the viewer, by cull mode; see Material::decal.
+    std::unique_ptr<Pipeline> m_decalPipeline;
+    std::unique_ptr<Pipeline> m_doubleSidedDecalPipeline;
+    std::unique_ptr<Pipeline> m_mirroredDecalPipeline;
     std::array<std::unique_ptr<Pipeline>, 6> m_skinnedPipelines;
+    // Coated materials use a separate fragment variant so ordinary surfaces do not pay its register pressure.
+    // Create only the cull/skin/transparency/prepass combinations that the scene actually uses.
+    std::unique_ptr<Shader> m_coatedFragment;
+    std::array<std::unique_ptr<Shader>, 2> m_coatedVertices;
+    std::array<std::unique_ptr<Pipeline>, 18> m_coatedPipelines;
     // The depth prepass's, by cull mode (back, front for mirroring transforms, none for double-sided), then cutout,
     // then skinned; and the view's pass's for what the prepass drew, tested against it without writing, by cull mode
     // then skinned. Made with Renderer3DConfig::depthPrepass.
@@ -69,6 +84,8 @@ private:
     std::unique_ptr<Buffer> m_noVisible;
 
     std::array<std::unique_ptr<Pipeline>, 12> m_cameraDepthPipelines;
+    std::unique_ptr<Pipeline> m_depthCopyPipeline;
+    std::vector<InstanceData> m_instanceData;
     std::unique_ptr<Texture> m_cameraDepth;
     std::unique_ptr<Buffer> m_cameraDepthIndices;
     std::vector<std::uint32_t> m_cameraDepthOrder;

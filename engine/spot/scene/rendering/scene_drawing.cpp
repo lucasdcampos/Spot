@@ -9,6 +9,7 @@
 #include "spot/scene/entity.h"
 #include "spot/scene/particles/particle_system.h"
 #include "spot/scene/rendering/fog.h"
+#include "spot/scene/rendering/irradiance_volume.h"
 #include "spot/scene/rendering/light.h"
 #include "spot/scene/rendering/mesh_renderer.h"
 #include "spot/scene/rendering/reflection_probe.h"
@@ -16,6 +17,8 @@
 #include "spot/scene/rendering/sky.h"
 #include "spot/scene/rendering/sprite_renderer.h"
 #include "spot/scene/rendering/surface_renderer.h"
+#include "spot/scene/rendering/terrain.h"
+#include "spot/scene/rendering/terrain_foliage.h"
 #include "spot/scene/rendering/text_renderer.h"
 #include "spot/scene/rendering/tilemap.h"
 #include "spot/scene/scene.h"
@@ -63,6 +66,8 @@ void DrawScene(Renderer3D& meshes, Scene& scene) {
     }
     scene.ForEachComponent<ReflectionProbe>(
         [&meshes](const ReflectionProbe& probe) { meshes.DrawReflectionProbe(probe.GetProbeData()); });
+    scene.ForEachComponent<IrradianceVolume>(
+        [&meshes](const IrradianceVolume& volume) { meshes.DrawIrradianceVolume(volume.GetVolumeData()); });
     scene.ForEachComponent<SkinnedMeshRenderer>([&meshes](const SkinnedMeshRenderer& renderer) {
         if (renderer.GetMesh() && !renderer.GetPalette().empty() &&
             ((meshes.GetCamera().cullingMask >> renderer.GetEntity().GetLayer()) & 1u)) {
@@ -75,6 +80,18 @@ void DrawScene(Renderer3D& meshes, Scene& scene) {
     scene.ForEachComponent<SurfaceRenderer>([&meshes](const SurfaceRenderer& renderer) {
         if (renderer.GetSurface() && ((meshes.GetCamera().cullingMask >> renderer.GetEntity().GetLayer()) & 1u)) {
             meshes.DrawSurface(*renderer.GetSurface());
+        }
+    });
+    scene.ForEachComponent<Terrain>([&meshes](Terrain& terrain) {
+        if ((meshes.GetCamera().cullingMask >> terrain.GetEntity().GetLayer()) & 1u) {
+            if (TerrainSurface* surface = terrain.GetSurface()) {
+                meshes.DrawSurface(*surface);
+            }
+        }
+    });
+    scene.ForEachComponent<TerrainFoliage>([&meshes](TerrainFoliage& foliage) {
+        if ((meshes.GetCamera().cullingMask >> foliage.GetEntity().GetLayer()) & 1u) {
+            foliage.Draw(meshes);
         }
     });
     RenderWorldSystem* world = scene.GetSystem<RenderWorldSystem>();

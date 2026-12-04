@@ -16,6 +16,8 @@ struct MeshFragmentInput {
     float3 textureAxisX : TEXCOORD6;
     float3 textureAxisY : TEXCOORD7;
     float3 textureAxisZ : TEXCOORD8;
+    // The instance's bounds in the world, center and radius, for crown occlusion.
+    float4 bounds : TEXCOORD9;
 };
 
 // Projects along the axis the surface faces most, of the world or of the mesh, repeating every textureSize units,

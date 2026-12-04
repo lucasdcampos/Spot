@@ -36,6 +36,17 @@ void CollectObjects(Entity& entity, std::vector<NetworkObject*>& objects) {
     }
 }
 
+// An independently attached prefab is spawned separately from its parent's original parts. This also applies
+// when a saved hierarchy restores both prefabs before the first replication update.
+void CollectSpawnObjects(Entity& entity, EntityId prefabRoot, std::vector<NetworkObject*>& objects) {
+    if (entity.GetPrefabRootId() != prefabRoot && entity.GetPrefabAssetId().IsValid())
+        return;
+    for (NetworkObject* object : entity.GetComponents<NetworkObject>())
+        objects.push_back(object);
+    for (Entity* child : entity.GetChildren())
+        CollectSpawnObjects(*child, prefabRoot, objects);
+}
+
 // The components that make up the object's state: the Replicated ones on its entity and below it, down to the next
 // NetworkObject.
 void CollectReplicated(Entity& entity, bool root, std::vector<Replicated*>& replicated) {
@@ -872,7 +883,7 @@ void NetworkSystem::ServerRegisterAdded() {
                 continue;
             }
             std::vector<NetworkObject*> parts;
-            CollectObjects(*rootEntity, parts);
+            CollectSpawnObjects(*rootEntity, rootEntity->GetPrefabRootId(), parts);
             const NetworkId rootId{m_state->nextId++};
             Object rootEntry{.object = root,
                              .entity = rootEntity->GetId(),
@@ -990,8 +1001,8 @@ void NetworkSystem::ServerSend(float deltaTime) {
 
         // Less while the way to this client loses what it is sent, and back slowly: what does not fit waits.
         const float loss = m_session->GetHost().GetStats(peerId).loss;
-        peer.budgetScale = loss > 0.05f ? std::max(peer.budgetScale * 0.98f, 0.25f)
-                                        : std::min(peer.budgetScale + 0.002f, 1.0f);
+        peer.budgetScale =
+            loss > 0.05f ? std::max(peer.budgetScale * 0.98f, 0.25f) : std::min(peer.budgetScale + 0.002f, 1.0f);
         const auto budget = static_cast<std::size_t>(static_cast<float>(m_config.snapshotBudget) * peer.budgetScale);
 
         BitWriter entries;
@@ -1270,7 +1281,7 @@ void NetworkSystem::ClientReceiveSnapshot(BitReader& reader) {
                         }
                     } else {
                         std::vector<NetworkObject*> parts;
-                        CollectObjects(*root, parts);
+                        CollectSpawnObjects(*root, root->GetPrefabRootId(), parts);
                         rootObject->m_id = id;
                         m_state->ids[rootObject] = id;
                         Object rootEntry{

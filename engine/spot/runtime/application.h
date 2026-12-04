@@ -13,6 +13,7 @@
 
 #include <concepts>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <typeindex>
 #include <utility>
@@ -54,6 +55,8 @@ struct ApplicationConfig {
     bool showCrashMessage = false;
     // Caps how many frames run per second; 0 means unlimited.
     int maxFrameRate = 0;
+    // Prepares scene assets across frames, allowing a game-provided loading screen to animate from the first frame.
+    bool asynchronousSceneLoading = false;
 };
 
 class Application {
@@ -102,6 +105,9 @@ public:
     void SetRenderingSettings(RenderingSettings rendering);
     // Changes whenever the rendering settings do, so what was made from them can be made again.
     std::uint64_t GetRenderingRevision() const { return m_renderingRevision; }
+    // Applies at the next scene render, without making anything again.
+    const DisplayAdjustments& GetDisplayAdjustments() const { return m_displayAdjustments; }
+    void SetDisplayAdjustments(const DisplayAdjustments& adjustments) { m_displayAdjustments = adjustments; }
     // Changes whenever SetGameSettings() is called, so modules can apply the game's sections again.
     std::uint64_t GetGameSettingsRevision() const { return m_gameSettingsRevision; }
 
@@ -134,6 +140,16 @@ public:
     // OnUnload() runs before retained entities move into the next scene, followed by OnLoad(). Requests from
     // either hook wait for the following frame. Null unloads the scene and destroys all its entities.
     void LoadScene(std::unique_ptr<Scene> scene);
+    // Prepares assets in the background, creates GPU resources within a frame budget, then replaces the scene.
+    // prepare runs before activation (false rejects the scene). completed runs after its first rendered frames,
+    // or with false on failure. Replacing/cancelling a request discards its callbacks.
+    void LoadSceneAsync(AssetId scene, std::function<bool(Scene&)> prepare = {},
+                        std::function<void(bool)> completed = {});
+    void CancelSceneLoad();
+    bool IsSceneLoading() const { return m_sceneLoad != nullptr; }
+    bool IsSceneInitializing() const;
+    float GetSceneLoadProgress() const;
+    bool UsesAsyncSceneLoading() const { return m_config.asynchronousSceneLoading; }
 
     template <std::derived_from<Scene> T, typename... Args>
     T& LoadScene(Args&&... args) {
@@ -175,6 +191,7 @@ private:
     Module* FindModule(std::type_index type) const;
     std::optional<RenderingSettings> m_runtimeRendering;
     std::uint64_t m_renderingRevision = 1;
+    DisplayAdjustments m_displayAdjustments;
     std::uint64_t m_gameSettingsRevision = 1;
     std::unique_ptr<EngineConsole> m_engineConsole;
     void StartLog();
@@ -188,6 +205,7 @@ private:
     void RunFrame();
     void Stop();
     void ApplySceneChanges();
+    void AdvanceSceneLoad();
     void RemoveScene();
     // Returns false, after logging why, when the game's startup scene cannot be loaded.
     bool LoadStartupScene();
@@ -204,6 +222,8 @@ private:
     std::unique_ptr<AssetManager> m_assets;
     std::unique_ptr<Scene> m_scene;
     std::unique_ptr<Scene> m_pendingScene;
+    struct SceneLoad;
+    std::shared_ptr<SceneLoad> m_sceneLoad;
     bool m_sceneChangePending = false;
     InputState m_input;
     InputActionMap m_actions;

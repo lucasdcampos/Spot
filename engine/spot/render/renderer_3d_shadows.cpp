@@ -10,9 +10,11 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <span>
 #include <tuple>
 
@@ -78,6 +80,30 @@ bool HaveSameShadowViews(const LightData& a, const LightData& b) {
 
 std::size_t GetTileCount(const LightData& light) {
     return light.type == LightType::Point ? 6 : 1;
+}
+
+// The sun's cascades and the sky's occlusion leave out casters whose bounds' radius is under this many of their texels,
+// a texel and a half across: their shadows, filtered over more texels than they cover, would hardly show, and far
+// cascades hold many such small things.
+constexpr float MinCasterTexels = 0.75f;
+
+// The main view's cascades from this one on take turns being drawn; see DrawCascades().
+constexpr std::uint32_t FirstSharedCascade = 2;
+// How much larger than their slice's sphere those cascades are drawn, so the camera can turn and move a little while
+// one is kept, at that share fewer texels per meter.
+constexpr float SharedCascadeMargin = 0.1f;
+// The cosine of the angle the light may have turned since a kept cascade was drawn, a quarter of a degree.
+constexpr float RecastCosine = 0.99999f;
+
+// How many frames the main view keeps the sky's occlusion while its camera stays near where it was drawn.
+constexpr std::uint32_t SkyOcclusionInterval = 4;
+
+constexpr std::uint32_t LocalShadowColumns = 4;
+constexpr std::uint32_t LocalShadowRows = Renderer3D::MaxShadowTiles / LocalShadowColumns;
+
+Vector4 GetLocalShadowLayout(std::uint32_t size) {
+    return {static_cast<float>(LocalShadowColumns), static_cast<float>(LocalShadowRows),
+            1.0f / static_cast<float>(LocalShadowColumns * size), 1.0f / static_cast<float>(LocalShadowRows * size)};
 }
 
 } // namespace
@@ -232,6 +258,7 @@ bool ShadowRenderer::DrawCascades(const LightData& light, ShadowUniforms& shadow
     const std::uint32_t rows = count > 2 ? 2 : 1;
     if (!m_cascadeShadows || m_cascadeShadows->GetWidth() != columns * size ||
         m_cascadeShadows->GetHeight() != rows * size) {
+        m_cascades = {};
         m_cascadeShadows = m_state.device->CreateTexture({.width = columns * size,
                                                           .height = rows * size,
                                                           .format = TextureFormat::Depth32Float,
@@ -241,36 +268,96 @@ bool ShadowRenderer::DrawCascades(const LightData& light, ShadowUniforms& shadow
         }
     }
 
+    // Captures draw one cascade in the same atlas, which keeps the main view's layout.
+    const std::uint32_t drawn = m_state.capturing ? 1u : count;
     const float nearPlane = m_state.camera.nearPlane;
     const auto ends =
-        GetCascadeEnds(nearPlane, std::min(m_state.config.shadowDistance, m_state.camera.farPlane), count);
+        GetCascadeEnds(nearPlane, std::min(m_state.config.shadowDistance, m_state.camera.farPlane), drawn);
     const Vector3 forward = m_state.camera.GetForward();
     shadows.cascadeEnds = {ends[0], ends[1], ends[2], ends[3]};
-    shadows.cameraForward = {forward.x, forward.y, forward.z, static_cast<float>(count)};
+    shadows.cameraForward = {forward.x, forward.y, forward.z, static_cast<float>(drawn)};
     shadows.cascadeLayout = {static_cast<float>(columns), static_cast<float>(rows),
                              1.0f / static_cast<float>(columns * size), 1.0f / static_cast<float>(rows * size)};
 
+    // The main view's far cascades, which hold most of the casters, take turns: each is drawn around a sphere a little
+    // larger than its slice, and kept in the next frame, rather than drawn, while the slice is still inside what it
+    // holds and the light has hardly turned, so none is ever more than a frame old. Near cascades, and captures, are
+    // drawn every time.
+    const bool amortized = !m_state.capturing && m_clearTilePipeline && drawn > FirstSharedCascade;
+    std::array<BoundingSphere, MaxShadowCascades> bounds{};
+    std::array<bool, MaxShadowCascades> kept{};
+    bool allKeepable = amortized;
+    for (std::uint32_t cascade = 0; cascade < drawn; ++cascade) {
+        const float start = cascade == 0 ? nearPlane : ends[cascade - 1];
+        bounds[cascade] = GetCascadeBounds(m_state.camera, m_state.aspectRatio, start, ends[cascade]);
+        const CascadeContent& content = m_cascades[cascade];
+        if (amortized && cascade >= FirstSharedCascade) {
+            kept[cascade] = content.valid && content.age == 0 && content.size == size &&
+                            Length(bounds[cascade].center - content.bounds.center) + bounds[cascade].radius <=
+                                content.bounds.radius &&
+                            Dot(content.lightDirection, light.direction) >=
+                                RecastCosine * Length(content.lightDirection) * Length(light.direction);
+            allKeepable = allKeepable && kept[cascade];
+        }
+    }
+    // When every far cascade could be kept, the first is drawn, and the others take their turns after it.
+    if (allKeepable) {
+        kept[FirstSharedCascade] = false;
+    }
     std::array<ShadowView, MaxShadowCascades> views{};
     std::array<std::uint32_t, MaxShadowCascades> surfaceViews{};
-    for (std::uint32_t cascade = 0; cascade < count; ++cascade) {
-        const float start = cascade == 0 ? nearPlane : ends[cascade - 1];
-        views[cascade] =
-            GetCascadeView(m_state.camera, m_state.aspectRatio, start, ends[cascade], light.direction, size);
+    std::uint32_t keptCount = 0;
+    for (std::uint32_t cascade = 0; cascade < drawn; ++cascade) {
+        CascadeContent& content = m_cascades[cascade];
+        if (kept[cascade]) {
+            ++content.age;
+            ++keptCount;
+            views[cascade] = content.view;
+            continue;
+        }
+        BoundingSphere drawnBounds = bounds[cascade];
+        if (amortized && cascade >= FirstSharedCascade) {
+            drawnBounds.radius = std::ceil(drawnBounds.radius * (1.0f + SharedCascadeMargin) * 16.0f) / 16.0f;
+        }
+        views[cascade] = GetCascadeView(drawnBounds, light.direction, size);
+        content = {.valid = amortized && cascade >= FirstSharedCascade,
+                   .bounds = drawnBounds,
+                   .lightDirection = light.direction,
+                   .size = size,
+                   .age = 0,
+                   .view = views[cascade]};
         surfaceViews[cascade] =
             m_state.PrepareSurfaces(*m_state.context, SurfacePass::Shadow, views[cascade].viewProjection, true);
     }
-    auto pass = m_state.context->BeginRenderPass(
-        {.depthTarget = m_cascadeShadows.get(), .clearDepth = 1.0f, .depthOnly = true});
+    Profiler::Count("Shadow cascades kept", static_cast<double>(keptCount));
+    // A capture's one cascade clears its own tile, not the atlas the main view clears and draws whole after it; so do
+    // the cascades drawn among kept ones.
+    const bool clearTile = (m_state.capturing && drawn < count && m_clearTilePipeline) || keptCount > 0;
+    auto pass = m_state.context->BeginRenderPass({.depthTarget = m_cascadeShadows.get(),
+                                                  .clearDepth = clearTile ? std::nullopt : std::optional(1.0f),
+                                                  .depthOnly = true});
     std::array<float, MaxShadowCascades> texelSizes{};
-    for (std::uint32_t cascade = 0; cascade < count; ++cascade) {
+    for (std::uint32_t cascade = 0; cascade < drawn; ++cascade) {
         const ShadowView& view = views[cascade];
         shadows.cascadeViews[cascade] = TileFromClip * view.viewProjection;
         texelSizes[cascade] = view.texelSize;
-        pass.SetViewport({.x = static_cast<float>(cascade % columns * size),
-                          .y = static_cast<float>(cascade / columns * size),
-                          .width = static_cast<float>(size),
-                          .height = static_cast<float>(size)});
-        DrawCasters(pass, view.viewProjection, true);
+        if (kept[cascade]) {
+            continue;
+        }
+        const Viewport viewport{.x = static_cast<float>(cascade % columns * size),
+                                .y = static_cast<float>(cascade / columns * size),
+                                .width = static_cast<float>(size),
+                                .height = static_cast<float>(size)};
+        if (clearTile) {
+            Viewport far = viewport;
+            far.minDepth = 1.0f;
+            pass.SetViewport(far);
+            pass.BindPipeline(*m_clearTilePipeline);
+            pass.Draw(3);
+        }
+        pass.SetViewport(viewport);
+        DrawCasters(pass, view.viewProjection, true,
+                    GatherCasters(view.viewProjection, true, false, m_order, view.texelSize * MinCasterTexels));
         m_state.DrawSurfaces(pass, SurfacePass::Shadow, view.viewProjection, true, surfaceViews[cascade]);
     }
     shadows.cascadeTexelSizes = {texelSizes[0], texelSizes[1], texelSizes[2], texelSizes[3]};
@@ -302,13 +389,16 @@ void ShadowRenderer::DrawLocalShadows(SelectedLights& lights, ShadowUniforms& sh
         return;
     }
 
-    constexpr std::uint32_t Columns = 4;
-    constexpr std::uint32_t Rows = Renderer3D::MaxShadowTiles / Columns;
+    // A probe's capture is drawn before the frame's main view, which draws the tiles again: it takes the ones the last
+    // view left, rather than drawing tiles of its own over the whole atlas to have them drawn again right after.
+    if (m_state.capturing && ReuseLocalShadows(lights, shadows)) {
+        return;
+    }
     const std::uint32_t size = m_state.config.localShadowMapSize;
-    if (!m_localShadows || m_localShadows->GetWidth() != Columns * size) {
+    if (!m_localShadows || m_localShadows->GetWidth() != LocalShadowColumns * size) {
         m_tileContents = {};
-        m_localShadows = m_state.device->CreateTexture({.width = Columns * size,
-                                                        .height = Rows * size,
+        m_localShadows = m_state.device->CreateTexture({.width = LocalShadowColumns * size,
+                                                        .height = LocalShadowRows * size,
                                                         .format = TextureFormat::Depth32Float,
                                                         .renderTarget = true});
         if (!m_localShadows) {
@@ -316,11 +406,13 @@ void ShadowRenderer::DrawLocalShadows(SelectedLights& lights, ShadowUniforms& sh
         }
     }
     AssignTiles(lights, shadowed);
-    shadows.tileLayout = {static_cast<float>(Columns), static_cast<float>(Rows),
-                          1.0f / static_cast<float>(Columns * size), 1.0f / static_cast<float>(Rows * size)};
+    shadows.tileLayout = GetLocalShadowLayout(size);
 
-    // Custom surfaces draw shadows of their own, whose changes Renderer3D cannot tell, so their tiles are always drawn.
-    const bool keepable = m_clearTilePipeline && m_state.surfaces.empty();
+    // Custom surfaces draw shadows of their own, whose changes Renderer3D can tell only by their revisions; without
+    // one, every tile is drawn.
+    const std::optional<std::uint64_t> surfaceRevision = GetSurfaceShadowRevision();
+    const bool keepable = m_clearTilePipeline && surfaceRevision;
+    const std::uint64_t surfaces = surfaceRevision.value_or(0);
     std::array<ShadowView, Renderer3D::MaxShadowTiles> views{};
     std::array<std::uint32_t, Renderer3D::MaxShadowTiles> surfaceViews{};
     std::array<ViewCasters, Renderer3D::MaxShadowTiles> casters{};
@@ -347,13 +439,16 @@ void ShadowRenderer::DrawLocalShadows(SelectedLights& lights, ShadowUniforms& sh
             views[tile] = light.type == LightType::Point
                               ? GetPointShadowView(light, static_cast<std::uint32_t>(face), size)
                               : GetSpotShadowView(light, size);
-            surfaceViews[tile] =
-                m_state.PrepareSurfaces(*m_state.context, SurfacePass::Shadow, views[tile].viewProjection, false);
             casters[tile] = GatherCasters(views[tile].viewProjection, false, keepable, candidates);
             const TileContent& content = m_tileContents[tile];
             kept[tile] = keepable && content.valid && content.viewProjection == views[tile].viewProjection &&
-                         content.casters == casters[tile].look;
+                         content.casters == casters[tile].look && content.surfaces == surfaces;
             keptCount += kept[tile] ? 1 : 0;
+            // Surfaces prepare only the views they will draw.
+            if (!kept[tile]) {
+                surfaceViews[tile] =
+                    m_state.PrepareSurfaces(*m_state.context, SurfacePass::Shadow, views[tile].viewProjection, false);
+            }
         }
     }
     // With no tile to keep, clearing the whole atlas is quicker than clearing the tiles one by one, and empties the
@@ -375,8 +470,8 @@ void ShadowRenderer::DrawLocalShadows(SelectedLights& lights, ShadowUniforms& sh
             if (kept[tile]) {
                 continue;
             }
-            const Viewport viewport{.x = static_cast<float>(tile % Columns * size),
-                                    .y = static_cast<float>(tile / Columns * size),
+            const Viewport viewport{.x = static_cast<float>(tile % LocalShadowColumns * size),
+                                    .y = static_cast<float>(tile / LocalShadowColumns * size),
                                     .width = static_cast<float>(size),
                                     .height = static_cast<float>(size)};
             if (keptCount > 0) {
@@ -390,11 +485,54 @@ void ShadowRenderer::DrawLocalShadows(SelectedLights& lights, ShadowUniforms& sh
             pass.SetViewport(viewport);
             DrawCasters(pass, view.viewProjection, false, casters[tile]);
             m_state.DrawSurfaces(pass, SurfacePass::Shadow, view.viewProjection, false, surfaceViews[tile]);
-            m_tileContents[tile] = {
-                .valid = keepable, .viewProjection = view.viewProjection, .casters = casters[tile].look};
+            m_tileContents[tile] = {.valid = keepable,
+                                    .viewProjection = view.viewProjection,
+                                    .casters = casters[tile].look,
+                                    .surfaces = surfaces};
         }
     }
     Profiler::Count("Shadow tiles kept", static_cast<double>(keptCount));
+}
+
+bool ShadowRenderer::ReuseLocalShadows(SelectedLights& lights, ShadowUniforms& shadows) {
+    const std::uint32_t size = m_state.config.localShadowMapSize;
+    if (m_lightTiles.empty() || !m_localShadows || m_localShadows->GetWidth() != LocalShadowColumns * size) {
+        return false;
+    }
+    shadows.tileLayout = GetLocalShadowLayout(size);
+    for (std::size_t i = 0; i < lights.lights.size(); ++i) {
+        const LightData& light = *lights.lights[i];
+        if (light.type == LightType::Directional || !light.castsShadows) {
+            continue;
+        }
+        const auto drawn = std::ranges::find_if(
+            m_lightTiles, [&](const LightTiles& tiles) { return HaveSameShadowViews(tiles.light, light); });
+        if (drawn == m_lightTiles.end()) {
+            continue;
+        }
+        for (std::size_t face = 0; face < GetTileCount(light); ++face) {
+            const ShadowView view = light.type == LightType::Point
+                                        ? GetPointShadowView(light, static_cast<std::uint32_t>(face), size)
+                                        : GetSpotShadowView(light, size);
+            shadows.tileViews[drawn->first + face] = TileFromClip * view.viewProjection;
+            lights.shadowTexelSizes[i] = view.texelSize;
+        }
+        lights.shadows[i] = static_cast<float>(drawn->first);
+    }
+    return true;
+}
+
+std::optional<std::uint64_t> ShadowRenderer::GetSurfaceShadowRevision() const {
+    ShadowLook look;
+    for (const CustomSurface* surface : m_state.surfaces) {
+        const std::optional<std::uint64_t> revision = surface->GetShadowRevision();
+        if (!revision) {
+            return std::nullopt;
+        }
+        look.Add(surface);
+        look.Add(*revision);
+    }
+    return look.Get();
 }
 
 void ShadowRenderer::AssignTiles(SelectedLights& lights, std::span<const std::size_t> shadowed) {
@@ -448,25 +586,57 @@ void ShadowRenderer::AssignTiles(SelectedLights& lights, std::span<const std::si
 bool ShadowRenderer::DrawSkyOcclusion(ShadowUniforms& shadows) {
     const std::uint32_t size = m_state.config.skyOcclusionSize;
     if (!m_skyOcclusion || m_skyOcclusion->GetWidth() != size) {
+        m_skyContent = {};
         m_skyOcclusion = m_state.device->CreateTexture(
             {.width = size, .height = size, .format = TextureFormat::Depth32Float, .renderTarget = true});
         if (!m_skyOcclusion) {
             return false;
         }
     }
-    const float distance = std::max(m_state.config.skyOcclusionDistance, 1.0f);
-    const ShadowView view = GetSkyOcclusionView(m_state.camera.position, distance, size);
+    const float distance =
+        std::max(m_state.capturing ? std::min(m_state.config.skyOcclusionDistance, m_state.camera.farPlane)
+                                   : m_state.config.skyOcclusionDistance,
+                 1.0f);
+    // The main view's map serves for SkyOcclusionInterval frames, and captures of what lies well inside it, while
+    // the camera has moved less than an eighth of its reach; what moves under it shows a few frames late.
+    const Vector3 position = m_state.camera.position;
+    const auto movedWithin = [&](float share) {
+        const Vector2 moved{position.x - m_skyContent.center.x, position.z - m_skyContent.center.z};
+        return LengthSquared(moved) < share * share * m_skyContent.distance * m_skyContent.distance;
+    };
+    const bool usable = m_skyContent.valid && m_skyContent.size == size;
+    const bool keep = m_state.capturing ? usable && movedWithin(0.5f)
+                                        : usable && m_skyContent.distance == distance &&
+                                              m_skyContent.age < SkyOcclusionInterval && movedWithin(0.125f);
+    if (keep) {
+        if (!m_state.capturing) {
+            ++m_skyContent.age;
+        }
+        shadows.skyOcclusionView = m_skyContent.view;
+        shadows.skyOcclusionParams = m_skyContent.params;
+        return true;
+    }
+    const ShadowView view = GetSkyOcclusionView(position, distance, size);
     // What is above the view still covers what is under it, as its depth is clamped to the top.
     const std::uint32_t surfaceView =
         m_state.PrepareSurfaces(*m_state.context, SurfacePass::Shadow, view.viewProjection, true);
     auto pass =
         m_state.context->BeginRenderPass({.depthTarget = m_skyOcclusion.get(), .clearDepth = 1.0f, .depthOnly = true});
-    DrawCasters(pass, view.viewProjection, true);
+    DrawCasters(pass, view.viewProjection, true,
+                GatherCasters(view.viewProjection, true, false, m_order, view.texelSize * MinCasterTexels));
     m_state.DrawSurfaces(pass, SurfacePass::Shadow, view.viewProjection, true, surfaceView);
     shadows.skyOcclusionView = TileFromClip * view.viewProjection;
     // Cover is looked for over a couple of meters, enough to see past the edge of a roof, and a few texels at least.
     shadows.skyOcclusionParams = {1.0f, std::max(2.0f, 4.0f * view.texelSize), 1.0f / (2.0f * distance),
                                   view.texelSize};
+    // A capture's map, of its own small reach, replaces the main view's, which the next main view then draws again.
+    m_skyContent = {.valid = !m_state.capturing,
+                    .center = position,
+                    .distance = distance,
+                    .size = size,
+                    .age = 0,
+                    .view = shadows.skyOcclusionView,
+                    .params = shadows.skyOcclusionParams};
     return true;
 }
 
@@ -484,7 +654,7 @@ void ShadowRenderer::BindCutout(RenderPass& pass, const DrawCommand& command, co
 }
 
 ShadowRenderer::ViewCasters ShadowRenderer::GatherCasters(const Matrix4& viewProjection, bool ignoreNear, bool withLook,
-                                                          std::span<const std::uint32_t> candidates) {
+                                                          std::span<const std::uint32_t> candidates, float minRadius) {
     SPOT_PROFILE_SCOPE("Renderer3D::GatherShadowCasters");
     // The view's casters, gathered so those that cast the same shadow are side by side, whatever the view leaves out
     // between them, and read through their indices. Transparent surfaces let light through, so they cast no shadow.
@@ -500,6 +670,9 @@ ShadowRenderer::ViewCasters ShadowRenderer::GatherCasters(const Matrix4& viewPro
         }
         if (command.instanceBuffer) {
             worldCasters = true;
+            continue;
+        }
+        if (command.bounds.radius < minRadius) {
             continue;
         }
         m_frameCasters.push_back(index);
@@ -526,7 +699,7 @@ ShadowRenderer::ViewCasters ShadowRenderer::GatherCasters(const Matrix4& viewPro
         for (std::uint32_t i = command.instanceFirst; i < command.instanceFirst + command.instanceCount; ++i) {
             const InstanceData& instance = command.instanceData[i];
             const Vector4& bounds = instance.bounds;
-            if (!frustum.Contains({bounds.x, bounds.y, bounds.z}, bounds.w)) {
+            if (bounds.w < minRadius || !frustum.Contains({bounds.x, bounds.y, bounds.z}, bounds.w)) {
                 continue;
             }
             // The level of detail the camera sees casts the shadow.
@@ -561,10 +734,11 @@ ShadowRenderer::ViewCasters ShadowRenderer::GatherCasters(const Matrix4& viewPro
 void ShadowRenderer::DrawCasters(RenderPass& pass, const Matrix4& viewProjection, bool ignoreNear,
                                  const ViewCasters& view) {
     SPOT_PROFILE_SCOPE("Renderer3D::DrawShadowCasters");
+    // Pushed even without casters: the custom surfaces drawn after them read the same view.
+    pass.PushVertexUniforms(0, MakeFrameUniforms(viewProjection, m_state.camera, m_state.wind, ignoreNear));
     if (view.commands == 0 && view.runs == 0) {
         return;
     }
-    pass.PushVertexUniforms(0, MakeFrameUniforms(viewProjection, m_state.camera, ignoreNear));
     pass.BindVertexStorageBuffer(0, *m_state.instances);
     pass.BindVertexStorageBuffer(1, *m_casters);
     const Pipeline* boundPipeline = nullptr;

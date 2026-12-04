@@ -12,12 +12,14 @@ struct TextureFile {
     bool mipmaps = true;
     // Colors, read as linear light, or data read as it is.
     bool srgb = true;
-    // Block-compressed (BC1 or BC3, sRGB or not), the texture is its levels instead, the first width by height, each
-    // half the one before down to 1x1, made when it was imported.
+    // A precomputed mip chain: BC1/BC3 or authored RGBA8 levels. The first is width by height, each following level
+    // half the size down to 1x1. The legacy field name also covers uncompressed chains.
     std::optional<TextureFormat> compressedFormat = std::nullopt;
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     std::vector<std::vector<std::uint8_t>> levels = {};
+    // Valid for precomputed levels: alpha encodes sqrt(normal variance).
+    bool normalVariance = false;
 };
 
 void Encode(BinaryWriter& writer, const TextureFile& texture);

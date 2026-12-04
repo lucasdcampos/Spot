@@ -121,6 +121,7 @@ void UiWidget::OnUiEvent(const UiEvent&) {
 }
 void UiWidget::SerializeWidget(Archive& archive) {
     archive.Field("interactable", m_interactable);
+    archive.Field("navigable", m_navigable);
 }
 void UiWidget::OnDrawUi(Renderer2D& renderer, Vector2 viewSize) {
     if (const auto* entry = GetLayout()) {
@@ -329,12 +330,15 @@ void UiInputField::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) 
     const float scale = Positive(fontSize, 20) / font->GetPixelSize() * entry.scale;
     if (scale <= 0)
         return;
-    const UiBounds bounds{entry.bounds.min + Vector2{4, 2} * entry.scale,
-                          entry.bounds.max - Vector2{4, 2} * entry.scale};
+    const UiBounds bounds{entry.bounds.min + Vector2{10, 2} * entry.scale,
+                          entry.bounds.max - Vector2{10, 2} * entry.scale};
     const Vector2 box = bounds.GetSize() / scale;
     const std::string& text = m_text.empty() ? placeholder : m_text;
     if (m_cachedText != text || m_cachedFont != font || m_cachedBox != box) {
-        m_geometry = LayoutUiText(font->GetAtlas(), text, box, {.overflow = UiTextOverflow::Overflow, .wrap = false});
+        m_geometry = LayoutUiText(font->GetAtlas(), text, box,
+                                  {.overflow = UiTextOverflow::Overflow,
+                                   .wrap = false,
+                                   .verticalAlignment = UiTextVerticalAlignment::Middle});
         m_cachedText = text;
         m_cachedFont = font;
         m_cachedBox = box;

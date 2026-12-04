@@ -68,6 +68,10 @@ Each frame, `BeginFrame()` returns a `RenderContext` (null when nothing can be d
   textures, compute, indirect draws, several color targets, GPU timers, bindless textures); what a device lacks it
   refuses, after logging why, so code checks first and takes another way.
 
+Texture asset files can hold authored RGBA8 mip chains as well as BC blocks. Loaders upload these levels directly.
+When a device cannot sample BC textures, every stored level is decompressed to RGBA, preserving the imported
+filtering and alpha coverage through the fallback.
+
 ### Compute and indirect draws
 
 Where `GraphicsCapabilities::compute` says so (every backend but SDL_GPU's Metal driver, whose resource order the
@@ -99,7 +103,11 @@ Where `GraphicsCapabilities::timestamps` says so (Vulkan; SDL_GPU has none), `Re
 `EndGpuTimer()` measure the GPU time of what is recorded between them, between passes, and nest.
 `GraphicsDevice::GetGpuTimings()` reads them a frame or two later, once the GPU is done with their frame, as the
 frame waits for its slot of frames in flight anyway. `Application` times its whole frame as "Frame" and adds every
-timing to the profiler as a counter, "GPU Frame (ms)", which the editor's profiler shows with the others.
+timing to the profiler as a counter, "GPU Frame (ms)", which the editor's profiler shows with the others. Within
+it, `Renderer3D` times its main view's stages ("Shadows", "Ambient occlusion", "Depth prepass", "Clouds", "Opaque"),
+probe captures ("Reflection probe", "Irradiance volume") and "Sky lighting", and `SceneRenderer` times "Mirrors",
+"Particles", "Temporal antialiasing", "Bloom and tonemapping" and "Interface". Timers of the same name in a frame add
+up, as those of several renderers do.
 
 ### Backends
 
@@ -118,6 +126,16 @@ Vulkan where it can and SDL_GPU everywhere else, falling back to SDL_GPU when Vu
   each level from the one above (`mip_downsample.frag.hlsl`).
 - **SDL_GPU** (`graphics/sdl_gpu/`), over Direct3D 12, Vulkan or Metal, on every platform: macOS, whose Metal NVRHI
   lacks, and machines without Vulkan 1.3.
+
+NVRHI uniforms use volatile constant-buffer chunks for each frame in flight, shader stage and uniform slot.
+Each chunk has a bounded version ring. When a frame exhausts it, further writes use another chunk, and later frames
+reuse the chunks after the frame slot's GPU fence completes. Probe captures and crowded scenes can therefore exceed
+8192 writes without overwriting uniforms referenced by earlier draws or exhausting a fixed per-slot buffer.
+
+SDL 3.4.18's D3D12 descriptor heap reservation is patched at configure time by
+`cmake/spot_sdl_descriptor_heaps.cmake`. A graphics draw reserves room for all its resource tables before binding
+them, and rebinds its tables when a heap rotates. Large frames with probe captures can otherwise overrun a heap
+mid-table. Review this patch when updating SDL.
 
 #### The contract
 
@@ -238,9 +256,17 @@ uses it. The `Impl` (`renderer_3d.cpp`) selects the frame's lights, uploads them
 the custom surfaces, the opaque and cutout meshes, the sky's clouds at their depth (see [The sky, clouds, stars and
 the moon](sky.md)) and last the transparent meshes, which blend over them. With `Renderer3DConfig::volumetricClouds`, the
 main view marches the clouds as a volume before that pass, against the camera's depth. A frame's main view
-is drawn once; a probe's capture draws six more views first, one per face of a cube around it, with the same meshes,
+is drawn once; a probe's capture draws more views first, one per face of a cube around it, with the same meshes,
 surfaces and lights, so everything that draws a view takes the view from the `Renderer3DState` rather than assuming
-the main camera.
+the main camera. `Renderer3D::Impl::Capture()` draws a probe never captured whole, so it lights the view at once, but
+refreshes one face a frame, which spreads a refresh over six frames: six more views of the scene, each with its
+shadows, are what made refreshing captures expensive. While `Renderer3DState::capturing` is set, the views draw one
+shadow cascade into its tile of the main view's atlas, cleared alone rather than with the atlas, and sky occlusion only
+as far as they see. They take point and spot light shadows from the tiles the last main view left
+(`ShadowRenderer::ReuseLocalShadows()`), for the lights whose views are still the same, rather than drawing and
+clearing the whole atlas, which the main view drawn after them would draw again: that halved a capture's GPU time in
+Rabble's playground (about 1.9 to 1.0 ms a face at Ultra on a GTX 1660). A light that moved, or had no tile in the last
+view, casts no shadow in that capture; before any main view, captures draw their own tiles.
 
 ### Models and submeshes
 
@@ -260,7 +286,8 @@ and normal maps.
 ### Culling
 
 `Renderer3D` draws only what can be seen. Each shadow pass leaves out the meshes outside its light's view, and
-`End()` leaves out of the view's pass the meshes whose bounds are outside the camera's frustum; `GetStats()` and the
+`End()` leaves out of the view's pass the meshes whose bounds are outside the camera's frustum, or under a pixel
+across (`MinVisiblePixels`), which would cost their vertices in every pass of the view for a flicker; `GetStats()` and the
 profiler count both (`visibleMeshes` and `culledMeshes`). A camera also sees only the layers in its `cullingMask`
 (`Camera3D::cullingMask`, set on the `Camera` component, which the inspector shows as layers to tick):
 `DrawScene(Renderer3D&, Scene&)` skips the meshes of entities on the others, in its shadows too.
@@ -273,7 +300,11 @@ times over, and each covered fragment was shaded before the nearer one replaced 
 `Renderer3DConfig::depthPrepass` (`depthPrepass` in the rendering settings, on by default), the main view first draws
 the depth of its opaque and cutout meshes into the view's depth target (`MeshBatcher::DrawDepthPrepass()`), applying the
 target's depth clear, which the lit pass then leaves out. The lit pass draws those meshes with pipelines that keep
-fragments at that depth or nearer without writing it, so only the nearest surface of each pixel is shaded, once.
+only the fragments at exactly that depth, without writing it, so only the nearest surface of each pixel is shaded,
+once. Equal rather than less or equal matters for cutout meshes: the texels the prepass cut out of leaves in front of
+the nearest surface are left out of its depth, so less or equal let them through to the fragment shader, which shaded
+them before discarding them, together with whole warps they shared with lit pixels. Equal rejects them before they are
+shaded (in Rabble's meadow at High, foliage of cards of leafy twigs, the lit pass went from 6.1-6.6 to 5.0-5.2 ms).
 
 That needs both passes to reach the very same depth. The prepass draws with the lit pass's own vertex shaders
 (`mesh.vert.hlsl`, `skinned_mesh.vert.hlsl`), whose positions are `precise`, so no compiler fuses their steps
@@ -284,11 +315,17 @@ worlds draw the instances their culling kept, and skinned meshes share a draw wi
 counted as `Depth prepass draw calls`, and the GPU's time as `Depth prepass`.
 
 The sky lies on the far plane and is tested against the depth, so it is drawn only where nothing is in front of it.
+It is drawn after the custom surfaces and opaque meshes, not before them, so pixels they cover never shade it: early
+depth testing discards them, where a sky drawn first was worked out under the whole view (about a millisecond at
+1080p on a GTX 1660, in a view mostly of terrain, which is not in the prepass).
 Custom surfaces are not in the prepass, since their depth is optional and their own shaders may not match it to the
 bit: they draw in the lit pass as before, tested against the meshes' depth, so meshes in front hide them before they
 are shaded. Transparent meshes are tested against it too, as before, and the depth the lit pass leaves is the same as
 without the prepass. A probe's capture, small and drawn once, leaves it out. Ambient occlusion keeps its own
-single-sample camera depth, since it needs the custom surfaces and, under multisampling, a texture it can read.
+single-sample camera depth, since it needs the custom surfaces and, under multisampling, a texture it can read. The
+prepass goes before it, so with a single sample that depth is the prepass's copied (`depth_copy.frag.hlsl`) with only
+the custom surfaces drawn over it (`MeshBatcher::RenderCameraDepthFromPrepass()`), rather than every mesh drawn again;
+multisampled targets still draw it.
 
 The prepass costs a pass over the vertices of what is in view, which surfaces covering each other repay, as in most 3D
 views. In benchmark scenes (Release, Vulkan, GTX 1660, 1600x900 with 4x MSAA), it took the lit pass from 8.0 to 3.6 ms
@@ -300,7 +337,13 @@ The first directional light that casts shadows draws them into cascades: slices 
 `shadowDistance`, split more finely near the camera, each seen by the light through an orthographic view around the
 smallest sphere holding its slice. The sphere keeps its size as the camera turns, and its view moves in whole texels,
 so shadows do not shimmer as the camera moves; each cascade blends into the next over its last tenth, and the last
-fades out. Shadow pipelines clamp depth rather than clip it, so what lies between the light and a cascade's slice,
+fades out. The main view's cascades from the third on, which hold most of the casters, take turns
+(`FirstSharedCascade`): each is drawn around a sphere a tenth larger than its slice, and kept rather than drawn in the
+next frame while the slice still fits in it and the light has turned less than a quarter of a degree, so each is at
+most a frame old and only the tiles drawn are cleared; the profiler counts `Shadow cascades kept`. Casters whose
+bounds are under a texel and a half across in a cascade, or in the sky's occlusion, are left
+out of it (`MinCasterTexels`): their filtered shadows would hardly show, and far cascades hold many small things.
+Shadow pipelines clamp depth rather than clip it, so what lies between the light and a cascade's slice,
 such as a roof above the camera, still casts its shadow. Point and spot lights draw theirs into tiles of a shared
 atlas, six per point light. Each pass draws only the casters its view sees. Surfaces look shadows up through 16
 comparisons on a small Poisson disk, each blending four texels, so edges fade over about four texels, the same way at
@@ -311,8 +354,9 @@ occlusion is looked up the same way.
 A directional light whose source has a size (`LightData::angularRadius`, which a `Sky` gives its sun and moon from
 their discs) softens its cascades' shadows as the sun's are, sharp where a caster touches what it shades and blurred
 farther from it (percentage-closer soft shadows, `GetPenumbraTexels()` in `surface_lighting.hlsl`): 16 texels of the
-cascade around the point, as far as the widest penumbra reaches, find the casters nearer the light, and their average
-distance from the point, times the tangent of the light's angular radius, is how wide the disc of comparisons is, from
+cascade around the point, as far as the widest penumbra reaches, find the casters nearer the light (the four
+outermost first, and the other twelve only where those disagree, as in the filter), and their average distance from
+the point, times the tangent of the light's angular radius, is how wide the disc of comparisons is, from
 the usual 1.5 texels up to 12. Each comparison stays inside the cascade's tile. Lights without a size, and point and
 spot lights, keep the narrow disc. The tangent travels in the light's `cone.x`, which directional lights have no use
 for.
@@ -323,7 +367,9 @@ the casters are the same: their meshes, transforms, alpha masks and poses, which
 those are still free, so a lamp that stands still keeps its shadows however the camera moves, and a point light's six
 faces go through only the casters within its reach, gathered once. Tiles drawn again among kept ones are cleared one by
 one with a triangle the viewport's depth range puts at the far plane; with none kept, the whole atlas is cleared at
-once. Custom surfaces draw shadows whose changes Renderer3D cannot tell, so with any in the frame every tile is drawn.
+once. Custom surfaces draw shadows whose changes Renderer3D can tell only from `CustomSurface::GetShadowRevision()`,
+which they change whenever what they cast would: with every surface of the frame giving one, tiles are kept while the
+revisions are the same; with any surface giving none, the default, every tile is drawn.
 The profiler counts `Shadow tiles kept`. In scenes with static lamps, their tiles are all kept
 while nothing moves, taking shadows down significantly in both CPU and GPU time.
 
@@ -351,7 +397,8 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 - **Reflection probes** (`Renderer3D::DrawReflectionProbe()`, `ReflectionProbeData`): the scene captured around a
   point, which lights what is inside the probe's box in place of the sky. That is the light that bounces off the
   walls of a room or a cave, where the sky does not reach. `ProbeRenderer` captures a probe the first time it is
-  drawn, and again when it moves or its `version` changes, one probe a frame, the nearest the camera first: six
+  drawn, and again a face a frame when it moves or its `version` changes, one probe at a time, the nearest the camera
+  first: six
   views of 128 pixels around it, through `DrawView()` with what the frame draws, lit by everything but probes, so a
   capture holds the light that reaches the probe from outside it. Each face is drawn by a camera, whose axes are
   right-handed, and copied mirrored into a cube map, whose faces are not; the cube is blurred for five roughnesses
@@ -361,11 +408,33 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
   that the probes before left, faded in over `blendDistance` from the box's faces; reflections are turned toward
   where they meet the box (box projection), so they line up with the walls they reflect. The sky lights what the
   probes leave.
+- **The irradiance volume** (`Renderer3D::DrawIrradianceVolume()`, `IrradianceVolumeData`, one a frame): a grid of
+  probes across a box, up to `MaxIrradianceProbes` (1024), which takes over the sky's diffuse light for what the
+  reflection probes leave, faded in over `blendDistance`; the sky's reflections stay. `ProbeRenderer` captures
+  `Renderer3DConfig::irradianceProbesPerFrame` probes never captured a frame, then refreshes one face a frame, never
+  in a frame that captures a reflection probe: those of an older `version`, then, with `refresh`, the one captured
+  longest ago. Each
+  probe is six 32-pixel views through `DrawView()`, which see four cell diagonals far, the sky standing in past that,
+  so they draw the meshes around the probe rather than the whole world, as reflection probes are, but lit by the volume too, so light bounces once more each
+  round of captures. Each face is copied into a small cube whose first four harmonics are projected into the probe's
+  row of the probes' irradiance texture, after the reflection probes' rows, so it needs no texture slot of its own.
+  A single-sample depth of the face (`MeshBatcher::RenderCameraDepth()` into the volume's own target) gives the mean
+  and mean squared distance the probe sees across it (`volume_distance.frag.hlsl`), clamped to a cell and a half,
+  in six more texels of the row; alpha 1 marks a captured probe, and a changed volume clears its rows to 0.
+  `GetVolumeIrradiance()` blends the eight probes around a point moved off its surface toward the normal and viewer,
+  weighed trilinearly, by how much each faces the surface, and by Chebyshev visibility against the distances the
+  probe saw along the faces the point lies toward (as DDGI does with octahedral depth), dropping weights under
+  0.001 and probes not captured. It evaluates first-order harmonics only. Probes inside geometry see through its
+  culled back faces and leak, and the per-face distances are coarse, so walls thinner than a probe cell can still
+  leak at their edges; place probes off walls and keep rooms in reflection probes, which take precedence.
 - **The sky**, captured as the `Sky` component describes below, as much as the point is in the open: the **sky's
   occlusion** (`Renderer3DConfig::skyOcclusionSize`) is the depth of the highest casters around the camera, seen
-  from straight above through `ShadowRenderer` like one more shadow view, which moves in whole texels.
+  from straight above through `ShadowRenderer` like one more shadow view, which moves in whole texels. The main view
+  draws it again every few frames (`SkyOcclusionInterval`), or at once when the camera has moved an eighth of its
+  reach, and probe captures well inside it read it rather than draw their own: what moves under cover shows a few
+  frames late, for most of the map's cost (up to 1.4 ms at Ultra in Rabble's playground on a GTX 1660).
   `GetSkyVisibility()` counts the share of a disc around the point where nothing is higher
-  than it. Its radius grows to twice the height of the overhead cover, with a minimum of a couple of meters,
+  than it, at its four outermost points and, where they disagree, four more nearer its middle. Its radius grows to twice the height of the overhead cover, with a minimum of a couple of meters,
   so narrow elevated canopies leave the surrounding hemisphere open: a floor under a roof or in a cave sees none of the sky, the ground under a tree some. The disc moves off
   the surface the way it faces along the ground, so walls look into the air in front of them, and a sloping surface
   only counts what rises above its own slope, so hillsides do not hide themselves. It reaches
@@ -377,16 +446,37 @@ direction, the blur picked by the roughness (split-sum image-based lighting):
 **Ambient occlusion** (`Renderer3DConfig::ambientOcclusion`, `AmbientOcclusion`) darkens all three in creases,
 corners and where things touch, on top of the materials' occlusion maps. Before the lit pass, `End()` draws the
 camera's depth (`MeshBatcher::RenderCameraDepth()`, which `RenderCameraDepth()` then gives as it is) and
-`AmbientOcclusion` works out the occlusion of each pixel from it, scalable ambient obscurance (McGuire et al. 2012):
-points on a spiral within `radius` of the pixel, the spiral turned differently at each pixel, compared with the plane
-of the pixel's surface, whose normal the depth gives too, then blurred along each axis across pixels at about the
-same depth. Opaque surfaces read it by pixel (`GetScreenOcclusion()`, which `ShadeOpaqueSurface()` multiplies their
+`AmbientOcclusion` integrates cosine-weighted horizons in view-space slices (GTAO), with squared radial steps on
+both sides. Depth neighbors closest to the receiving plane reconstruct geometric normals. Each slice is normalized
+by its open horizon so finite angular sampling does not darken tilted planes. World-space radius falloff, a receiving
+plane bias and an assumed occluder thickness restrain silhouette halos. A full-resolution RGBA8 target holds AO in
+red, an octahedral view normal in green/blue and contact visibility in alpha. Two separable reconstruction passes
+weight neighbors by normal agreement and symmetric receiving-plane distance, preserving foreground edges.
+`AmbientOcclusionSettings` clamps sampling to four slices/eight steps per side; maximum quality selects both limits.
+With `halfResolution`, the occlusion pass and its reconstruction work on every other pixel along each axis, reading
+the full depth at the pixel each texel stands for, and `ambient_occlusion_upsample.frag.hlsl` brings the result to the
+depth's size, weighing the four nearest texels bilinearly and by how near their depths are to the pixel's, so it does
+not bleed across silhouettes; where none is near, the nearest stands. Surfaces read it as before. It costs about a
+quarter as much (Rabble turns it on for every preset); thin things' contact shadows soften a little.
+Opaque surfaces read it by pixel (`GetScreenOcclusion()`, which `ShadeOpaqueSurface()` multiplies their
 occlusion by); transparent ones, which the depth does not hold, do not. Light bounces between the surfaces of a crease
 before it leaves, which occlusion alone leaves out, so the light surfaces scatter is darkened less the brighter they
 are (`GetDiffuseOcclusion()`, Jimenez et al. 2016): a white crease stays light, a dark one goes dark. Occlusion also hides more of the reflections
 of smooth surfaces and at grazing angles (`GetReflectionOcclusion()`). Only what the camera's depth holds hides
 anything, so custom surfaces take part through `CustomSurface::DrawDepth()`, as they cover the sky through
 `DrawShadow()`.
+
+Contact shadows march short view-space rays toward the directional light selected for cascaded shadows, using
+the same depth and output. Independent length, depth-thickness and step controls bound the cost (12 steps by
+default, maximum 16). Receiving-plane rejection prevents flat-surface self-shadowing; ray ends and screen borders
+fade. Only that light's direct diffuse/specular/clearcoat lobes read alpha (`GetScreenContactShadow`), never ambient
+illumination or other lights. Transparent materials omit it, and custom opaque shaders can use the shared helper.
+Probe views and disabled AO bind white. Screen-space depth still cannot represent hidden/back-face geometry.
+
+The gray-card lighting regression measures a neutral 0.18-albedo surface under the default clear sky, with AO,
+sky occlusion and directional shadows. Linear 8-bit luminance on the GTX 1660 is approximately 46.1 in the open,
+13.9 under a canopy, 2.0 in a closed room with a reflection probe and 25.0 with the room's point light on.
+It checks relative contrast below clipping. The crease regression checks contact occlusion separately.
 
 ### Instancing
 
@@ -435,6 +525,23 @@ instance of its own, batched with the others of its mesh, and the shaders draw t
 as the view's camera sees it, in shadows too, so they fall from the same mesh. Levels draw their whole mesh, and are
 chosen by the bounds of the object's own.
 
+Games that keep many copies of a few meshes themselves, as `TerrainFoliage` keeps its plants (see
+[Terrain](terrain.md#foliage-terrainfoliage)), draw them with `Renderer3D::DrawMeshInstances()`: a buffer of
+`MeshInstance`s (`engine/spot/render/mesh_instance.h`), which is the mesh shaders' own `Instance`, a range of them, the
+same instances on the CPU and bounds around them all. It makes the very command a batch of a world kept on the GPU
+makes, without a culling pass: the mesh shaders leave out the instances outside the view and outside their range of
+screen sizes, which `MeshInstance::Make()` puts where world instances keep it, so a level of detail is a run of
+instances of its mesh, and shadow views cull them on the CPU, as they cull world batches. `GetViewProjection()` gives
+what draws them the camera's view, to leave out early the batches it cannot see.
+
+Instances can sway in the wind, as plants do. `MeshInstance::Make()` puts how far one sways in the second element of
+its skin, which only skinned meshes use otherwise and those have shaders of their own, and `DrawWind()` gives the frame
+its wind, which the frame uniforms carry to `mesh.vert.hlsl` and `shadow.vert.hlsl` alike: `GetWindSway()`
+(`include/wind.hlsl`) bends each point along the wind by the square of its height over the mesh's origin, in gusts
+rolling along it from where the instance stands, and a little across it, so the foot stays put and shadows sway with
+what casts them. Everything else has a sway of 0 and is drawn as it was; the depth prepass and the view's pass bend
+alike, so their depths still match.
+
 The camera-depth pass batches repeated meshes too, through its list of command indices. Opaque instances can share
 a depth draw across different colors and PBR materials; cutout instances also require matching alpha textures,
 alpha values, cutoffs and filtering. It keeps pipeline, mesh and alpha bindings between draws, and the profiler's
@@ -462,10 +569,11 @@ A game whose geometry is kept in buffers of its own, such as terrain, draws it w
 layers the camera sees. Renderer3D calls it back in each of its passes with a `SurfaceDrawContext`: the pass, the
 view and its frustum planes for culling, and what pipelines must match there.
 
-- **Lit**: in the view's pass, after the sky and before the meshes, whose depth the depth prepass has drawn already
-  (see [Depth prepass](#depth-prepass)), with the view and the frame's lighting already
-  bound, so a surface binds only its pipeline, buffers, textures and uniforms of its own. Its vertex shader reads the
-  view from `surface_frame.hlsl`; its fragment shader includes `surface_lighting.hlsl`, which declares every resource
+- **Lit**: in the view's pass, before the meshes, whose depth the depth prepass has drawn already (see
+  [Depth prepass](#depth-prepass)), and the sky, which shows only where nothing wrote depth, so a blended surface
+  needs something opaque behind it; with the view and the frame's lighting already bound, so a surface binds only its
+  pipeline, buffers, textures and uniforms of its own. Its vertex shader reads the view from `surface_frame.hlsl`;
+  its fragment shader includes `surface_lighting.hlsl`, which declares every resource
   of the pass at the registers Renderer3D binds and shades a point as the meshes are (`ShadeOpaqueSurface()`, which
   also takes the geometric normal when a normal map tilts the one shaded, or `LightSurface()` and
   `GetReflectionOcclusion()` for shading of its own). Five texture slots and the fragment uniforms at `b1` are the
@@ -495,8 +603,8 @@ multisampled where the GPU allows). A tonemapper turns it into the target's colo
 go over it (`UiSystem::DrawUi()`, which calls each active component's `OnDrawUi()` in pixels from the view's
 bottom-left corner). An application's `RenderModule` (`scene/rendering/render_module.h`) draws its active scene this way
 unless `RenderModuleConfig::drawScene` is off; the editor's game view uses the same renderer. Each frame is a render graph (see
-[Render graphs](#render-graphs)): scene, sprites, particles, post-processing, FXAA and interface passes, whose
-HDR, depth and tonemapped targets the graph keeps at the frame's size.
+[Render graphs](#render-graphs)): scene, sprites, particles, post-processing (temporal antialiasing first, when on), FXAA
+and interface passes, whose HDR, depth and tonemapped targets the graph keeps at the frame's size.
 
 ### Render hooks
 
@@ -520,18 +628,44 @@ void OnDisable() override { GetScene().GetOrAddSystem<Spot::RenderHookSystem>().
 `RenderHookSystem::AddRenderHook()` hooks run wherever the scene is drawn, the editor's views included; `SceneRenderer::AddHook()`
 hooks run first, for every scene that renderer draws. A hook that throws is logged and removed.
 
+### Render scale
+
+`SceneRendererConfig::renderScale` (`renderScale` in the rendering settings, from 0.25 to 1) draws the scene, from
+its depth and HDR image through temporal antialiasing, bloom and exposure, at that share of the target's width and
+height; the tonemapper then brings it to the target's size, filtering the image (`Tonemapper::Draw()`'s `filtered`),
+and FXAA and interfaces are drawn at the target's size. Render hooks before post-processing see the scene's size in
+`RenderStageContext::viewSize`, those after it the target's. Every pass over the scene's pixels costs about the square
+of the scale as much, which makes it the setting that scales furthest on slower GPUs. Pixel-perfect cameras keep a
+scale of 1.
+
 ### HDR and tonemapping
 
 Light in a scene is not limited to what a display shows: a lamp, the sun or a glowing surface can be many times
 brighter than white. `Tonemapper` brings an HDR image within the display's range with `TonemapSettings`: an operator
-(`Aces`, contrasty with saturated colors, the default; `AgX`, gentler, turning bright saturated light toward white;
+(`AgX`, the default, with a gentler shadow toe and bright saturated light turning toward white;
+`Aces`, contrasty with saturated colors;
 or `Linear`, which clips, for views that must show colors as they are), an exposure that multiplies the light first,
 and dithering that hides banding. `SceneRendererConfig::tonemapping` and `SceneRenderer::SetTonemapping()` choose
 them. `GetSkyExposure()` (`sky_data.h`) is the exposure a camera would choose under a sky, from what open ground
 receives of the sun or the moon and of the sky, against the sunlight above the air: about 1 under a high sun, and
 more as the light dims, though only by its 0.75th power and at most 16 times, so dusk stays dimmer than the day and
-night darker still. `PostProcessing::autoExposure`, on by default, multiplies its exposure by it. `Renderer3DConfig::hdr` makes Renderer3D draw the sky's light as it is, for the tonemapper, rather than mapping
-it itself as it does into displayable targets.
+night darker still. It is the fallback on devices without compute. `Renderer3DConfig::hdr` makes Renderer3D draw
+the sky's light as it is, for the tonemapper, rather than mapping it itself into displayable targets.
+
+`AutoExposure` meters the HDR image on the GPU before bloom and UI. A clear pass, a bounded sampling pass (at most
+256x144 samples), and one reduction pass build a 256-bin log-luminance histogram, trim configurable low/high
+percentiles and expose the retained geometric mean toward 0.18. Black pixels are excluded and center weighting is
+optional. GPU ping-pong textures hold the exposure, measured luminance, target and validity; completely black
+frames preserve exposure, and the first valid frame snaps to target. No readback is needed.
+
+Adaptation is exponential in log-exposure with separate light/dark rates, bounded exposure multipliers and an
+unscaled frame duration. `SetView()` detects changed cameras, teleports, large turns and lens cuts; `Reset()` handles
+explicit cuts. `SceneRenderer::ResetExposure()` exposes that reset to games. Scene rendering enables metering by
+default and uses the active `PostProcessing` component's controls when present. Orthographic views meter only with
+an explicit `PostProcessing` component; pixel-perfect views keep fixed exposure. Manual exposure and display
+brightness remain compensation after metering. Editor viewports own separate
+histories in `ViewportTargets`, even when they share a renderer. Devices without compute keep sky-based exposure.
+The histogram/percentile approach is also described in [Epic's exposure documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/auto-exposure-eye-adaptation?application_version=4.27).
 
 ### Bloom
 
@@ -558,6 +692,11 @@ as an `Rgba8` texture, which keeps its values as they are. `SceneRendererConfig:
 
 ### The look and the rendering settings
 
+`RenderingSettings::MaximumQuality()` defines the highest built-in quality tier, with 8x MSAA, four 4096-pixel
+shadow cascades over 120 meters, 1024-pixel local shadows and 1024-pixel sky occlusion over 128 meters. AO at its
+maximum slices and steps, contact shadows, temporal antialiasing, screen-space reflections at their maximum steps and
+volumetric clouds are enabled. Devices negotiate supported MSAA sample counts when targets are created.
+
 The look of a game comes from the first active `PostProcessing` component in the scene: its tonemapper and exposure,
 bloom and grading, LUT included (a texture asset imported with `srgb` off in its import settings, so its values are read
 as they are). Without one, the rendering settings section of the project (`RenderingSettings`, "rendering") gives the
@@ -567,10 +706,64 @@ editor's views use the same, and the Project Settings panel and the inspector ed
 
 ### Antialiasing
 
+The common PBR surface shader filters GGX roughness using screen-space normal variance, including mapped normals.
+The filter widens subpixel highlights in both direct lighting and IBL, with a bounded kernel, while constant normals
+keep the authored roughness. Meshes compute the variance before alpha clipping and use it for opaque, cutout and
+transparent shading. `specular_filter.hlsl` exposes the same filter to custom shaders. This follows the variance
+filtering approach described in [Filament's material documentation](https://google.github.io/filament/Materials.md.html).
+
+For ORM textures imported with `roughnessNormalImage`, `Texture::HasNormalVariance()` marks mip alpha as the square
+root of unresolved normal variance. Mesh shading adds its square to the microfacet kernel, scaled by normal-map
+strength squared, before the shared roughness clamp. This preserves unresolved detail after the sampled normal
+becomes smooth. The variance is independent of the material's roughness multiplier and vanishes when normal
+mapping is disabled. Custom surfaces can pass the same term to `ShadeOpaqueSurface`; older overloads remain valid.
+
 Multisampling smooths the edges of what is drawn into the HDR image, where the GPU allows. `Fxaa` smooths what it
 does not reach, such as thin highlights and the edges inside textures, after tonemapping, for little cost and a
 slightly softer image: `SceneRendererConfig::fxaa`, `SceneRenderer::SetFxaaEnabled()` and `ViewportOptions::fxaa`
 turn it on, next to multisampling or instead of it. The interfaces are drawn after it, so text stays sharp.
+
+`TemporalAntialiasing` (`SceneRendererConfig::temporalAntialiasing`, off by default, on at maximum quality) resolves
+what neither reaches: specular shimmer, alpha-tested foliage and the noise of screen-space effects. `BeginFrame()` gives
+the camera `Camera3D::jitter`, an offset of a fraction of a pixel from an eight-sample Halton (2, 3) sequence, which
+`GetProjection()` applies over any projection override; `GetUnjitteredProjection()` leaves it out. Everything drawn into
+the HDR image goes through the jittered camera, render hooks included, so depth and color agree; reflection probe faces
+and planar mirrors clear it. Shadow cascades are fit from the field of view, not the projection, so they do not shimmer.
+
+The resolve runs before metering, bloom and tonemapping, on the resolved single-sample HDR image and single-sample
+camera depth: the depth target itself without multisampling, `Renderer3D::RenderCameraDepth()` with it (drawn already
+when ambient occlusion is on). Motion comes from reprojecting each pixel's depth through camera-relative matrices into
+the previous unjittered camera; it is taken from the nearest depth in the 3x3 neighborhood, so the edges of what is in
+front move with it. History is sampled with five-tap Catmull-Rom and clipped toward the variance box of the current
+neighborhood in YCoCg, in a range compressed by `1 / (1 + max(rgb))` that keeps bright pixels from flickering. The
+history's alpha holds each pixel's view depth: where the expected previous depth disagrees with the closest of the four
+reprojected texels by more than 1% plus the pixel's own depth slope, the pixel is a disocclusion or something that moved
+on its own, and takes the current frame. This is what keeps a car followed by a chase camera from smearing, since there
+are no per-object motion vectors yet; parallel motion over a surface at the same depth falls to variance clipping.
+Fast motion takes more of the current frame. A second pass applies contrast-adaptive sharpening (`sharpness`), or
+copies at 0, into a separate texture so it never feeds back, restoring the scene's alpha over history's depth.
+History resets for a different camera identity, a changed projection or size, or `SceneRenderer::ResetTemporalHistory()`.
+Transparent surfaces are not in the depth and reproject with what is behind them, which clipping bounds. Pixel-perfect
+views and the editor's scene views (`ViewportRenderer`) do not use it.
+
+### Screen-space reflections
+
+`ScreenReflectionSettings` (`Renderer3DConfig::screenReflections`) reflect the previous frame on smooth surfaces in the
+forward pass: `LightSurface()` traces the mirror direction of each surface smoother than `maxRoughness` through `PreviousFrameData`, given with `Renderer3D::DrawPreviousFrame()`. That is temporal
+antialiasing's history, whose alpha already holds view depth, so tracing needs no depth binding or copy, and its
+camera; `SceneRenderer` passes it when both are on, which is why they need temporal antialiasing. The ray is clipped to
+the previous camera's near side and marched at even steps across the previous screen, its depth interpolated through
+`depth / w` and `1 / w`, which holds for orthographic views too. A step behind the stored depth by less than `thickness`
+(scaled past 10 units, where depth is coarser) is refined by four bisections and read with linear filtering. Confidence
+fades near the screen's edges, toward the ray's end and toward `maxRoughness`; where it is low, the probes' and the sky's
+reflections remain, so what is off screen, hidden or out of reach falls back to them. One ray serves the base layer and
+the clear coat, traced for the smoother. The mirror direction turns by the roughness and a per-frame noise, which
+temporal antialiasing averages into glossy reflections. The previous frame is in HDR before exposure, as the current
+lighting is, and includes last frame's reflections, which gives further bounces over frames.
+
+The previous image is bound at `t14`; the four storage buffers follow at `t15` to `t18`, since sampled textures come
+first in every backend's layout. Probe faces, mirrors and views without it bind white and skip the trace. Moving
+objects are reflected one frame late and things hidden in the previous frame are missing, which the fallback covers.
 
 ## Scene components
 
@@ -590,8 +783,26 @@ turn it on, next to multisampling or instead of it. The interfaces are drawn aft
   between microfacets added back (Fdez-Aguera 2019), without which rough metals look too dark. Occlusion hides more
   of the reflections of the surroundings on smooth surfaces and at grazing angles (Lagarde 2014), and reflections a
   normal map tilts below the surface's geometric horizon fade out, as the surface itself hides them
-  (`GetReflectionOcclusion()`). Materials can also be double-sided, and project their textures from world space
+  (`GetReflectionOcclusion()`). Materials can also be double-sided: positive `transmission` splits direct diffuse
+  energy between the visible and opposite hemispheres, using the view-oriented normal. Zero preserves legacy
+  double-sided shading. Materials can carry a clear
+  lacquer layer, `clearcoat` with its `clearcoatRoughness`, which adds sharp untinted reflections over the paint
+  under it, as car paint; and project their textures from world space
   (`worldTextureSize`), their normal maps then tilting the surface along the world axes the texture is laid out on.
+  Projected textures can take a second, finer sample of the normal map up close (`detailNormalScale`, fading with
+  distance, `detailNormalSize` defaulting to a quarter of the world texture size), and a slow world-space variation
+  of the albedo (`macroVariation`) breaks up tiled patterns such as terrain's. Foliage darkens toward the middle
+  of its instance's bounds (`crownOcclusion`): the vertex shaders hand the bounds to the fragment shader, which
+  scales the material's occlusion by how far out of the middle the pixel is, so a crown of cards shades as the mass
+  it is; per vertex it would miss meshes whose vertices all lie on their bounds, as a box's corners do.
+  Clearcoat attenuates base direct light by its half-vector Fresnel and base environment diffuse/specular by
+  one/two view-Fresnel factors. Its own GGX lobe samples probes at the coat roughness, filtered by screen and mip
+  normal variance. Existing custom shaders keep the original `SurfacePoint` and `LightSurface(surface)` contract;
+  an overload accepts the three layer factors. `material_detail.hlsl` shares projected detail fading, robust tangent
+  alignment and world-anchored macro noise with custom terrain shaders.
+  Standard meshes compile separate coated/uncoated fragment variants from `mesh_material.hlsl`. Only positive
+  clearcoat selects the coated variant; its cull, skin, transparency and depth-prepass pipelines are made on demand.
+  This keeps the extra probe loop and GGX lobe out of ordinary surfaces' register allocation.
   Projected from the world, blocks side by side continue each other's pattern, but the textures stay put as a mesh moves
   and slide across it, so meshes that move project from their own space instead (`MeshRenderer::SetTextureSpace()`,
   `RenderMeshDesc::textureSpace`): along their axes from their origin, at the world's scale, so the textures keep their
@@ -635,12 +846,17 @@ turn it on, next to multisampling or instead of it. The interfaces are drawn aft
   about a fifth as bright as the sunlit ground under a high sun, as it is outdoors. Once the sun has
   set, the moon opposite it lights the night the same way, as a directional light that casts the shadows in the
   sun's place and as the faint blue sky it scatters (`GetMoonlight()`), far brighter than the real moon so that nights
-  are dark but not black. `GetStats().skyLightingUpdates` tells when a capture happened; a sky that
-  turns continuously, it is captured every frame, which costs a few small passes. What lies
+  are dark but not black. `GetStats().skyLightingUpdates` tells when a capture happened. A sun that moves every frame,
+  as a day cycle moves it, is captured again only once it has moved a quarter of a degree (`HasSameLighting()` in
+  `renderer_3d_sky.cpp`): each capture is some forty small passes, about half a millisecond at 1080p on a GTX 1660,
+  for a change in the light no one sees until it adds up. Any other change to the sky captures it at once. What lies
   under cover gets less of it (see [Light from all around](#light-from-all-around)).
 - `ReflectionProbe`: a reflection probe at its entity, lighting a box of `size` centered on it, along the world's
   axes, with its `blendDistance` and `intensity`; each component has an id of its own, which keeps its capture, and
   `Refresh()` captures it again, as when the time of day changed around it.
+- `IrradianceVolume`: an irradiance volume of `size` centered on its entity, with `probesX`, `probesY` and `probesZ`
+  probes, `blendDistance`, `intensity` and `refreshContinuously`; it starts over when its entity moves, and
+  `Refresh()` captures its probes again.
 - `Fog`: exponential height fog from its entity's height, thick below it and thinning above it as `heightFalloff`
   says, clear up to `start`; `density` is how much light it takes per unit of distance. Surfaces fade into its color
   (which may be above 1, as lit fog is) before tonemapping, and so does the sky toward the horizon, so the two meet
@@ -693,7 +909,7 @@ See [Particles](particles.md) for the code-only renderer (`ParticleRenderer`, wh
 `Renderer3D::RenderCameraDepth()` exposes an optional single-sample opaque/cutout depth pass from the
 last frame's submissions, useful when a consumer needs readable depth from a multisampled view.
 
-Games can apply per-user quality with `Application::SetRenderingSettings()` without resetting input bindings or changing project defaults. The renderer is rebuilt at the next scene render; `GetRenderingSettings()` and `GetRenderingRevision()` let custom hosts follow the same runtime configuration. The editor game view uses the public SceneRenderer path and follows these changes too.
+Games can apply per-user quality with `Application::SetRenderingSettings()` without resetting input bindings or changing project defaults. The renderer is rebuilt at the next scene render; `GetRenderingSettings()` and `GetRenderingRevision()` let custom hosts follow the same runtime configuration. The editor game view uses the public SceneRenderer path and follows these changes too. What a player adjusts of the image over any scene's look, whether it comes from a `PostProcessing` component or the settings, is `Application::SetDisplayAdjustments()`: brightness, contrast and bloom multiply what the scene asks for, and its vignette darkens the corners over the scene's own; none of them rebuilds anything, so they can follow a slider.
 
 Skinned meshes use `SkinnedMeshRenderer` or `Renderer3D::DrawSkinnedMesh()` with a second
 vertex stream and per-instance joint palettes. Color, shadows, readable camera depth and
@@ -721,7 +937,8 @@ run when the calling thread finishes the load. Loaders are local to the supplied
 `SceneRenderer` captures it only when the viewing camera is in front, within `maxDistance`, and its rectangle
 intersects the camera frustum. Each visible mirror costs an additional scene view at `resolution` squared
 pixels (512 by default). Captures use a separate renderer without shadow maps, ambient occlusion or volumetric
-clouds. Mirror surfaces are composited with depth testing into the main HDR image before post-processing;
+clouds, lit by the main renderer's reflection probes and irradiance volume as its last frame left them
+(`Renderer3D::UseProbesOf()`), rather than capturing them all again for the mirror. Mirror surfaces are composited with depth testing into the main HDR image before post-processing;
 reflections do not recursively draw other mirrors.
 
 The capture eye is reflected across the mirror plane. An off-axis perspective projection fits the rectangle
