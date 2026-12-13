@@ -19,6 +19,7 @@
 #include "spot/scene/rendering/terrain_foliage.h"
 #include "spot/scene/rendering/text_renderer.h"
 #include "spot/scene/rendering/tilemap.h"
+#include "spot/scene/rendering/water_body.h"
 #include "spot/scene/rendering/weather.h"
 
 namespace Spot {
@@ -28,6 +29,7 @@ void RegisterRenderComponents() {
     RegisterComponent<SurfaceRenderer>("SurfaceRenderer");
     RegisterComponent<Terrain>("Terrain");
     RegisterComponent<TerrainFoliage>("TerrainFoliage");
+    RegisterComponent<WaterBody>("WaterBody");
     RegisterComponent<AmbientLight>("AmbientLight");
     RegisterComponent<DirectionalLight>("DirectionalLight");
     RegisterComponent<PointLight>("PointLight");

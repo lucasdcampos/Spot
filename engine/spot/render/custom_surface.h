@@ -37,6 +37,9 @@ struct SurfacePrepareContext {
     std::array<Vector4, 6> planes;
     // Unique within this Renderer3D::Begin()/End() and subsequent camera-depth draws; starts over at Begin().
     std::uint32_t viewIndex;
+    // Whether this is the lit view of the camera the frame is seen through, rather than a light's shadow view, the
+    // camera's depth or a capture of a reflection probe, which the surfaces that draw over the scene have no pass in.
+    bool mainView = false;
 };
 
 // What a custom surface draws with in one of Renderer3D's passes.
@@ -58,6 +61,11 @@ struct SurfaceDrawContext {
     DepthState depth;
     // Matches the Prepare() call that preceded this view.
     std::uint32_t viewIndex = 0;
+    // For surfaces that draw over the scene (see CustomSurface::DrawsOverScene()): what the frame's opaque meshes,
+    // surfaces and sky drew, as it was when the pass opened, and the depth of what is opaque, one sample per pixel.
+    // The color has a chain of mip levels, each a blurrier copy. Null in every other pass.
+    const Texture* sceneColor = nullptr;
+    const Texture* sceneDepth = nullptr;
 
     // Whether a sphere may show in the view, for surfaces culling their parts.
     bool IsInView(Vector3 center, float radius) const {
@@ -84,6 +92,15 @@ public:
     virtual ~CustomSurface() = default;
 
     virtual void Prepare(const SurfacePrepareContext& /*context*/) {}
+    // Surfaces that draw over the scene have their DrawLit() called in a pass of its own, after the opaque meshes,
+    // surfaces, sky and clouds, with SurfaceDrawContext::sceneColor and sceneDepth to read what is behind them: water
+    // and glass that bend and tint it, soft against what they meet. The pass keeps the depth the scene wrote and its
+    // color, so what they draw is tested against it, and their depth hides what is drawn after them, as particles. Only
+    // the main view has this pass: probe captures and mirrors leave such surfaces out.
+    virtual bool DrawsOverScene() const { return false; }
+    // For those surfaces, whether the view Prepare() was last called for has anything to draw, so the frame copies the
+    // scene only when something needs it.
+    virtual bool HasDrawsOverScene(std::uint32_t /*viewIndex*/) const { return true; }
     virtual void DrawLit(const SurfaceDrawContext& context) = 0;
     // Each view of a shadow-casting light; surfaces that cast no shadow draw nothing.
     virtual void DrawShadow(const SurfaceDrawContext& /*context*/) {}

@@ -11,6 +11,7 @@
 #include "spot/render/renderer_3d_internal.h"
 #include "spot/render/renderer_3d_meshes.h"
 #include "spot/render/renderer_3d_probes.h"
+#include "spot/render/renderer_3d_scene_copy.h"
 #include "spot/render/renderer_3d_shadows.h"
 #include "spot/render/renderer_3d_sky.h"
 #include "spot/render/renderer_3d_worlds.h"
@@ -78,18 +79,24 @@ Renderer3DState::Renderer3DState(GraphicsDevice& graphicsDevice, const Renderer3
 }
 
 std::uint32_t Renderer3DState::PrepareSurfaces(RenderContext& renderContext, SurfacePass kind, const Matrix4& view,
-                                               bool ignoreNear) {
+                                               bool ignoreNear, bool mainView) {
     const std::uint32_t viewIndex = surfaceViewIndex++;
     const SurfacePrepareContext prepare{
-        *device, renderContext, kind, camera, view, Frustum(view, ignoreNear).GetPlanes(), viewIndex};
+        *device, renderContext, kind, camera, view, Frustum(view, ignoreNear).GetPlanes(), viewIndex, mainView};
     for (CustomSurface* surface : surfaces) {
         surface->Prepare(prepare);
     }
     return viewIndex;
 }
 
+bool Renderer3DState::HasSurfacesOverScene(std::uint32_t viewIndex) const {
+    return std::ranges::any_of(surfaces, [viewIndex](const CustomSurface* surface) {
+        return surface->DrawsOverScene() && surface->HasDrawsOverScene(viewIndex);
+    });
+}
+
 void Renderer3DState::DrawSurfaces(RenderPass& pass, SurfacePass kind, const Matrix4& view, bool ignoreNear,
-                                   std::uint32_t viewIndex) {
+                                   std::uint32_t viewIndex, const SceneTextures* scene) {
     if (surfaces.empty()) {
         return;
     }
@@ -108,8 +115,14 @@ void Renderer3DState::DrawSurfaces(RenderPass& pass, SurfacePass kind, const Mat
                  : kind == SurfacePass::Shadow ? Renderer3D::GetShadowDepthState()
                                                : DepthState{},
         .viewIndex = viewIndex,
+        .sceneColor = scene ? scene->color : nullptr,
+        .sceneDepth = scene ? scene->depth : nullptr,
     };
     for (CustomSurface* surface : surfaces) {
+        // Surfaces over the scene have a pass of their own, after the opaque one, and no shadows or depth.
+        if (surface->DrawsOverScene() != (scene != nullptr) && lit) {
+            continue;
+        }
         switch (kind) {
         case SurfacePass::Lit:
             surface->DrawLit(drawContext);
@@ -230,7 +243,8 @@ std::vector<LightUniforms> GetLightUniforms(const Detail::SelectedLights& select
 // worlds' instances, then opens the view's pass.
 struct Renderer3D::Impl {
     Impl(GraphicsDevice& device, const Renderer3DConfig& config)
-        : state(device, config), meshes(state), shadows(state), sky(state), worlds(state), probes(state) {
+        : state(device, config), meshes(state), shadows(state), sky(state), worlds(state), probes(state),
+          sceneCopier(device) {
         if (config.ambientOcclusion.enabled) {
             ambientOcclusion = AmbientOcclusion::Create(device);
         }
@@ -270,6 +284,7 @@ struct Renderer3D::Impl {
     Detail::SkyRenderer sky;
     Detail::WorldCuller worlds;
     Detail::ProbeRenderer probes;
+    Detail::SceneCopier sceneCopier;
     // The renderer whose probes light this one's views, when not its own.
     const Impl* probeSource = nullptr;
     std::unique_ptr<AmbientOcclusion> ambientOcclusion;
@@ -290,6 +305,7 @@ struct Renderer3D::Impl {
     Matrix4 skyViewProjection;
     Matrix4 inverseSkyViewProjection;
     bool warnedAboutLights = false;
+    bool warnedAboutOverScene = false;
     // Whether End() drew the camera's depth, for ambient occlusion, which RenderCameraDepth() then gives.
     bool cameraDepthDrawn = false;
     // The frame's lights, the view's clusters and their lists of lights.
@@ -475,7 +491,7 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
     }
     beginTimer("Opaque");
     const std::uint32_t surfaceView =
-        state.PrepareSurfaces(*state.context, SurfacePass::Lit, state.viewProjection, false);
+        state.PrepareSurfaces(*state.context, SurfacePass::Lit, state.viewProjection, false, main);
     {
         RenderPassDesc target = state.target;
         // The prepass cleared the depth already, and holds the meshes' now.
@@ -506,6 +522,34 @@ void Renderer3D::Impl::DrawView(Detail::SelectedLights selected, bool main) {
             BindLighting(pass, selected, shadowUniforms, main, occlusion);
         }
         meshes.Flush(pass, depthPrepassed, Detail::MeshLayer::Transparent);
+    }
+    if (main && state.HasSurfacesOverScene(surfaceView)) {
+        beginTimer("Surfaces over the scene");
+        // The pass copies what the first one resolved, and draws over its samples, so a multisampled target must keep
+        // them.
+        const Texture* colorSource = state.target.resolveTarget ? state.target.resolveTarget : state.target.target;
+        const bool samplesKept =
+            state.target.target && (state.target.target->GetSampleCount() == 1 || state.target.keepSamples);
+        if (colorSource && samplesKept) {
+            const Texture* sceneDepth = cameraDepthDrawn ? meshes.GetCameraDepth() : renderCameraDepth();
+            cameraDepthDrawn = cameraDepthDrawn || sceneDepth;
+            const Texture* sceneColor = sceneDepth ? sceneCopier.Copy(*state.context, *colorSource) : nullptr;
+            if (sceneColor) {
+                RenderPassDesc target = state.target;
+                target.clearColor.reset();
+                target.clearDepth.reset();
+                auto pass = state.context->BeginRenderPass(target);
+                BindLighting(pass, selected, shadowUniforms, main, occlusion);
+                const Detail::SceneTextures scene{sceneColor, sceneDepth};
+                state.DrawSurfaces(pass, SurfacePass::Lit, state.viewProjection, false, surfaceView, &scene);
+            }
+        } else if (!warnedAboutOverScene) {
+            warnedAboutOverScene = true;
+            Log::GetEngineLogger().Warning(
+                "Surfaces that draw over the scene need a target of a texture, which keeps its samples when it is "
+                "multisampled; they are left out");
+        }
+        endTimer();
     }
     if (main) {
         worlds.UpdateOcclusionTiles();

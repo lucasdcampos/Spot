@@ -34,5 +34,8 @@
 #include "spot/render/temporal_antialiasing.h"
 #include "spot/render/mesh_instance.h"
 #include "spot/render/terrain_surface.h"
+#include "spot/render/water_ripples.h"
+#include "spot/render/water_surface.h"
+#include "spot/render/water_waves.h"
 #include "spot/render/text_layout.h"
 #include "spot/render/tonemapper.h"

@@ -21,6 +21,7 @@
 #include "spot/scene/rendering/terrain_foliage.h"
 #include "spot/scene/rendering/text_renderer.h"
 #include "spot/scene/rendering/tilemap.h"
+#include "spot/scene/rendering/water_body.h"
 #include "spot/scene/scene.h"
 
 #include <algorithm>
@@ -85,6 +86,13 @@ void DrawScene(Renderer3D& meshes, Scene& scene) {
     scene.ForEachComponent<Terrain>([&meshes](Terrain& terrain) {
         if ((meshes.GetCamera().cullingMask >> terrain.GetEntity().GetLayer()) & 1u) {
             if (TerrainSurface* surface = terrain.GetSurface()) {
+                meshes.DrawSurface(*surface);
+            }
+        }
+    });
+    scene.ForEachComponent<WaterBody>([&meshes](WaterBody& water) {
+        if (water.IsActiveAndEnabled() && ((meshes.GetCamera().cullingMask >> water.GetEntity().GetLayer()) & 1u)) {
+            if (WaterSurface* surface = water.GetSurface()) {
                 meshes.DrawSurface(*surface);
             }
         }

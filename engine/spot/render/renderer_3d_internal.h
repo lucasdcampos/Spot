@@ -211,6 +211,12 @@ bool UploadStorage(GraphicsDevice& device, std::unique_ptr<Buffer>& buffer, cons
     return true;
 }
 
+// What the surfaces drawing over the scene read: the scene's color and the depth of what is opaque.
+struct SceneTextures {
+    const Texture* color;
+    const Texture* depth;
+};
+
 // What the parts of Renderer3D share: the frame being drawn, from Begin() to End(), and the resources every part
 // binds.
 struct Renderer3DState {
@@ -219,9 +225,14 @@ struct Renderer3DState {
     bool IsValid() const { return sampler && nearestSampler && clampSampler && whiteTexture; }
 
     // Gives the frame's custom surfaces the view, before its pass opens, and returns the view's index.
-    std::uint32_t PrepareSurfaces(RenderContext& renderContext, SurfacePass kind, const Matrix4& view, bool ignoreNear);
-    void DrawSurfaces(RenderPass& pass, SurfacePass kind, const Matrix4& view, bool ignoreNear,
-                      std::uint32_t viewIndex);
+    std::uint32_t PrepareSurfaces(RenderContext& renderContext, SurfacePass kind, const Matrix4& view, bool ignoreNear,
+                                  bool mainView = false);
+    // The lit pass draws the surfaces that draw over the scene (CustomSurface::DrawsOverScene()) only when given what
+    // is behind them, and then only those: the opaque pass, which is given none, leaves them out.
+    void DrawSurfaces(RenderPass& pass, SurfacePass kind, const Matrix4& view, bool ignoreNear, std::uint32_t viewIndex,
+                      const SceneTextures* scene = nullptr);
+    // Whether the frame has a surface that draws over the scene in the view Prepare was last called for.
+    bool HasSurfacesOverScene(std::uint32_t viewIndex) const;
 
     GraphicsDevice* device;
     Renderer3DConfig config;

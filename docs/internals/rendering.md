@@ -579,6 +579,14 @@ view and its frustum planes for culling, and what pipelines must match there.
   `GetReflectionOcclusion()` for shading of its own). Five texture slots and the fragment uniforms at `b1` are the
   surface's own; `mesh.frag.hlsl` is itself built this way. A surface drawn into the faces of a reflection probe's
   capture gets a `viewIndex` and a pass for each, like any view.
+- **Over the scene**: surfaces whose `DrawsOverScene()` is true have their `DrawLit()` called in a pass of their own, the
+  main view's only, after the opaque meshes, the sky, the clouds and the transparent meshes (see [Water](water.md), which
+  is one). Renderer3D copies what the first pass resolved into a texture with mip levels (`Detail::SceneCopier`), makes
+  the opaque depth available as a single-sample texture (the camera depth, drawn only if ambient occlusion and the clouds
+  did not draw it), and opens a pass over the same targets, keeping their samples when multisampled; the surface gets them
+  as `SurfaceDrawContext::sceneColor` and `sceneDepth`, and its depth hides what is drawn after it. `HasDrawsOverScene()`
+  tells whether the view has anything, so nothing is copied for a view without water. A target that is the window, or
+  multisampled without `keepSamples`, leaves them out with a warning.
 - **Shadow**: each view of a shadow-casting light, depth only, with the depth clamp and bias of Renderer3D's own
   casters (`GetShadowDepthState()`).
 - **Depth**: the camera's depth, when `RenderCameraDepth()` draws it for effects that read it, and for ambient
@@ -589,7 +597,8 @@ context, the view's kind, matrix and frustum planes, and its `viewIndex`. A surf
 cull its geometry into indirect draw arguments. All the views of a shadow atlas are prepared before the atlas's
 pass opens, so each needs separate output until its draw callback. `SurfaceDrawContext::viewIndex` identifies the
 matching preparation; it starts over at `Begin()` and keeps advancing through subsequent `RenderCameraDepth()`
-calls. Preparation is optional; surfaces with CPU culling only implement their draw callbacks.
+calls, and `mainView` is true for the camera's own lit view, which the surfaces that draw over the scene prepare for.
+Preparation is optional; surfaces with CPU culling only implement their draw callbacks.
 
 Drawn in the view's pass, surfaces also hide what is behind them from the occlusion culling of render worlds. Their
 draws are their own: Renderer3D's statistics do not count them.

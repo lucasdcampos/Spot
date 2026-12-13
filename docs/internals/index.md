@@ -26,6 +26,7 @@ library with a loop of its own ([`own_loop`](../../examples/own_loop/main.cpp)),
 | [Prefabs](prefabs.md) | Reusable entity tree assets, import validation and runtime instantiation |
 | [Rendering](rendering.md) | The graphics device, shaders, Renderer2D, Renderer3D, SceneRenderer, lights, skies, shadows |
 | [Terrain](terrain.md) | Heightmap assets, ground drawn in levels of detail, colliding with it, and foliage over it |
+| [Water](water.md) | Water drawn over the scene with waves from a sea's spectrum, refraction, foam, and simulated ripples that things stir |
 | [The sky, clouds, stars and the moon](sky.md) | The atmosphere and the sun, layers and kinds of clouds that change shape as they drift, weather, and the night sky's stars and moon |
 | [Runtime UI and text](runtime_ui.md) | SDF fonts, world text and runtime interfaces |
 | [Animation](animation.md) | Skeletons, clips, poses and animated characters |

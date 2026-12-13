@@ -260,6 +260,8 @@ add_library(spot_objects OBJECT
     spot/render/renderer_3d_meshes.cpp
     spot/render/renderer_3d_probes.h
     spot/render/renderer_3d_probes.cpp
+    spot/render/renderer_3d_scene_copy.h
+    spot/render/renderer_3d_scene_copy.cpp
     spot/render/renderer_3d_shadows.h
     spot/render/renderer_3d_shadows.cpp
     spot/render/renderer_3d_sky.h
@@ -281,6 +283,12 @@ add_library(spot_objects OBJECT
     spot/render/mesh_instance.h
     spot/render/terrain_surface.h
     spot/render/terrain_surface.cpp
+    spot/render/water_ripples.h
+    spot/render/water_ripples.cpp
+    spot/render/water_surface.h
+    spot/render/water_surface.cpp
+    spot/render/water_waves.h
+    spot/render/water_waves.cpp
     spot/graphics/texture.h
     spot/graphics/texture_table.h
     spot/render/tonemapper.cpp
@@ -403,6 +411,8 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/terrain.cpp
     spot/scene/rendering/terrain_foliage.h
     spot/scene/rendering/terrain_foliage.cpp
+    spot/scene/rendering/water_body.h
+    spot/scene/rendering/water_body.cpp
     spot/scene/rendering/render_world_system.h
     spot/scene/missing_component.h
     spot/scene/rendering/mesh_renderer.cpp
@@ -510,6 +520,9 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/terrain.vert.hlsl
     spot/render/shaders/terrain.frag.hlsl
     spot/render/shaders/volume_distance.frag.hlsl
+    spot/render/shaders/water.vert.hlsl
+    spot/render/shaders/water.frag.hlsl
+    spot/render/shaders/water_underwater.frag.hlsl
     spot/render/shaders/hiz_reduce.frag.hlsl
     spot/render/shaders/world_cull.comp.hlsl
     spot/render/shaders/line.frag.hlsl
@@ -530,6 +543,7 @@ spot_add_shaders(spot_objects NAMESPACE Spot::Detail::Shaders
     spot/render/shaders/sky.frag.hlsl
     spot/render/shaders/sky.vert.hlsl
     spot/render/shaders/sky_irradiance.frag.hlsl
+    spot/render/shaders/scene_copy.frag.hlsl
     spot/render/shaders/sky_prefilter.frag.hlsl
     spot/render/shaders/sprite.frag.hlsl
     spot/render/shaders/sprite.vert.hlsl

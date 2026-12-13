@@ -59,6 +59,7 @@ add_executable(spot_tests
     physics_tests.cpp
     physics_3d_tests.cpp
     terrain_tests.cpp
+    water_tests.cpp
     physics_2d_tests.cpp
     model_data_tests.cpp
     model_instance_tests.cpp
@@ -260,6 +261,7 @@ catch_discover_tests(spot_tests PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy" 
 add_executable(spot_gpu_tests
     golden_tests.cpp
     gpu_tests.cpp
+    water_gpu_tests.cpp
     custom_loop_tests.cpp
     vulkan_backend_tests.cpp
     rhi_tests.cpp
@@ -325,6 +327,7 @@ target_compile_definitions(spot_gpu_tests PRIVATE
     SPOT_GOLDEN_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/golden_output"
     SPOT_CLOUD_REFERENCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/cloud_references"
     SPOT_SKY_REFERENCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/sky_references"
+    SPOT_WATER_REFERENCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/water_references"
     SPOT_SAMPLE_MODELS_DIR="${SPOT_SAMPLE_MODELS_DIR}"
 )
 
