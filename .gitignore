@@ -4,6 +4,8 @@ build/
 out/
 dist/
 stage/
+# What CTest leaves when run from the repository's root
+Testing/
 
 
 # Local CMake settings

@@ -466,24 +466,6 @@ Panel* EditorApplication::FindPanel(std::string_view id) const {
 
 void EditorApplication::DrawUi() {
     ImGuizmo::BeginFrame();
-    // The editor is tinted while a game plays, so changes that will be undone when it stops are not mistaken for
-    // lasting ones.
-    const bool playing = m_workspace && m_workspace->GetPlaySession();
-    if (playing) {
-        const ImGuiStyle& style = ImGui::GetStyle();
-        constexpr std::array Tinted{ImGuiCol_MenuBarBg, ImGuiCol_TitleBg,       ImGuiCol_TitleBgActive,
-                                    ImGuiCol_Tab,       ImGuiCol_TabDimmed,     ImGuiCol_WindowBg,
-                                    ImGuiCol_ChildBg,   ImGuiCol_DockingEmptyBg};
-        for (const ImGuiCol color : Tinted) {
-            const ImVec4 base = style.Colors[color];
-            const ImVec4 tint = EditorColors::Accent;
-            // No tint for now; raise it to bring the tint back.
-            constexpr float Amount = 0.0f;
-            ImGui::PushStyleColor(color,
-                                  ImVec4(base.x + (tint.x - base.x) * Amount, base.y + (tint.y - base.y) * Amount,
-                                         base.z + (tint.z - base.z) * Amount, base.w));
-        }
-    }
     // An edit that just ended goes in the history before a menu or a shortcut can undo.
     if (m_inspector) {
         m_inspector->FinishEdit();
@@ -525,9 +507,6 @@ void EditorApplication::DrawUi() {
     }
     if (m_showImGuiMetrics) {
         ImGui::ShowMetricsWindow(&m_showImGuiMetrics);
-    }
-    if (playing) {
-        ImGui::PopStyleColor(8);
     }
 }
 
