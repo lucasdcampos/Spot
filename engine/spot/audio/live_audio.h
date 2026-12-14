@@ -1,5 +1,6 @@
 #pragma once
 
+#include "spot/audio/frame_ring.h"
 #include "spot/audio/frame_source.h"
 
 #include <array>
@@ -7,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 namespace Spot {
 
@@ -31,13 +31,13 @@ public:
     LiveAudio& operator=(const LiveAudio&) = delete;
 
     std::uint32_t GetSampleRate() const { return m_sampleRate; }
-    std::uint32_t GetChannelCount() const { return m_channels; }
+    std::uint32_t GetChannelCount() const { return m_frames.GetChannelCount(); }
 
     // Appends interleaved frames, from one thread at a time. Returns how many samples it took: what does not fit, as
     // when nothing plays it, is dropped. Nothing is taken after Close().
     std::size_t Write(std::span<const float> samples);
     // Frames written and not played yet.
-    std::size_t GetBufferedFrames() const;
+    std::size_t GetBufferedFrames() const { return m_frames.GetBufferedFrames(); }
     // Playbacks end once what was written has played.
     void Close();
     bool IsClosed() const { return m_closed.load(std::memory_order_acquire); }
@@ -49,13 +49,7 @@ private:
     bool IsFinished() const override;
 
     std::uint32_t m_sampleRate;
-    std::uint32_t m_channels;
-    // In frames.
-    std::size_t m_capacity;
-    std::vector<float> m_ring;
-    // Frames written and read since the start; their difference is what the buffer holds.
-    std::atomic<std::uint64_t> m_written = 0;
-    std::atomic<std::uint64_t> m_read = 0;
+    Detail::FrameRing m_frames;
     std::atomic<bool> m_closed = false;
     // The audio thread's: what it last played, which fades out while nothing comes.
     std::array<float, 2> m_last = {};

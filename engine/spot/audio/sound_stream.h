@@ -4,6 +4,7 @@
 // reads, each from its side and without locks: the worker is the only one writing and the audio thread the only one
 // reading.
 
+#include "spot/audio/frame_ring.h"
 #include "spot/audio/frame_source.h"
 #include "spot/audio/sound.h"
 #include "spot/audio/sound_decoder.h"
@@ -38,14 +39,8 @@ private:
     std::shared_ptr<const Sound> m_sound;
     std::unique_ptr<SoundDecoder> m_decoder;
     bool m_loop;
-    std::uint32_t m_channels = 1;
-    // In frames.
-    std::size_t m_capacity = 0;
-    std::vector<float> m_ring;
+    FrameRing m_frames;
     std::vector<float> m_scratch;
-    // Frames written and read since the start; their difference is what the buffer holds.
-    std::atomic<std::uint64_t> m_written = 0;
-    std::atomic<std::uint64_t> m_read = 0;
     std::atomic<bool> m_ended = false;
 };
 

@@ -73,6 +73,7 @@ add_library(spot_objects OBJECT
     spot/audio/audio_capture.cpp
     spot/audio/audio_input.h
     spot/audio/frame_source.h
+    spot/audio/frame_ring.h
     spot/audio/live_audio.h
     spot/audio/live_audio.cpp
     spot/voice.h
