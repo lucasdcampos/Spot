@@ -537,22 +537,25 @@ void EditorApplication::DrawMainMenu() {
         SceneDocument* document = m_workspace->GetActiveDocument();
         const bool hasSelection = document && !document->GetSelection().IsEmpty();
         if (MenuItem(ICON_FA_SCISSORS "  Cut", Shortcuts::Cut, code ? code->AnyCursorHasSelection() : hasSelection)) {
-            if (code)
+            if (code) {
                 code->Cut();
-            else
+            } else {
                 CutSelection(*document);
+            }
         }
         if (MenuItem(ICON_FA_COPY "  Copy", Shortcuts::Copy, code ? code->AnyCursorHasSelection() : hasSelection)) {
-            if (code)
+            if (code) {
                 code->Copy();
-            else
+            } else {
                 CopySelection(*document);
+            }
         }
         if (MenuItem(ICON_FA_PASTE "  Paste", Shortcuts::Paste, code || document)) {
-            if (code)
+            if (code) {
                 code->Paste();
-            else
+            } else {
                 PasteClipboard(*document);
+            }
         }
         if (MenuItem(ICON_FA_CLONE "  Duplicate", Shortcuts::Duplicate, !code && hasSelection)) {
             DuplicateSelection(*document);
@@ -566,10 +569,11 @@ void EditorApplication::DrawMainMenu() {
         }
         ImGui::Separator();
         if (MenuItem("Select All", Shortcuts::SelectAll, code || document)) {
-            if (code)
+            if (code) {
                 code->SelectAll();
-            else
+            } else {
                 SelectAll(*document);
+            }
         }
         ImGui::Separator();
         if (MenuItem(ICON_FA_SLIDERS "  Preferences...", Shortcuts::Preferences)) {
@@ -653,10 +657,11 @@ void EditorApplication::DrawFileMenu() {
     }
     if (MenuItem(editingCode ? ICON_FA_FLOPPY_DISK "  Save Script" : ICON_FA_FLOPPY_DISK "  Save Scene",
                  Shortcuts::Save, editingCode || document)) {
-        if (editingCode)
+        if (editingCode) {
             m_codeEditor->SaveActive();
-        else
+        } else {
             m_workspace->Save(*document);
+        }
     }
     if (MenuItem("Save Scene As...", Shortcuts::SaveAs, !editingCode && document)) {
         m_workspace->SaveAs(*document);
@@ -667,10 +672,11 @@ void EditorApplication::DrawFileMenu() {
         m_workspace->SaveAll();
     }
     if (MenuItem(editingCode ? "Close Script" : "Close Scene", Shortcuts::Close, editingCode || document)) {
-        if (editingCode)
+        if (editingCode) {
             m_codeEditor->CloseActive();
-        else
+        } else {
             m_workspace->Close(*document);
+        }
     }
     ImGui::Separator();
     const bool hasCode = hasProject && m_context->GetProject()->GetModules().HasCode();

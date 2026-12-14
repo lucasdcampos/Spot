@@ -26,6 +26,7 @@ Registry& GetRegistry() {
 }
 
 std::atomic<void (*)(std::type_index)> s_typeCleanup = nullptr;
+
 void CleanupType(std::type_index type) {
     if (const auto cleanup = s_typeCleanup.load()) {
         cleanup(type);

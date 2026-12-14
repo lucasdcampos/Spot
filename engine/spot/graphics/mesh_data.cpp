@@ -22,6 +22,7 @@ struct TangentMesh {
     std::size_t GetCorner(int face, int corner) const {
         return static_cast<std::size_t>(faces[static_cast<std::size_t>(face)]) * 3 + static_cast<std::size_t>(corner);
     }
+
     const MeshVertex& Corner(int face, int corner) const {
         return mesh.vertices[mesh.indices[GetCorner(face, corner)]];
     }

@@ -14,6 +14,7 @@ TEST_CASE("Curves interpolate Hermite tangents and clamp endpoints", "[particles
     CHECK(hermite.Evaluate(3.0f) == Approx(1.0f));
     CHECK(Spot::Curve().Evaluate(0.4f) == 1.0f);
 }
+
 TEST_CASE("Curve and gradient keys normalize invalid and duplicate input", "[particles][curve]") {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const Spot::Curve curve({{1, 2}, {0, 3}, {1, 4}, {nan, 5}});
@@ -31,6 +32,7 @@ TEST_CASE("Curve and gradient keys normalize invalid and duplicate input", "[par
     CHECK(gradient.Evaluate(2) == Spot::Color::Blue);
     CHECK(Spot::Gradient(std::vector<Spot::GradientKey>{}).Evaluate(0) == Spot::Color::White);
 }
+
 namespace {
 class CurveOwner final : public Spot::Component {
 public:
@@ -39,6 +41,7 @@ public:
     SPOT_FIELDS(curve, gradient)
 };
 } // namespace
+
 TEST_CASE("Curves and HDR gradients round trip with scene fields", "[particles][curve]") {
     Spot::RegisterComponent<CurveOwner>("ParticleTestCurveOwner");
     Spot::Scene scene;

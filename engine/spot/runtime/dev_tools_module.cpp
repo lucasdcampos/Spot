@@ -64,18 +64,31 @@ public:
     bool IsLoading() const override { return true; }
 
     void Field(std::string_view, bool&, const FieldOptions&) override {}
+
     void Field(std::string_view, int&, const FieldOptions&) override {}
+
     void Field(std::string_view, std::uint32_t&, const FieldOptions&) override {}
+
     void Field(std::string_view, std::int64_t&, const FieldOptions&) override {}
+
     void Field(std::string_view, std::uint64_t&, const FieldOptions&) override {}
+
     void Field(std::string_view, float&, const FieldOptions&) override {}
+
     void Field(std::string_view, double&, const FieldOptions&) override {}
+
     void Field(std::string_view, std::string&, const FieldOptions&) override {}
+
     void Field(std::string_view, Vector2&, const FieldOptions&) override {}
+
     void Field(std::string_view, Vector3&, const FieldOptions&) override {}
+
     void Field(std::string_view, Vector4&, const FieldOptions&) override {}
+
     void Field(std::string_view, Quaternion&, const FieldOptions&) override {}
+
     void Field(std::string_view, Color&, const FieldOptions&) override {}
+
     void Field(std::string_view, EntityId&, const FieldOptions&) override {}
 
     void Field(std::string_view, AssetId& value, std::optional<AssetType>, const FieldOptions&) override {
@@ -90,11 +103,17 @@ public:
     }
 
     bool BeginObject(std::string_view, const FieldOptions&) override { return true; }
+
     void EndObject() override {}
+
     bool BeginArray(std::string_view, std::size_t&, const FieldOptions&) override { return true; }
+
     void BeginElement(std::size_t) override {}
+
     void EndElement() override {}
+
     void EndArray() override {}
+
     void* GetContext(const std::type_info& type) const override {
         return type == typeid(AssetManager) ? m_manager : nullptr;
     }

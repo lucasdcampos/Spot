@@ -32,12 +32,15 @@ UiTextGeometry LayoutUiText(const FontAtlas& atlas, std::string_view text, Vecto
     const int maxLines = settings.overflow == UiTextOverflow::Overflow
                              ? std::numeric_limits<int>::max()
                              : static_cast<int>(std::min(100000.0f, std::floor(height / lineHeight)));
-    if (maxLines == 0)
+    if (maxLines == 0) {
         return result;
+    }
+
     struct Line {
         std::u32string points;
         float width = 0;
     };
+
     std::vector<Line> lines(1);
     auto advance = [&](char32_t previous, char32_t point) {
         const auto* glyph = atlas.FindGlyph(point == U'\t' ? U' ' : point);
@@ -47,8 +50,9 @@ UiTextGeometry LayoutUiText(const FontAtlas& atlas, std::string_view text, Vecto
     bool truncated = false;
     for (std::size_t index = 0; index < points.size(); ++index) {
         const auto point = points[index];
-        if (point == U'\r')
+        if (point == U'\r') {
             continue;
+        }
         auto* line = &lines.back();
         if (settings.wrap && point != U' ' && point != U'\t' && point != U'\n' && !line->points.empty() &&
             (line->points.back() == U' ' || line->points.back() == U'\t')) {
@@ -78,8 +82,9 @@ UiTextGeometry LayoutUiText(const FontAtlas& atlas, std::string_view text, Vecto
             lines.emplace_back();
             line = &lines.back();
             step = advance(0, point);
-            if (point == U'\n' || point == U' ' || point == U'\t')
+            if (point == U'\n' || point == U' ' || point == U'\t') {
                 continue;
+            }
         }
         if (!settings.wrap && settings.overflow == UiTextOverflow::Ellipsis && line->width + step > width) {
             truncated = true;
@@ -120,10 +125,12 @@ UiTextGeometry LayoutUiText(const FontAtlas& atlas, std::string_view text, Vecto
                 continue;
             }
             const auto* glyph = atlas.FindGlyph(point);
-            if (!glyph)
+            if (!glyph) {
                 continue;
-            if (previous)
+            }
+            if (previous) {
                 pen += atlas.GetKerning(previous, point);
+            }
             if (glyph->max.x > glyph->min.x && glyph->max.y > glyph->min.y) {
                 const Vector2 origin{pen, baseline};
                 result.glyphs.push_back({origin + glyph->min, origin + glyph->max, glyph->uvMin, glyph->uvMax});
@@ -140,8 +147,9 @@ UiTextGeometry LayoutUiText(const FontAtlas& atlas, std::string_view text, Vecto
 
 std::vector<UiImageQuad> BuildUiNineSlice(UiBounds bounds, Vector2 textureSize, Vector4 borders, float scale) {
     std::vector<UiImageQuad> quads;
-    if (bounds.IsEmpty() || textureSize.x <= 0 || textureSize.y <= 0 || !std::isfinite(scale) || scale <= 0)
+    if (bounds.IsEmpty() || textureSize.x <= 0 || textureSize.y <= 0 || !std::isfinite(scale) || scale <= 0) {
         return quads;
+    }
     auto positive = [](float value) { return std::isfinite(value) ? std::max(0.0f, value) : 0; };
     float left = positive(borders.x), bottom = positive(borders.y), right = positive(borders.z),
           top = positive(borders.w);
@@ -161,12 +169,14 @@ std::vector<UiImageQuad> BuildUiNineSlice(UiBounds bounds, Vector2 textureSize, 
     const std::array ys{bounds.min.y, bounds.min.y + drawBottom, bounds.max.y - drawTop, bounds.max.y};
     const std::array us{0.0f, left / textureSize.x, 1.0f - right / textureSize.x, 1.0f};
     const std::array vs{1.0f, 1.0f - bottom / textureSize.y, top / textureSize.y, 0.0f};
-    for (std::size_t y = 0; y < 3; ++y)
+    for (std::size_t y = 0; y < 3; ++y) {
         for (std::size_t x = 0; x < 3; ++x) {
             UiBounds quad{{xs[x], ys[y]}, {xs[x + 1], ys[y + 1]}};
-            if (!quad.IsEmpty())
+            if (!quad.IsEmpty()) {
                 quads.push_back({quad, {{us[x], vs[y + 1]}, {us[x + 1], vs[y]}}});
+            }
         }
+    }
     return quads;
 }
 

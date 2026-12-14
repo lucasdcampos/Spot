@@ -9,15 +9,17 @@ void RegisterAudioScriptBindings() {
         .Property(
             "volume", [](const AudioSource& audio) { return audio.volume; },
             [](AudioSource& audio, float value) {
-                if (value < 0)
+                if (value < 0) {
                     throw std::runtime_error("Volume cannot be negative");
+                }
                 audio.volume = value;
             })
         .Property(
             "pitch", [](const AudioSource& audio) { return audio.pitch; },
             [](AudioSource& audio, float value) {
-                if (value <= 0)
+                if (value <= 0) {
                     throw std::runtime_error("Pitch must be positive");
+                }
                 audio.pitch = value;
             })
         .Field("loop", &AudioSource::loop)

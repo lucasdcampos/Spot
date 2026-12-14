@@ -30,6 +30,7 @@ LightClusters BuildLightClusters(const Camera3D& camera, Vector2 viewSize, std::
         std::uint32_t index;
         std::uint32_t firstX, lastX, firstY, lastY, firstSlice, lastSlice;
     };
+
     std::vector<Cover> covers;
     covers.reserve(lights.size());
     const Matrix4 view = camera.GetView();

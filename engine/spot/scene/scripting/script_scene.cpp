@@ -27,6 +27,7 @@ struct ScriptObjectKey {
     ComponentId component;
     bool operator==(const ScriptObjectKey&) const = default;
 };
+
 struct ScriptObjectKeyHash {
     std::size_t operator()(const ScriptObjectKey& key) const noexcept {
         return std::hash<EntityId>{}(key.entity) ^ (std::hash<ComponentId>{}(key.component) << 1) ^
@@ -62,12 +63,14 @@ public:
         std::weak_ptr<ScriptSceneContext> subscriber;
         ScriptObjectRef callback;
     };
+
     std::vector<Subscription> subscriptions;
     std::uint64_t nextId = 1;
 
     bool Has(std::uint64_t id) const {
         return std::ranges::any_of(subscriptions, [id](const Subscription& item) { return item.id == id; });
     }
+
     void Prune() {
         std::erase_if(subscriptions, [](const Subscription& item) {
             const auto context = item.subscriber.lock();
@@ -82,38 +85,47 @@ thread_local std::size_t t_eventDepth = 0;
 std::size_t DispatchEvent(Scene& scene, EntityId target, std::string_view name,
                           std::span<const ScriptValue> arguments) {
     auto* system = scene.GetSystem<ScriptEventSystem>();
-    if (!system)
+    if (!system) {
         return 0;
-    if (t_eventDepth >= MaxEventDepth)
+    }
+    if (t_eventDepth >= MaxEventDepth) {
         throw std::runtime_error("Script event depth limit exceeded");
+    }
     ++t_eventDepth;
+
     struct Exit {
         ~Exit() { --t_eventDepth; }
     } exit;
+
     system->Prune();
     // Callbacks may subscribe or cancel: run the subscriptions present now, unless cancelled before their turn.
     std::vector<ScriptEventSystem::Subscription> matches;
     for (const auto& subscription : system->subscriptions) {
-        if (subscription.target == target && subscription.name == name)
+        if (subscription.target == target && subscription.name == name) {
             matches.push_back(subscription);
+        }
     }
     std::size_t delivered = 0;
     for (const auto& subscription : matches) {
-        if (!system->Has(subscription.id))
+        if (!system->Has(subscription.id)) {
             continue;
+        }
         const auto context = subscription.subscriber.lock();
-        if (!context || !context->deliver)
+        if (!context || !context->deliver) {
             continue;
+        }
         auto* entity = scene.GetEntity(context->owner);
         Component* component = nullptr;
         if (entity) {
             entity->ForEachComponent<Component>([&](Component& item) {
-                if (item.GetId() == context->ownerComponent)
+                if (item.GetId() == context->ownerComponent) {
                     component = &item;
+                }
             });
         }
-        if (!component || !component->IsActiveAndEnabled())
+        if (!component || !component->IsActiveAndEnabled()) {
             continue;
+        }
         ++delivered;
         const auto deliver = context->deliver;
         deliver([&] { subscription.callback->Invoke(arguments); });
@@ -124,6 +136,7 @@ std::size_t DispatchEvent(Scene& scene, EntityId target, std::string_view name,
 enum class ObjectKind { Entity, Transform, Component, Scene, Input, Time, Physics };
 ScriptValue Wrap(const std::shared_ptr<ScriptSceneContext>& context, ObjectKind kind,
                  EntityId entity = EntityId::Invalid, ComponentId component = {});
+
 ScriptValue WrapEntity(const std::shared_ptr<ScriptSceneContext>& context, const Entity* entity) {
     return entity ? Wrap(context, ObjectKind::Entity, entity->GetId()) : ScriptValue{};
 }
@@ -132,6 +145,7 @@ ScriptValue Wrap(ScriptSceneContext* context, ObjectKind kind, EntityId entity =
                  ComponentId component = {}) {
     return Wrap(context->shared_from_this(), kind, entity, component);
 }
+
 ScriptValue WrapEntity(ScriptSceneContext* context, const Entity* entity) {
     return WrapEntity(context->shared_from_this(), entity);
 }
@@ -165,6 +179,7 @@ constexpr std::array<std::string_view, 7> CoroutineMethods{"StartCoroutine",    
 // What WaitSeconds(), WaitFrames() and WaitUntil() return, for a coroutine to yield.
 struct WaitObject final : ScriptObject {
     ScriptWait wait;
+
     bool HasMethod(std::string_view) const override { return false; }
 };
 
@@ -176,6 +191,7 @@ ScriptObjectRef ScriptOf(const Component& component) {
     const auto* script = dynamic_cast<const ScriptComponent*>(&component);
     return script ? script->GetScriptObject() : nullptr;
 }
+
 constexpr std::array<std::string_view, 5> SceneStructure{"CreateEntity", "Instantiate", "DestroyEntity", "On", "Emit"};
 
 SceneProperty ResolveSceneProperty(std::string_view name) {
@@ -223,217 +239,284 @@ struct SceneObject final : ScriptObject {
     ObjectKind kind;
     EntityId entityId;
     ComponentId componentId;
+
     bool IsPersistentReference() const override { return true; }
 
     Scene& CurrentScene() const {
-        if (context->scene)
+        if (context->scene) {
             return *context->scene;
-        if (t_activeContext && t_activeContext->scene)
+        }
+        if (t_activeContext && t_activeContext->scene) {
             return *t_activeContext->scene;
+        }
         throw std::runtime_error("Scene access is only available during script execution");
     }
+
     Entity* FindEntity() const { return CurrentScene().GetEntity(entityId); }
+
     Entity& RequireEntity() const {
         auto* entity = FindEntity();
-        if (!entity && context->component && context->component->GetEntity().GetId() == entityId)
+        if (!entity && context->component && context->component->GetEntity().GetId() == entityId) {
             entity = &context->component->GetEntity();
-        if (!entity)
+        }
+        if (!entity) {
             throw std::runtime_error("Entity reference is no longer valid in this scene");
+        }
         return *entity;
     }
+
     Component* FindComponent() const {
         auto* entity = FindEntity();
-        if (!entity)
+        if (!entity) {
             return nullptr;
+        }
         Component* found = nullptr;
         entity->ForEachComponent<Component>([&](Component& component) {
-            if (component.GetId() == componentId)
+            if (component.GetId() == componentId) {
                 found = &component;
+            }
         });
         return found;
     }
+
     Component& RequireComponent() const {
         CurrentScene();
         if (context->component && context->component->GetId() == componentId &&
-            context->component->GetEntity().GetId() == entityId)
+            context->component->GetEntity().GetId() == entityId) {
             return *context->component;
+        }
         auto* component = FindComponent();
-        if (!component)
+        if (!component) {
             throw std::runtime_error("Component reference is no longer valid");
+        }
         return *component;
     }
+
     ScriptValue ComponentNamed(std::string_view name, std::size_t index = 0) const {
         Component* found = nullptr;
         RequireEntity().ForEachComponent<Component>([&](Component& component) {
             if (GetComponentTypeName(component) == name) {
-                if (index == 0 && !found)
+                if (index == 0 && !found) {
                     found = &component;
-                else if (index != 0)
+                } else if (index != 0) {
                     --index;
+                }
             }
         });
         return found ? Wrap(context, ObjectKind::Component, entityId, found->GetId()) : ScriptValue{};
     }
+
     // A script's own component reference is the base of its script object, so it never forwards back to it.
     ScriptObjectRef ForwardedScript(const Component& component) const {
         return context->ownerComponent == componentId ? nullptr : ScriptOf(component);
     }
+
     // The entity id of a script entity reference, or of a component's entity; null means none.
     static EntityId EntityArgument(const ScriptValue& value) {
-        if (std::holds_alternative<std::monostate>(value))
+        if (std::holds_alternative<std::monostate>(value)) {
             return EntityId::Invalid;
+        }
         const auto* reference = std::get_if<ScriptObjectRef>(&value);
         const auto object = reference ? std::dynamic_pointer_cast<SceneObject>(*reference) : nullptr;
         if (!object || (object->kind != ObjectKind::Entity && object->kind != ObjectKind::Component &&
-                        object->kind != ObjectKind::Transform))
+                        object->kind != ObjectKind::Transform)) {
             throw std::runtime_error("Expected an entity reference or null");
+        }
         return object->entityId;
     }
+
     Entity* EntityFromArgument(const ScriptValue& value) const {
         const auto id = EntityArgument(value);
-        if (id == EntityId::Invalid)
+        if (id == EntityId::Invalid) {
             return nullptr;
+        }
         auto* entity = CurrentScene().GetEntity(id);
-        if (!entity)
+        if (!entity) {
             throw std::runtime_error("Entity reference is no longer valid in this scene");
+        }
         return entity;
     }
+
     ScriptValue CallStructure(std::string_view name, std::span<const ScriptValue> arguments);
     ScriptValue CallCoroutine(std::string_view name, std::span<const ScriptValue> arguments);
+
     bool Describes(std::string_view name, ScriptApi::MemberKind member) const {
         return ScriptApi::FindMember(TypeName(kind), name, member) != nullptr;
     }
+
     bool HasProperty(std::string_view name) const override {
-        if (Describes(name, ScriptApi::MemberKind::Property))
+        if (Describes(name, ScriptApi::MemberKind::Property)) {
             return true;
+        }
         // entity.Health is shorthand for entity.GetComponent("Health").
-        if (kind == ObjectKind::Entity)
+        if (kind == ObjectKind::Entity) {
             return !name.empty() && name.front() >= 'A' && name.front() <= 'Z' && !HasMethod(name);
+        }
         if (kind == ObjectKind::Component) {
-            if (HasScriptProperty(RequireComponent(), name))
+            if (HasScriptProperty(RequireComponent(), name)) {
                 return true;
+            }
             const auto script = ForwardedScript(RequireComponent());
             return script && script->HasProperty(name);
         }
         return false;
     }
+
     bool HasMethod(std::string_view name) const override {
-        if (Describes(name, ScriptApi::MemberKind::Method))
+        if (Describes(name, ScriptApi::MemberKind::Method)) {
             return true;
+        }
         if (kind == ObjectKind::Component) {
-            if (HasScriptMethod(RequireComponent(), name))
+            if (HasScriptMethod(RequireComponent(), name)) {
                 return true;
+            }
             const auto script = ForwardedScript(RequireComponent());
             return script && script->HasMethod(name);
         }
         return false;
     }
+
     std::size_t ResolveProperty(std::string_view name) const override {
         if (kind == ObjectKind::Component) {
-            if (const auto id = ResolveScriptProperty(RequireComponent(), name))
+            if (const auto id = ResolveScriptProperty(RequireComponent(), name)) {
                 return static_cast<std::size_t>(SceneProperty::Count) + id;
+            }
             // Only entities accept the uppercase transform alias.
-            if (name == "Transform")
+            if (name == "Transform") {
                 return 0;
+            }
         }
         return static_cast<std::size_t>(ResolveSceneProperty(name));
     }
+
     ScriptValue Get(std::string_view name) const override { return GetResolved(ResolveProperty(name), name); }
+
     ScriptValue GetResolved(std::size_t id, std::string_view name) const override {
         if (kind == ObjectKind::Component && id >= static_cast<std::size_t>(SceneProperty::Count)) {
             const auto& component = RequireComponent();
-            if (const auto property = FindResolvedScriptProperty(id - static_cast<std::size_t>(SceneProperty::Count)))
+            if (const auto property = FindResolvedScriptProperty(id - static_cast<std::size_t>(SceneProperty::Count))) {
                 return property->get(component);
+            }
             return Get(name);
         }
         const auto property = static_cast<SceneProperty>(id);
-        if (property == SceneProperty::Unknown && kind != ObjectKind::Component && HasMethod(name))
+        if (property == SceneProperty::Unknown && kind != ObjectKind::Component && HasMethod(name)) {
             return ScriptObject::Get(name);
+        }
         if (property == SceneProperty::Scene &&
             (kind == ObjectKind::Entity || kind == ObjectKind::Transform || kind == ObjectKind::Component)) {
-            if (kind == ObjectKind::Component)
+            if (kind == ObjectKind::Component) {
                 RequireComponent();
-            else
+            } else {
                 RequireEntity();
+            }
             return Wrap(context, ObjectKind::Scene);
         }
         if (kind == ObjectKind::Entity) {
             const auto& entity = RequireEntity();
-            if (property == SceneProperty::Transform)
+            if (property == SceneProperty::Transform) {
                 return Wrap(context, ObjectKind::Transform, entityId);
-            if (property == SceneProperty::Parent)
+            }
+            if (property == SceneProperty::Parent) {
                 return WrapEntity(context, entity.GetParent());
-            if (property == SceneProperty::Name)
+            }
+            if (property == SceneProperty::Name) {
                 return entity.GetName();
-            if (property == SceneProperty::Id)
+            }
+            if (property == SceneProperty::Id) {
                 return std::to_string(static_cast<std::uint64_t>(entityId));
-            if (property == SceneProperty::Active)
+            }
+            if (property == SceneProperty::Active) {
                 return entity.IsActiveSelf();
-            if (property == SceneProperty::ActiveInHierarchy)
+            }
+            if (property == SceneProperty::ActiveInHierarchy) {
                 return entity.IsActiveInHierarchy();
-            if (property == SceneProperty::Layer)
+            }
+            if (property == SceneProperty::Layer) {
                 return static_cast<double>(entity.GetLayer());
-            if (!name.empty() && name.front() >= 'A' && name.front() <= 'Z')
+            }
+            if (!name.empty() && name.front() >= 'A' && name.front() <= 'Z') {
                 return ComponentNamed(name);
+            }
         } else if (kind == ObjectKind::Transform) {
             const auto& transform = RequireEntity().GetTransform();
-            if (property == SceneProperty::Entity)
+            if (property == SceneProperty::Entity) {
                 return Wrap(context, ObjectKind::Entity, entityId);
-            if (property == SceneProperty::Position)
+            }
+            if (property == SceneProperty::Position) {
                 return transform.GetPosition();
-            if (property == SceneProperty::WorldPosition)
+            }
+            if (property == SceneProperty::WorldPosition) {
                 return transform.GetWorldPosition();
-            if (property == SceneProperty::Scale)
+            }
+            if (property == SceneProperty::Scale) {
                 return transform.GetScale();
-            if (property == SceneProperty::Rotation)
+            }
+            if (property == SceneProperty::Rotation) {
                 return ToEuler(transform.GetRotation());
-            if (property == SceneProperty::WorldRotation)
+            }
+            if (property == SceneProperty::WorldRotation) {
                 return ToEuler(transform.GetWorldRotation());
-            if (property == SceneProperty::Rotation2D)
+            }
+            if (property == SceneProperty::Rotation2D) {
                 return static_cast<double>(transform.GetRotation2D());
+            }
         } else if (kind == ObjectKind::Component) {
             const auto& component = RequireComponent();
-            if (property == SceneProperty::Transform)
+            if (property == SceneProperty::Transform) {
                 return Wrap(context, ObjectKind::Transform, entityId);
-            if (property == SceneProperty::Entity)
+            }
+            if (property == SceneProperty::Entity) {
                 return Wrap(context, ObjectKind::Entity, entityId);
-            if (property == SceneProperty::Id)
+            }
+            if (property == SceneProperty::Id) {
                 return componentId.ToString();
-            if (property == SceneProperty::Enabled)
+            }
+            if (property == SceneProperty::Enabled) {
                 return component.IsEnabled();
-            if (property == SceneProperty::Active)
+            }
+            if (property == SceneProperty::Active) {
                 return component.IsActiveAndEnabled();
-            if (property == SceneProperty::Faulted)
+            }
+            if (property == SceneProperty::Faulted) {
                 return component.IsFaulted();
+            }
             if (!HasScriptProperty(component, name)) {
-                if (HasScriptMethod(component, name))
+                if (HasScriptMethod(component, name)) {
                     return ScriptObject::Get(name);
+                }
                 if (const auto script = ForwardedScript(component)) {
-                    if (script->HasMethod(name))
+                    if (script->HasMethod(name)) {
                         return ScriptObject::Get(name);
-                    if (script->HasProperty(name))
+                    }
+                    if (script->HasProperty(name)) {
                         return script->Get(name);
+                    }
                 }
             }
             return GetScriptProperty(component, name);
         } else if (kind == ObjectKind::Time) {
-            if (property == SceneProperty::FixedDeltaTime)
+            if (property == SceneProperty::FixedDeltaTime) {
                 return static_cast<double>(CurrentScene().GetFixedTimeStep());
+            }
             return GetScriptTime(property, name);
         } else if (kind == ObjectKind::Input) {
             return GetScriptInput(property, name);
         }
         return ScriptObject::Get(name);
     }
+
     void Set(std::string_view name, const ScriptValue& value) override {
         SetResolved(ResolveProperty(name), name, value);
     }
+
     void SetResolved(std::size_t id, std::string_view name, const ScriptValue& value) override {
         if (kind == ObjectKind::Component && id >= static_cast<std::size_t>(SceneProperty::Count)) {
             auto& component = RequireComponent();
             if (const auto property = FindResolvedScriptProperty(id - static_cast<std::size_t>(SceneProperty::Count))) {
-                if (!property->set)
+                if (!property->set) {
                     throw std::runtime_error("Read-only script property '" + std::string(name) + "'");
+                }
                 property->set(component, value);
             } else {
                 Set(name, value);
@@ -453,8 +536,9 @@ struct SceneObject final : ScriptObject {
             }
             if (property == SceneProperty::Layer) {
                 const auto layer = Argument<int>(value);
-                if (layer < 0 || layer >= Entity::LayerCount)
+                if (layer < 0 || layer >= Entity::LayerCount) {
                     throw std::runtime_error("Entity layer must be between 0 and 31");
+                }
                 entity.SetLayer(layer);
                 return;
             }
@@ -492,8 +576,9 @@ struct SceneObject final : ScriptObject {
             }
             if (property == SceneProperty::Active || property == SceneProperty::Faulted ||
                 property == SceneProperty::Id || property == SceneProperty::Entity ||
-                property == SceneProperty::Scene || property == SceneProperty::Transform)
+                property == SceneProperty::Scene || property == SceneProperty::Transform) {
                 throw std::runtime_error("Component property is read-only");
+            }
             if (!HasScriptProperty(component, name)) {
                 if (const auto script = ForwardedScript(component); script && script->HasProperty(name)) {
                     script->Set(name, value);
@@ -511,6 +596,7 @@ struct SceneObject final : ScriptObject {
         }
         ScriptObject::Set(name, value);
     }
+
     ScriptValue Call(std::string_view name, std::span<const ScriptValue> arguments) override {
         // Getters and setters of described properties, as GetName() and SetName(value).
         if (const auto* member = ScriptApi::FindMember(TypeName(kind), name, ScriptApi::MemberKind::Method);
@@ -525,10 +611,11 @@ struct SceneObject final : ScriptObject {
         if (name == "GetScene" &&
             (kind == ObjectKind::Entity || kind == ObjectKind::Transform || kind == ObjectKind::Component)) {
             Count(arguments, 0);
-            if (kind == ObjectKind::Component)
+            if (kind == ObjectKind::Component) {
                 RequireComponent();
-            else
+            } else {
                 RequireEntity();
+            }
             return Wrap(context, ObjectKind::Scene);
         }
         if (name == "IsValid" &&
@@ -537,12 +624,15 @@ struct SceneObject final : ScriptObject {
             return kind == ObjectKind::Component ? FindComponent() != nullptr : FindEntity() != nullptr;
         }
         if ((kind == ObjectKind::Scene && Contains(SceneStructure, name)) ||
-            (kind == ObjectKind::Entity && Contains(EntityStructure, name)))
+            (kind == ObjectKind::Entity && Contains(EntityStructure, name))) {
             return CallStructure(name, arguments);
-        if (kind == ObjectKind::Physics && Contains(PhysicsQueries, name))
+        }
+        if (kind == ObjectKind::Physics && Contains(PhysicsQueries, name)) {
             return CallScriptPhysics(CurrentScene(), context->shared_from_this(), name, arguments);
-        if (kind == ObjectKind::Input)
+        }
+        if (kind == ObjectKind::Input) {
             return CallScriptInput(name, arguments);
+        }
         if (kind == ObjectKind::Scene && (name == "FindEntity" || name == "FindEntityWithTag")) {
             Count(arguments, 1);
             const auto query = Argument<std::string>(arguments[0]);
@@ -552,25 +642,29 @@ struct SceneObject final : ScriptObject {
         if (kind == ObjectKind::Entity) {
             auto& entity = RequireEntity();
             if (name == "GetComponent" || name == "HasComponent") {
-                if (arguments.size() != 1 && !(name == "GetComponent" && arguments.size() == 2))
+                if (arguments.size() != 1 && !(name == "GetComponent" && arguments.size() == 2)) {
                     throw std::runtime_error(
                         "get_component expects a type name and optional index; has_component expects a type name");
+                }
                 const auto index = arguments.size() == 2 ? Argument<std::uint32_t>(arguments[1]) : 0;
                 const auto found = ComponentNamed(Argument<std::string>(arguments[0]), index);
                 return name == "HasComponent" ? ScriptValue(!std::holds_alternative<std::monostate>(found)) : found;
             }
             Count(arguments, 1);
             const auto text = Argument<std::string>(arguments[0]);
-            if (name == "FindChild")
+            if (name == "FindChild") {
                 return WrapEntity(context, entity.FindChild(text));
-            if (name == "HasTag")
+            }
+            if (name == "HasTag") {
                 return entity.HasTag(text);
+            }
             if (name == "AddTag") {
                 entity.AddTag(text);
                 return {};
             }
-            if (name == "RemoveTag")
+            if (name == "RemoveTag") {
                 return entity.RemoveTag(text);
+            }
         }
         if (kind == ObjectKind::Transform && name == "Translate") {
             Count(arguments, 1);
@@ -578,13 +672,15 @@ struct SceneObject final : ScriptObject {
             return {};
         }
         if (kind == ObjectKind::Component && Contains(CoroutineMethods, name) &&
-            !HasScriptMethod(RequireComponent(), name))
+            !HasScriptMethod(RequireComponent(), name)) {
             return CallCoroutine(name, arguments);
+        }
         if (kind == ObjectKind::Component) {
             auto& component = RequireComponent();
             if (!HasScriptMethod(component, name)) {
-                if (const auto script = ForwardedScript(component); script && script->HasMethod(name))
+                if (const auto script = ForwardedScript(component); script && script->HasMethod(name)) {
                     return script->Call(name, arguments);
+                }
             }
             return CallScriptMethod(component, name, arguments);
         }
@@ -595,13 +691,18 @@ struct SceneObject final : ScriptObject {
 // What On() returns: Cancel() ends the subscription early; `active` tells whether it still exists.
 struct SubscriptionObject final : ScriptObject {
     std::uint64_t id = 0;
+
     static ScriptEventSystem* System() {
-        if (!t_activeContext || !t_activeContext->scene)
+        if (!t_activeContext || !t_activeContext->scene) {
             throw std::runtime_error("Scene access is only available during script execution");
+        }
         return t_activeContext->scene->GetSystem<ScriptEventSystem>();
     }
+
     bool HasProperty(std::string_view name) const override { return name == "active"; }
+
     bool HasMethod(std::string_view name) const override { return name == "Cancel" || name == "IsActive"; }
+
     ScriptValue Get(std::string_view name) const override {
         if (name == "active") {
             const auto* system = System();
@@ -609,15 +710,18 @@ struct SubscriptionObject final : ScriptObject {
         }
         return ScriptObject::Get(name);
     }
+
     ScriptValue Call(std::string_view name, std::span<const ScriptValue> arguments) override {
         Count(arguments, 0);
-        if (name == "IsActive")
+        if (name == "IsActive") {
             return Get("active");
+        }
         if (name == "Cancel") {
             auto* system = System();
             const auto before = system ? system->subscriptions.size() : 0;
-            if (system)
+            if (system) {
                 std::erase_if(system->subscriptions, [this](const auto& item) { return item.id == id; });
+            }
             return system && system->subscriptions.size() != before;
         }
         return ScriptObject::Call(name, arguments);
@@ -630,27 +734,31 @@ ScriptValue SceneObject::CallCoroutine(std::string_view name, std::span<const Sc
         auto wait = std::make_shared<WaitObject>();
         if (name == "WaitSeconds") {
             wait->wait = {ScriptWait::Kind::Seconds, Argument<double>(arguments[0]), nullptr};
-            if (wait->wait.amount < 0)
+            if (wait->wait.amount < 0) {
                 throw std::runtime_error("Wait time cannot be negative");
+            }
         } else if (name == "WaitFrames") {
             wait->wait = {ScriptWait::Kind::Frames, static_cast<double>(Argument<std::uint32_t>(arguments[0])),
                           nullptr};
         } else {
             const auto* condition = std::get_if<ScriptObjectRef>(&arguments[0]);
-            if (!condition || !*condition || !(*condition)->IsCallable())
+            if (!condition || !*condition || !(*condition)->IsCallable()) {
                 throw std::runtime_error("WaitUntil expects a function returning a boolean");
+            }
             wait->wait = {ScriptWait::Kind::Condition, 0, *condition};
         }
         return ScriptObjectRef(wait);
     }
     auto* script = dynamic_cast<ScriptComponent*>(&RequireComponent());
-    if (!script)
+    if (!script) {
         throw std::runtime_error("Coroutines run on script components");
+    }
     if (name == "StartCoroutine") {
         Count(arguments, 1);
         const auto* function = std::get_if<ScriptObjectRef>(&arguments[0]);
-        if (!function || !*function || !(*function)->IsCallable())
+        if (!function || !*function || !(*function)->IsCallable()) {
             throw std::runtime_error("StartCoroutine expects a function");
+        }
         return ToScriptValue(static_cast<std::uint64_t>(script->StartScriptCoroutine(*function)));
     }
     if (name == "StopCoroutines") {
@@ -660,8 +768,9 @@ ScriptValue SceneObject::CallCoroutine(std::string_view name, std::span<const Sc
     }
     Count(arguments, 1);
     const auto id = static_cast<TaskId>(Argument<std::uint64_t>(arguments[0]));
-    if (name == "StopCoroutine")
+    if (name == "StopCoroutine") {
         return script->CancelCoroutine(id);
+    }
     return script->IsCoroutineRunning(id);
 }
 
@@ -673,13 +782,16 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
         Count(arguments, 2);
         auto eventName = Argument<std::string>(arguments[0]);
         const auto* callback = std::get_if<ScriptObjectRef>(&arguments[1]);
-        if (!callback || !*callback || !(*callback)->IsCallable())
+        if (!callback || !*callback || !(*callback)->IsCallable()) {
             throw std::runtime_error("Expected a function to call for the event");
-        if (!t_activeContext || !t_activeContext->deliver)
+        }
+        if (!t_activeContext || !t_activeContext->deliver) {
             throw std::runtime_error("Only a running script component can subscribe to events");
+        }
         auto* system = scene.GetSystem<ScriptEventSystem>();
-        if (!system)
+        if (!system) {
             system = &scene.AddSystem<ScriptEventSystem>();
+        }
         system->Prune();
         auto subscription = std::make_shared<SubscriptionObject>();
         subscription->id = system->nextId++;
@@ -689,46 +801,54 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
     }
     if (name == "Emit") {
         // Emit(name, arguments...) returns how many callbacks ran.
-        if (arguments.empty())
+        if (arguments.empty()) {
             throw std::runtime_error("Incorrect argument count");
+        }
         return static_cast<double>(
             DispatchEvent(scene, eventTarget, Argument<std::string>(arguments[0]), arguments.subspan(1)));
     }
     const auto optionalName = [&](std::size_t index) {
-        if (arguments.size() > index + 1)
+        if (arguments.size() > index + 1) {
             throw std::runtime_error("Incorrect argument count");
+        }
         return arguments.size() == index + 1 ? Argument<std::string>(arguments[index]) : std::string();
     };
-    if (name == "CreateEntity")
+    if (name == "CreateEntity") {
         return Wrap(context, ObjectKind::Entity, scene.CreateEntity(optionalName(0)).GetId());
+    }
     if (name == "Instantiate") {
         // Instantiate(prefabPath[, parent]) returns the prefab's root entity.
-        if (arguments.empty() || arguments.size() > 2)
+        if (arguments.empty() || arguments.size() > 2) {
             throw std::runtime_error("Incorrect argument count");
+        }
         const auto path = Argument<std::string>(arguments[0]);
         const auto prefab = Assets::Load<Prefab>(path);
-        if (!prefab)
+        if (!prefab) {
             throw std::runtime_error("Could not load prefab '" + path + "'");
+        }
         InstantiateOptions options;
         options.parent = arguments.size() == 2 ? EntityFromArgument(arguments[1]) : nullptr;
         return WrapEntity(context, scene.Instantiate(prefab, options));
     }
     if (name == "DestroyEntity") {
         Count(arguments, 1);
-        if (auto* entity = EntityFromArgument(arguments[0]))
+        if (auto* entity = EntityFromArgument(arguments[0])) {
             scene.DestroyEntity(*entity);
+        }
         return {};
     }
     auto& entity = RequireEntity();
     if (name == "GetScript") {
         // GetScript([name]) returns the first started script of the entity, or the first named so.
-        if (arguments.size() > 1)
+        if (arguments.size() > 1) {
             throw std::runtime_error("Incorrect argument count");
+        }
         const auto wanted = arguments.empty() ? std::string() : Argument<std::string>(arguments[0]);
         ScriptObjectRef found;
         entity.ForEachComponent<ScriptComponent>([&](ScriptComponent& script) {
-            if (!found && (wanted.empty() || script.GetScriptName() == wanted))
+            if (!found && (wanted.empty() || script.GetScriptName() == wanted)) {
                 found = script.GetScriptObject();
+            }
         });
         return found;
     }
@@ -737,16 +857,19 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
         scene.DestroyEntity(entity);
         return {};
     }
-    if (name == "CreateChild")
+    if (name == "CreateChild") {
         return Wrap(context, ObjectKind::Entity, entity.CreateChild(optionalName(0)).GetId());
+    }
     if (name == "SetParent") {
         // SetParent(parent or null[, keepWorldPose]).
-        if (arguments.empty() || arguments.size() > 2)
+        if (arguments.empty() || arguments.size() > 2) {
             throw std::runtime_error("Incorrect argument count");
+        }
         auto* parent = EntityFromArgument(arguments[0]);
         for (auto* ancestor = parent; ancestor; ancestor = ancestor->GetParent()) {
-            if (ancestor == &entity)
+            if (ancestor == &entity) {
                 throw std::runtime_error("An entity cannot become a child of itself or its descendants");
+            }
         }
         entity.SetParent(parent, arguments.size() == 2 && Argument<bool>(arguments[1]));
         return {};
@@ -755,8 +878,9 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
         Count(arguments, 1);
         const auto typeName = Argument<std::string>(arguments[0]);
         auto component = CreateComponent(typeName);
-        if (!component)
+        if (!component) {
             throw std::runtime_error("Unknown component type '" + typeName + "'");
+        }
         auto& added = entity.AddComponent(std::move(component));
         return Wrap(context, ObjectKind::Component, entityId, added.GetId());
     }
@@ -765,19 +889,23 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
     Component* target = nullptr;
     if (const auto* typeName = std::get_if<std::string>(&arguments[0])) {
         entity.ForEachComponent<Component>([&](Component& component) {
-            if (!target && GetComponentTypeName(component) == *typeName)
+            if (!target && GetComponentTypeName(component) == *typeName) {
                 target = &component;
+            }
         });
     } else {
         const auto* reference = std::get_if<ScriptObjectRef>(&arguments[0]);
         const auto object = reference ? std::dynamic_pointer_cast<SceneObject>(*reference) : nullptr;
-        if (!object || object->kind != ObjectKind::Component)
+        if (!object || object->kind != ObjectKind::Component) {
             throw std::runtime_error("Expected a component reference or type name");
-        if (object->entityId == entityId)
+        }
+        if (object->entityId == entityId) {
             target = object->FindComponent();
+        }
     }
-    if (!target)
+    if (!target) {
         return false;
+    }
     entity.RemoveComponent(*target);
     return true;
 }
@@ -785,8 +913,9 @@ ScriptValue SceneObject::CallStructure(std::string_view name, std::span<const Sc
 ScriptValue Wrap(const std::shared_ptr<ScriptSceneContext>& context, ObjectKind kind, EntityId entity,
                  ComponentId component) {
     const ScriptObjectKey key{static_cast<int>(kind), entity, component};
-    if (const auto found = context->objects.find(key); found != context->objects.end())
+    if (const auto found = context->objects.find(key); found != context->objects.end()) {
         return ScriptObjectRef(context, found->second.get());
+    }
     auto object = std::make_unique<SceneObject>();
     object->context = context.get();
     object->kind = kind;
@@ -805,11 +934,13 @@ ScriptValue MakeCollision(const std::shared_ptr<ScriptSceneContext>& context, co
     record->properties.emplace("relativeVelocity", collision.relativeVelocity);
     record->properties.emplace("impulse", static_cast<double>(collision.impulse));
     record->properties.emplace("pointCount", static_cast<double>(collision.pointCount));
-    for (const auto& point : collision.GetPoints())
+    for (const auto& point : collision.GetPoints()) {
         record->points.emplace_back(point);
+    }
     record->properties.emplace("point", record->points.empty() ? ScriptValue{} : record->points.front());
     return ScriptObjectRef(record);
 }
+
 template <typename ContactType>
 ScriptValue MakeTrigger(const std::shared_ptr<ScriptSceneContext>& context, const ContactType& contact) {
     auto record = std::make_shared<ScriptRecord>();
@@ -823,6 +954,7 @@ ScriptValue MakeTrigger(const std::shared_ptr<ScriptSceneContext>& context, cons
 EntityId ReadScriptEntityId(const ScriptValue& value) {
     return SceneObject::EntityArgument(value);
 }
+
 ScriptValue MakeScriptReference(const std::shared_ptr<ScriptSceneContext>& context, EntityId entity,
                                 ComponentId component) {
     return Wrap(context, component.IsValid() ? ObjectKind::Component : ObjectKind::Entity, entity, component);
@@ -839,12 +971,15 @@ void EnsureBuiltinScriptBindings() {
 ScriptValue MakeScriptContact(const std::shared_ptr<ScriptSceneContext>& context, const Collision& collision) {
     return MakeCollision(context, collision);
 }
+
 ScriptValue MakeScriptContact(const std::shared_ptr<ScriptSceneContext>& context, const TriggerContact& contact) {
     return MakeTrigger(context, contact);
 }
+
 ScriptValue MakeScriptContact(const std::shared_ptr<ScriptSceneContext>& context, const Collision2D& collision) {
     return MakeCollision(context, collision);
 }
+
 ScriptValue MakeScriptContact(const std::shared_ptr<ScriptSceneContext>& context, const TriggerContact2D& contact) {
     return MakeTrigger(context, contact);
 }
@@ -853,21 +988,28 @@ std::shared_ptr<ScriptSceneContext> CreateScriptSceneContext() {
     EnsureBuiltinScriptBindings();
     return std::make_shared<ScriptSceneContext>();
 }
+
 void BindSceneScript(ScriptRuntime& runtime, const std::shared_ptr<ScriptSceneContext>& context, EntityId owner,
                      ComponentId component) {
     context->owner = owner;
     context->ownerComponent = component;
+
     struct SceneLibrary final : ScriptObject {
         std::unordered_map<std::string, ScriptValue> exports;
+
         bool IsPersistentReference() const override { return true; }
+
         bool HasMethod(std::string_view) const override { return false; }
+
         ScriptValue Get(std::string_view name) const override {
             const auto found = exports.find(std::string(name));
-            if (found != exports.end())
+            if (found != exports.end()) {
                 return found->second;
+            }
             return ScriptObject::Get(name);
         }
     };
+
     auto library = std::make_shared<SceneLibrary>();
     library->exports.emplace(ScriptApi::Component, Wrap(context, ObjectKind::Component, owner, component));
     library->exports.emplace(ScriptApi::Entity, Wrap(context, ObjectKind::Entity, owner));
@@ -877,13 +1019,16 @@ void BindSceneScript(ScriptRuntime& runtime, const std::shared_ptr<ScriptSceneCo
     library->exports.emplace(ScriptApi::Physics, Wrap(context, ObjectKind::Physics));
     runtime.BindLibrary(ScriptApi::Module, library);
 }
+
 ScriptWait ReadScriptWait(const ScriptValue& value) {
-    if (std::holds_alternative<std::monostate>(value))
+    if (std::holds_alternative<std::monostate>(value)) {
         return {};
+    }
     const auto* reference = std::get_if<ScriptObjectRef>(&value);
     const auto wait = reference ? std::dynamic_pointer_cast<WaitObject>(*reference) : nullptr;
-    if (!wait)
+    if (!wait) {
         throw std::runtime_error("A coroutine yields null or WaitSeconds(), WaitFrames() or WaitUntil()");
+    }
     return wait->wait;
 }
 
@@ -894,12 +1039,14 @@ void SetScriptEventDelivery(ScriptSceneContext& context, std::function<void(cons
 ScriptSceneScope::ScriptSceneScope(ScriptSceneContext& context, Scene& scene, Component* component)
     : m_context(context), m_previousScene(context.scene), m_previousComponent(context.component),
       m_previousActive(t_activeContext) {
-    if (context.scene && (context.scene != &scene || context.component != component))
+    if (context.scene && (context.scene != &scene || context.component != component)) {
         throw std::logic_error("Scene script scope is already active for another context");
+    }
     context.scene = &scene;
     context.component = component;
     t_activeContext = &context;
 }
+
 ScriptSceneScope::~ScriptSceneScope() {
     m_context.scene = m_previousScene;
     m_context.component = m_previousComponent;
@@ -913,6 +1060,7 @@ namespace Spot {
 std::size_t EmitScriptEvent(Scene& scene, std::string_view name, std::span<const ScriptValue> arguments) {
     return Detail::DispatchEvent(scene, EntityId::Invalid, name, arguments);
 }
+
 std::size_t EmitScriptEvent(Entity& entity, std::string_view name, std::span<const ScriptValue> arguments) {
     return Detail::DispatchEvent(entity.GetScene(), entity.GetId(), name, arguments);
 }

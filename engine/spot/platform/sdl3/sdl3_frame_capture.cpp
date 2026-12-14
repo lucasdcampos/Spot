@@ -19,6 +19,7 @@ namespace Spot {
 struct FrameCapture::Impl {
     SDL_SharedObject* library = nullptr;
     RENDERDOC_API_1_6_0* api = nullptr;
+
     ~Impl() {
         // RenderDoc's hooks and resources can outlive the application/device; keep connected runtimes loaded.
         if (library && !api) {
@@ -29,6 +30,7 @@ struct FrameCapture::Impl {
 
 FrameCapture::FrameCapture(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 FrameCapture::~FrameCapture() = default;
 
 std::unique_ptr<FrameCapture> FrameCapture::Connect(const std::filesystem::path& libraryPath) {

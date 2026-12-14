@@ -18,6 +18,7 @@ namespace {
 float Positive(float value, float fallback = 0) {
     return std::isfinite(value) ? std::max(0.0f, value) : fallback;
 }
+
 void Clip(Renderer2D& renderer, UiBounds bounds, Vector2 viewSize) {
     bounds = IntersectUiBounds(bounds, {{}, viewSize});
     const auto x = static_cast<std::int32_t>(std::floor(bounds.min.x));
@@ -25,10 +26,13 @@ void Clip(Renderer2D& renderer, UiBounds bounds, Vector2 viewSize) {
     renderer.SetScissor({x, y, static_cast<std::int32_t>(std::ceil(bounds.max.x)) - x,
                          static_cast<std::int32_t>(std::ceil(viewSize.y - bounds.min.y)) - y});
 }
+
 void Fill(Renderer2D& renderer, UiBounds bounds, Color color) {
-    if (!bounds.IsEmpty())
+    if (!bounds.IsEmpty()) {
         renderer.DrawQuad(bounds.GetCenter(), bounds.GetSize(), color);
+    }
 }
+
 // With the style's texture, nine-sliced, or flat without one.
 void Fill(Renderer2D& renderer, UiBounds bounds, Color color, const UiControlStyle& style, float scale) {
     if (!style.texture) {
@@ -36,17 +40,21 @@ void Fill(Renderer2D& renderer, UiBounds bounds, Color color, const UiControlSty
         return;
     }
     const Vector2 size{static_cast<float>(style.texture->GetWidth()), static_cast<float>(style.texture->GetHeight())};
-    for (const auto& quad : BuildUiNineSlice(bounds, size, style.borders, scale))
+    for (const auto& quad : BuildUiNineSlice(bounds, size, style.borders, scale)) {
         renderer.DrawQuad(quad.bounds.GetCenter(), quad.bounds.GetSize(), *style.texture, color, quad.region);
+    }
 }
+
 std::string CleanText(std::string_view text, int maxLength) {
     std::string result;
     int count = 0;
     for (const auto point : DecodeUtf8(text)) {
-        if (point < 0x20 || point == 0x7F)
+        if (point < 0x20 || point == 0x7F) {
             continue;
-        if (count++ >= std::max(0, maxLength))
+        }
+        if (count++ >= std::max(0, maxLength)) {
             break;
+        }
         AppendUtf8(result, point);
     }
     return result;
@@ -67,6 +75,7 @@ Color UiControlStyle::GetColor(UiControlState state) const {
         return normal;
     }
 }
+
 void UiControlStyle::Serialize(Archive& archive) {
     archive.Field("normal", normal);
     archive.Field("hovered", hovered);
@@ -77,26 +86,32 @@ void UiControlStyle::Serialize(Archive& archive) {
     archive.Field("texture", texture, {.tooltip = "Drawn tinted by the state's color instead of a flat rectangle"});
     archive.Field("borders", borders, {.tooltip = "Its nine-slice borders: left, bottom, right, top, in its pixels"});
 }
+
 const UiLayoutEntry* UiWidget::GetLayout() const {
     const auto* system = GetScene().GetSystem<UiSystem>();
     return system ? system->Find(GetEntity().GetId()) : nullptr;
 }
+
 void UiWidget::HandleUiEvent(const UiEvent& event) {
     const Detail::DeferRemovalsScope defer(GetScene());
     if (IsActiveAndEnabled() && m_interactable) {
         RunGuarded("OnUiEvent", [&] { OnUiEvent(event); });
     }
 }
+
 void UiWidget::OnUiEvent(const UiEvent&) {
 }
+
 void UiWidget::SerializeWidget(Archive& archive) {
     archive.Field("interactable", m_interactable);
     archive.Field("navigable", m_navigable);
 }
+
 void UiWidget::OnDrawUi(Renderer2D& renderer, Vector2 viewSize) {
     if (const auto* entry = GetLayout()) {
-        if (IntersectUiBounds(entry->bounds, entry->clip).IsEmpty())
+        if (IntersectUiBounds(entry->bounds, entry->clip).IsEmpty()) {
             return;
+        }
         Clip(renderer, entry->clip, viewSize);
         DrawWidget(renderer, *entry);
     }
@@ -116,9 +131,11 @@ void UiImage::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
         m_cachedBorders = borders;
         m_cachedScale = entry.scale;
     }
-    for (const auto& quad : m_quads)
+    for (const auto& quad : m_quads) {
         renderer.DrawQuad(quad.bounds.GetCenter(), quad.bounds.GetSize(), *texture, tint, quad.region);
+    }
 }
+
 void UiImage::Serialize(Archive& archive) {
     archive.Field("texture", texture);
     archive.Field("tint", tint);
@@ -134,12 +151,15 @@ Vector2 UiText::GetPreferredSize() const {
     }
     return m_preferredSize;
 }
+
 void UiText::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
-    if (!font)
+    if (!font) {
         return;
+    }
     const float scale = Positive(fontSize, 20) / font->GetPixelSize() * entry.scale;
-    if (scale <= 0)
+    if (scale <= 0) {
         return;
+    }
     const Vector2 box = entry.bounds.GetSize() / scale;
     if (m_cachedFont != font || m_cachedText != text || m_cachedBox != box || m_cachedSettings != settings) {
         m_geometry = LayoutUiText(font->GetAtlas(), text, box, settings);
@@ -148,10 +168,12 @@ void UiText::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
         m_cachedBox = box;
         m_cachedSettings = settings;
     }
-    if (settings.overflow != UiTextOverflow::Overflow)
+    if (settings.overflow != UiTextOverflow::Overflow) {
         Clip(renderer, IntersectUiBounds(entry.clip, entry.bounds), GetScene().GetSystem<UiSystem>()->GetViewSize());
+    }
     renderer.DrawGlyphs(*font, m_geometry.glyphs, {entry.bounds.min.x, entry.bounds.max.y}, color, scale);
 }
+
 void UiText::Serialize(Archive& archive) {
     archive.Field("font", font);
     archive.Field("text", text);
@@ -163,22 +185,28 @@ void UiText::Serialize(Archive& archive) {
 void UiButton::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
     Fill(renderer, entry.bounds, style.GetColor(GetUiState()), style, entry.scale);
 }
+
 void UiButton::OnUiEvent(const UiEvent& event) {
-    if (event.type == UiEventType::Activate)
+    if (event.type == UiEventType::Activate) {
         OnClick.Emit();
+    }
 }
+
 void UiButton::Serialize(Archive& archive) {
     SerializeWidget(archive);
     archive.Field("style", style);
 }
 
 void UiToggle::SetValue(bool value, bool notify) {
-    if (m_value == value)
+    if (m_value == value) {
         return;
+    }
     m_value = value;
-    if (notify)
+    if (notify) {
         Notify([&] { OnValueChanged.Emit(m_value); });
+    }
 }
+
 void UiToggle::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
     Fill(renderer, entry.bounds, style.GetColor(GetUiState()), style, entry.scale);
     if (m_value) {
@@ -186,10 +214,13 @@ void UiToggle::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
         Fill(renderer, {entry.bounds.min + inset, entry.bounds.max - inset}, style.accent, style, entry.scale);
     }
 }
+
 void UiToggle::OnUiEvent(const UiEvent& event) {
-    if (event.type == UiEventType::Activate)
+    if (event.type == UiEventType::Activate) {
         SetValue(!m_value, true);
+    }
 }
+
 void UiToggle::Serialize(Archive& archive) {
     SerializeWidget(archive);
     archive.Field("value", m_value);
@@ -200,38 +231,47 @@ void UiSlider::SetValue(float value, bool notify) {
     const float low = std::isfinite(minimum) ? minimum : 0;
     const float high = std::isfinite(maximum) ? std::max(low, maximum) : low;
     value = std::clamp(std::isfinite(value) ? value : low, low, high);
-    if (m_value == value)
+    if (m_value == value) {
         return;
+    }
     m_value = value;
-    if (notify)
+    if (notify) {
         Notify([&] { OnValueChanged.Emit(m_value); });
+    }
 }
+
 float UiSlider::GetFraction() const {
     return maximum > minimum ? std::clamp((m_value - minimum) / (maximum - minimum), 0.0f, 1.0f) : 0;
 }
+
 void UiSlider::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
     Fill(renderer, entry.bounds, style.GetColor(GetUiState()), style, entry.scale);
     UiBounds fill = entry.bounds;
-    if (vertical)
+    if (vertical) {
         fill.max.y = fill.min.y + fill.GetSize().y * GetFraction();
-    else
+    } else {
         fill.max.x = fill.min.x + fill.GetSize().x * GetFraction();
+    }
     Fill(renderer, fill, style.accent, style, entry.scale);
 }
+
 void UiSlider::OnUiEvent(const UiEvent& event) {
-    if (event.type == UiEventType::Adjust)
+    if (event.type == UiEventType::Adjust) {
         SetValue(m_value + event.value * Positive(step, 0.05f), true);
+    }
     if (event.type == UiEventType::PointerDown ||
         (event.type == UiEventType::PointerMove && GetUiState() == UiControlState::Pressed)) {
         if (const auto* entry = GetLayout()) {
             const float length = vertical ? entry->bounds.GetSize().y : entry->bounds.GetSize().x;
             const float offset =
                 vertical ? event.position.y - entry->bounds.min.y : event.position.x - entry->bounds.min.x;
-            if (length > 0)
+            if (length > 0) {
                 SetValue(minimum + (maximum - minimum) * offset / length, true);
+            }
         }
     }
 }
+
 void UiSlider::Serialize(Archive& archive) {
     SerializeWidget(archive);
     archive.Field("minimum", minimum);
@@ -251,9 +291,11 @@ void UiInputField::SetText(std::string text, bool notify) {
     }
     m_text = std::move(text);
     m_caret = m_text.size();
-    if (notify)
+    if (notify) {
         Notify([&] { OnValueChanged.Emit(m_text); });
+    }
 }
+
 void UiInputField::OnUiEvent(const UiEvent& event) {
     if (event.type == UiEventType::Submit) {
         OnSubmit.Emit(m_text);
@@ -288,18 +330,22 @@ void UiInputField::OnUiEvent(const UiEvent& event) {
         caret = start;
     } else if (event.type == UiEventType::Delete) {
         changed.erase(caret, GetNextCharacter(changed, caret) - caret);
-    } else
+    } else {
         return;
+    }
     SetText(std::move(changed), true);
     m_caret = caret;
 }
+
 void UiInputField::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
     Fill(renderer, entry.bounds, style.GetColor(GetUiState()), style, entry.scale);
-    if (!font)
+    if (!font) {
         return;
+    }
     const float scale = Positive(fontSize, 20) / font->GetPixelSize() * entry.scale;
-    if (scale <= 0)
+    if (scale <= 0) {
         return;
+    }
     const UiBounds bounds{entry.bounds.min + Vector2{10, 2} * entry.scale,
                           entry.bounds.max - Vector2{10, 2} * entry.scale};
     const Vector2 box = bounds.GetSize() / scale;
@@ -326,6 +372,7 @@ void UiInputField::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) 
              textColor);
     }
 }
+
 void UiInputField::Serialize(Archive& archive) {
     SerializeWidget(archive);
     archive.Field("font", font);
@@ -341,33 +388,41 @@ void UiInputField::Serialize(Archive& archive) {
 
 void UiScrollView::SetOffset(Vector2 offset, bool notify) {
     Vector2 viewport{};
-    if (const auto* entry = GetLayout())
+    if (const auto* entry = GetLayout()) {
         viewport = entry->bounds.GetSize() / entry->scale;
+    }
     offset.x =
         horizontal ? std::clamp(Positive(offset.x), 0.0f, std::max(0.0f, Positive(contentSize.x) - viewport.x)) : 0;
     offset.y =
         vertical ? std::clamp(Positive(offset.y), 0.0f, std::max(0.0f, Positive(contentSize.y) - viewport.y)) : 0;
-    if (m_offset == offset)
+    if (m_offset == offset) {
         return;
+    }
     m_offset = offset;
-    if (notify)
+    if (notify) {
         Notify([&] { OnValueChanged.Emit(m_offset); });
+    }
 }
+
 UiBounds UiScrollView::GetContentBounds(UiBounds viewport, float scale) const {
     const Vector2 size{std::max(viewport.GetSize().x, Positive(contentSize.x) * scale),
                        std::max(viewport.GetSize().y, Positive(contentSize.y) * scale)};
     const Vector2 min{viewport.min.x - m_offset.x * scale, viewport.max.y - size.y + m_offset.y * scale};
     return {min, min + size};
 }
+
 void UiScrollView::DrawWidget(Renderer2D& renderer, const UiLayoutEntry& entry) {
     Fill(renderer, entry.bounds, style.GetColor(GetUiState()), style, entry.scale);
 }
+
 void UiScrollView::OnUiEvent(const UiEvent& event) {
-    if (event.type == UiEventType::Scroll || event.type == UiEventType::Adjust)
+    if (event.type == UiEventType::Scroll || event.type == UiEventType::Adjust) {
         SetOffset(m_offset + Vector2{horizontal ? -event.position.x : 0, vertical ? -event.value : 0} *
                                  Positive(scrollSpeed, 40),
                   true);
+    }
 }
+
 void UiScrollView::Serialize(Archive& archive) {
     SerializeWidget(archive);
     archive.Field("contentSize", contentSize);

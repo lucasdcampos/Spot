@@ -9,10 +9,13 @@ TEST_CASE("Editor console command lines execute the shared registry and record f
     Spot::Tests::HeadlessImGui ui;
     auto log = std::make_shared<Spot::Editor::ConsoleLog>();
     Spot::Log::AddSink(log);
+
     struct SinkScope {
         std::shared_ptr<Spot::LogSink> sink;
+
         ~SinkScope() { Spot::Log::RemoveSink(sink); }
     } scope{log};
+
     Spot::CVar<int> value(Spot::Console::Get(), "test.editor.value", 3);
     Spot::Editor::ConsolePanel panel(log);
     panel.ExecuteCommand("test.editor.value 7");

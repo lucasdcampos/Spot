@@ -13,13 +13,17 @@ Add a **Clouds** component to the sky's entity (any entity does; the first activ
 - **Cumulus** says what kind they are: 0 flat sheets (stratus, stratocumulus), 1 separate heaps (cumulus) that rise
   taller where they gather. Most skies are in between, and it varies across the sky too.
 - **Height** is the altitude of their bases above Y 0, **size** about how wide one is, **thickness** how tall the
-  tallest heaps rise, all in meters. **Density** is how opaque their thick parts are, **softness** how wispy their
-  edges.
-- **Altocumulus** and **cirrus** are thin layers far above them, from 0 to 1: patches of small puffs at mid levels,
-  which join into a gray veil as they spread, and streaks of ice higher still. Even a sky without low clouds looks
-  less empty with a little cirrus.
+  tallest heaps rise above it, all in meters. Clouds are not all alike: each has its own height, size and base, so some
+  stand low and small, a few tower, and their bases are at different altitudes, between **height** and about
+  two-fifths of **thickness** above it. Pick them for what the game needs: clouds an aircraft can reach want a low
+  **height** (a few hundred meters) and a modest **thickness**, and a **size** of a few hundred meters keeps them from
+  covering the view; real cumulus are a few kilometers up and wide. **Density** is how opaque their thick parts are,
+  **softness** how wispy their edges.
+- **Altocumulus** and **cirrus** are thin layers far above them, from 0 to 1: patches of rounded cloudlets in rows at
+  mid levels, which join into a gray veil as they spread, and fibers of ice higher still, drawn out along the wind.
+  Even a sky without low clouds looks less empty with a little cirrus.
 - **Wind direction** and **wind speed** carry them along, and they change shape as they go: they grow, merge and break
-  up, and their billows churn. Cirrus streaks lie along the wind.
+  up, and their billows churn. Cirrus fibers lie along the wind.
 
 The clouds are lit by the sun through the air, so they turn orange at sunset and stay lit a little after the ground is
 in shadow; at night the moon lights them and they hide the stars. They shade the ground under them, more deeply the

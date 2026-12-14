@@ -193,6 +193,7 @@ TEST_CASE("Water is captured in fixed reference views, to compare changes to it 
         Spot::Vector3 position;
         Spot::Vector3 target;
     };
+
     // Sea to the west (-X), the shore to the east.
     const std::array views{
         View{"sea_noon_shore.png", 62.0f, 120.0f, {26.0f, 3.5f, 0.0f}, {-120.0f, 0.0f, -10.0f}},
@@ -330,6 +331,7 @@ namespace {
 class RecordingSurface final : public Spot::CustomSurface {
 public:
     bool DrawsOverScene() const override { return true; }
+
     void DrawLit(const Spot::SurfaceDrawContext& context) override {
         ++draws;
         if (context.sceneColor && context.sceneDepth) {

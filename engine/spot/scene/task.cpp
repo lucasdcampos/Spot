@@ -9,8 +9,10 @@ namespace Spot {
 Task::~Task() {
     Reset();
 }
+
 Task::Task(Task&& other) noexcept : m_handle(std::exchange(other.m_handle, {})) {
 }
+
 Task& Task::operator=(Task&& other) noexcept {
     if (this != &other) {
         Reset();
@@ -18,18 +20,22 @@ Task& Task::operator=(Task&& other) noexcept {
     }
     return *this;
 }
+
 void Task::Reset() {
     if (m_handle) {
         m_handle.destroy();
         m_handle = {};
     }
 }
+
 bool Task::IsFinished() const {
     return !m_handle || m_handle.done();
 }
+
 TaskAwaiter Task::operator co_await() && {
     return {std::move(*this), {}};
 }
+
 Task TaskPromise::get_return_object() {
     return Task(std::coroutine_handle<TaskPromise>::from_promise(*this));
 }
@@ -37,6 +43,7 @@ Task TaskPromise::get_return_object() {
 void NextFrame::await_suspend(std::coroutine_handle<TaskPromise> handle) const noexcept {
     handle.promise().wait = TaskPromise::Wait::Frame;
 }
+
 void WaitForSeconds::await_suspend(std::coroutine_handle<TaskPromise> handle) const {
     if (!std::isfinite(seconds) || seconds < 0.0f) {
         throw std::invalid_argument("Coroutine wait duration must be finite and non-negative");
@@ -44,6 +51,7 @@ void WaitForSeconds::await_suspend(std::coroutine_handle<TaskPromise> handle) co
     handle.promise().wait = TaskPromise::Wait::Seconds;
     handle.promise().secondsLeft = seconds;
 }
+
 void WaitUntil::await_suspend(std::coroutine_handle<TaskPromise> coroutine) {
     if (!condition) {
         throw std::invalid_argument("Coroutine wait condition must be callable");
@@ -52,6 +60,7 @@ void WaitUntil::await_suspend(std::coroutine_handle<TaskPromise> coroutine) {
     handle.promise().wait = TaskPromise::Wait::Condition;
     handle.promise().condition = std::move(condition);
 }
+
 void WaitUntil::await_resume() const {
     if (const auto error = std::exchange(handle.promise().waitError, {})) {
         std::rethrow_exception(error);
@@ -64,6 +73,7 @@ std::coroutine_handle<> TaskAwaiter::await_suspend(std::coroutine_handle<TaskPro
     parent.promise().child = child.m_handle;
     return child.m_handle;
 }
+
 void TaskAwaiter::await_resume() {
     if (parent) {
         parent.promise().child = {};
@@ -113,6 +123,7 @@ void Task::Advance(std::coroutine_handle<TaskPromise> handle, float deltaTime, c
 TaskId TaskScheduler::Start(Task task) {
     return Start(std::move(task), m_frame);
 }
+
 TaskId TaskScheduler::Start(Task task, std::uint64_t frame) {
     if (task.IsFinished() || m_nextId == 0) {
         return TaskId::Invalid;
@@ -127,11 +138,13 @@ TaskId TaskScheduler::Start(Task task, std::uint64_t frame) {
 bool TaskScheduler::IsRunning(TaskId id) const {
     return std::ranges::any_of(m_tasks, [id](const Entry& entry) { return entry.id == id && !entry.cancelled; });
 }
+
 void TaskScheduler::RemoveCancelled() {
     std::erase_if(m_tasks, [&](const Entry& entry) {
         return entry.cancelled && std::ranges::find(m_executing, entry.id) == m_executing.end();
     });
 }
+
 bool TaskScheduler::Cancel(TaskId id) {
     const auto found = std::ranges::find(m_tasks, id, &Entry::id);
     if (found == m_tasks.end() || found->cancelled) {
@@ -141,6 +154,7 @@ bool TaskScheduler::Cancel(TaskId id) {
     RemoveCancelled();
     return true;
 }
+
 void TaskScheduler::CancelAll() {
     for (auto& entry : m_tasks) {
         entry.cancelled = true;
@@ -181,16 +195,20 @@ void TaskScheduler::Run(TaskId id, float deltaTime, bool start, const std::funct
 void TaskScheduler::Update(float deltaTime) {
     Update(deltaTime, m_frame + 1);
 }
+
 void TaskScheduler::Update(float deltaTime, std::uint64_t frame, const std::function<bool()>& canResume) {
     if (m_updating || !std::isfinite(deltaTime) || deltaTime <= 0.0f) {
         return;
     }
     m_frame = frame;
     m_updating = true;
+
     struct Reset {
         bool& updating;
+
         ~Reset() { updating = false; }
     } reset{m_updating};
+
     std::vector<TaskId> pending;
     for (const auto& entry : m_tasks) {
         pending.push_back(entry.id);

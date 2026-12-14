@@ -29,8 +29,8 @@
 #include "spot/scene/rendering/planar_mirror.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 
 namespace Spot {
 
@@ -44,11 +44,13 @@ struct SceneRenderer::Mirrors {
     std::unique_ptr<Renderer3D> renderer;
     std::unique_ptr<Pipeline> pipeline;
     std::unique_ptr<Sampler> sampler;
+
     struct View {
         std::unique_ptr<Texture> color;
         std::unique_ptr<Texture> depth;
         Matrix4 world;
     };
+
     std::vector<View> views;
     std::size_t active = 0;
 };

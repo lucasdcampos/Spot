@@ -26,12 +26,14 @@ TEST_CASE("Scene warmup starts components across frames without simulating them"
 
     protected:
         void OnStart() override { ++m_starts; }
+
         void OnUpdate(float) override { ++m_updates; }
 
     private:
         int& m_starts;
         int& m_updates;
     };
+
     Scene scene;
     int starts = 0, updates = 0;
     for (int index = 0; index < 3; ++index) {
@@ -74,6 +76,7 @@ TEST_CASE("Cameras see from their entity, and the first active one is the main o
     CHECK(view.orthographic);
     CHECK(view.orthographicSize == 8.0f);
 }
+
 using Action = std::function<void(class Recorder&)>;
 
 // Records its hooks as "<label>.<hook>" and runs optional actions from them.
@@ -87,10 +90,15 @@ public:
 
 protected:
     void OnStart() override { Record("start", onStart); }
+
     void OnEnable() override { Record("enable", {}); }
+
     void OnDisable() override { Record("disable", {}); }
+
     void OnUpdate(float /*deltaTime*/) override { Record("update", onUpdate); }
+
     void OnLateUpdate(float /*deltaTime*/) override { Record("late", {}); }
+
     void OnDestroy() override { Record("destroy", onDestroy); }
 
 private:
@@ -815,6 +823,7 @@ namespace {
 class MergePartBase : public Spot::Component {
 public:
     explicit MergePartBase(int value) : value(value) {}
+
     int value;
 };
 

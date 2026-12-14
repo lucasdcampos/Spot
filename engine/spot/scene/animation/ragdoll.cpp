@@ -171,6 +171,10 @@ bool Ragdoll::SetActive(bool active, float recoveryDuration) {
         for (const auto id : m_bodies) {
             if (auto* body = GetScene().GetEntity(id)) {
                 body->SetActive(true);
+                // Placed at rest, they may be asleep, hanging where they are until something touches them.
+                if (auto* rigidbody = body->GetComponent<Rigidbody>()) {
+                    rigidbody->WakeUp();
+                }
             }
         }
         return true;

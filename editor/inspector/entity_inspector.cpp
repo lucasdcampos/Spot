@@ -133,8 +133,9 @@ void EntityInspector::Draw(SceneDocument& document) {
 
 void EntityInspector::FinishEdit() {
     if (m_tilemapPainter.IsPainting() && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1)) {
-        if (auto* document = m_context.GetActiveDocument())
+        if (auto* document = m_context.GetActiveDocument()) {
             m_tilemapPainter.Finish(*document);
+        }
     }
     if (!m_edit) {
         return;
@@ -710,16 +711,19 @@ void EntityInspector::DrawComponent(SceneDocument& document, const Card& card) {
         auto& preview = document.GetParticlePreview();
         preview.Select(scene, document.GetSelection().GetPrimary(), {}, document.GetSceneRevision());
         if (preview.GetComponentId() != effect->GetId()) {
-            if (ImGui::Button("Preview"))
+            if (ImGui::Button("Preview")) {
                 preview.Select(scene, effect->GetEntity().GetId(), effect->GetId(), document.GetSceneRevision());
+            }
             Record(card.key + "/preview/select");
         } else {
-            if (ImGui::Button(preview.IsPlaying() ? "Pause" : "Play"))
+            if (ImGui::Button(preview.IsPlaying() ? "Pause" : "Play")) {
                 preview.SetPlaying(!preview.IsPlaying());
+            }
             Record(card.key + "/preview/play");
             ImGui::SameLine();
-            if (ImGui::Button("Restart"))
+            if (ImGui::Button("Restart")) {
                 preview.Restart(scene);
+            }
             Record(card.key + "/preview/restart");
             float time = preview.GetTime(scene);
             ImGui::SetNextItemWidth(-1);
@@ -733,8 +737,9 @@ void EntityInspector::DrawComponent(SceneDocument& document, const Card& card) {
     }
     if (auto* map = dynamic_cast<Tilemap*>(&component); map && components.size() == 1 && !playing) {
         m_tilemapPainter.Draw(document, map->GetEntity().GetId());
-        if (const auto grid = m_tilemapPainter.GetGridRect())
+        if (const auto grid = m_tilemapPainter.GetGridRect()) {
             m_rects[card.key + "/paint/grid"] = *grid;
+        }
     }
     if (!Widgets::BeginProperties("##fields")) {
         return;

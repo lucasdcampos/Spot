@@ -34,40 +34,53 @@ struct RuntimeState {
 class TestRuntime final : public Spot::ScriptRuntime {
 public:
     explicit TestRuntime(std::shared_ptr<RuntimeState> state) : m_state(std::move(state)) {}
+
     ~TestRuntime() override { m_state->destroyed = true; }
+
     void BindLibrary(std::string_view name, const Spot::ScriptObjectRef& library) override {
         m_state->libraries.emplace(name, library);
     }
+
     void SetSourceLoader(Spot::ScriptSourceLoader loader) override { m_state->loader = std::move(loader); }
+
     bool HasFunction(std::string_view name) const override {
-        if (!m_state->initialized)
+        if (!m_state->initialized) {
             throw std::runtime_error("Functions are discovered after initialization");
+        }
         return name == "OnStart" || name == "OnUpdate";
     }
+
     void ValidateFunction(std::string_view name, std::size_t count) const override {
         m_state->events.push_back(std::string(name) + ":" + std::to_string(count));
-        if (m_state->rejectSignature)
+        if (m_state->rejectSignature) {
             throw std::runtime_error("Invalid hook signature");
+        }
     }
+
     void Initialize() override {
         m_state->events.push_back("initialize");
-        if (m_state->initialize)
+        if (m_state->initialize) {
             m_state->initialize();
+        }
         m_state->initialized = true;
     }
+
     void Call(std::string_view name, std::span<const Spot::ScriptValue> arguments) override {
         m_state->events.emplace_back(name);
-        if (m_state->call)
+        if (m_state->call) {
             m_state->call(name, arguments);
+        }
     }
 
 private:
     std::shared_ptr<RuntimeState> m_state;
 };
+
 class TestLanguage {
 public:
     std::shared_ptr<RuntimeState> state = std::make_shared<RuntimeState>();
     std::string name;
+
     explicit TestLanguage(std::string language = "test", std::vector<std::string> extensions = {".test"})
         : name(std::move(language)) {
         Spot::RegisterScriptLanguage(name, std::move(extensions),
@@ -77,13 +90,16 @@ public:
                                          return std::make_unique<TestRuntime>(runtimeState);
                                      });
     }
+
     ~TestLanguage() { Spot::UnregisterScriptLanguage(name); }
+
     Spot::ScriptComponent& Add(Spot::Entity& entity) {
         auto& component = entity.AddComponent<Spot::ScriptComponent>();
         component.language = name;
         return component;
     }
 };
+
 Spot::ScriptObjectRef Object(const Spot::ScriptValue& value) {
     return std::get<Spot::ScriptObjectRef>(value);
 }
@@ -199,8 +215,10 @@ namespace {
 class ScriptCounter final : public Spot::Component {
 public:
     int value = 0;
+
     int Increment(int amount) { return value += amount; }
 };
+
 struct CounterRegistration {
     CounterRegistration() {
         Spot::RegisterComponent<ScriptCounter>("ScriptCounter");
@@ -208,6 +226,7 @@ struct CounterRegistration {
             .Field("value", &ScriptCounter::value)
             .Method("increment", &ScriptCounter::Increment);
     }
+
     ~CounterRegistration() { Spot::UnregisterComponent("ScriptCounter"); }
 };
 } // namespace
@@ -363,14 +382,16 @@ TEST_CASE("Script native library factories are shared across languages and creat
     class Counter final : public Spot::ScriptObject {
     public:
         Spot::ScriptValue Call(std::string_view name, std::span<const Spot::ScriptValue> arguments) override {
-            if (name == "next" && arguments.empty())
+            if (name == "next" && arguments.empty()) {
                 return static_cast<double>(++m_value);
+            }
             return ScriptObject::Call(name, arguments);
         }
 
     private:
         int m_value = 0;
     };
+
     TestLanguage first;
     TestLanguage second("second", {});
     int created = 0;
@@ -379,9 +400,11 @@ TEST_CASE("Script native library factories are shared across languages and creat
         ++created;
         return std::make_shared<Counter>();
     });
+
     struct Cleanup {
         ~Cleanup() { Spot::UnregisterScriptLibrary("counter"); }
     } cleanup;
+
     CHECK_THROWS_AS(Spot::RegisterScriptLibrary("spot", [] { return std::make_shared<Counter>(); }),
                     std::invalid_argument);
     CHECK_THROWS_AS(Spot::RegisterScriptLibrary("counter", {}), std::invalid_argument);
@@ -455,13 +478,15 @@ TEST_CASE("Every member the script API describes is one the scene bindings answe
                     continue;
                 }
                 try {
-                    if (property)
+                    if (property) {
                         object->Get(member.name);
-                    else
+                    } else {
                         object->Call(member.name, arguments);
+                    }
                 } catch (const std::exception& error) {
-                    if (std::string_view(error.what()).starts_with("Unknown script"))
+                    if (std::string_view(error.what()).starts_with("Unknown script")) {
                         missing.push_back(name);
+                    }
                 }
             }
         }
@@ -470,8 +495,9 @@ TEST_CASE("Every member the script API describes is one the scene bindings answe
     REQUIRE_FALSE(entity.GetComponent<Spot::ScriptComponent>()->IsFaulted());
     CHECK(checked > 100);
     CHECK(missing.empty());
-    for (const auto& name : missing)
+    for (const auto& name : missing) {
         UNSCOPED_INFO(name);
+    }
 }
 
 TEST_CASE("Component script bindings tell tools their members and types", "[scripting]") {
@@ -511,12 +537,14 @@ TEST_CASE("Scene wrappers persist between hooks and release with their context",
         language.Add(entity);
         auto state = language.state;
         state->call = [&](std::string_view name, std::span<const Spot::ScriptValue>) {
-            if (name != "OnUpdate")
+            if (name != "OnUpdate") {
                 return;
+            }
             auto owner = Object(state->libraries.at("spot")->Get("entity"));
             auto transform = Object(owner->Get("transform"));
-            if (auto previous = cached.lock())
+            if (auto previous = cached.lock()) {
                 CHECK(previous == transform);
+            }
             cached = transform;
             const auto position = transform->ResolveProperty("position");
             transform->SetResolved(position, "position", Spot::Vector3{2, 3, 4});
@@ -536,17 +564,24 @@ TEST_CASE("Reading bound properties does not copy heap backed getters", "[script
     struct Bound final : Spot::Component {
         double value = 7;
     };
+
     struct Getter {
         std::shared_ptr<int> copies;
         std::array<char, 64> padding{};
+
         explicit Getter(std::shared_ptr<int> counter) : copies(std::move(counter)) {}
+
         Getter(const Getter& other) : copies(other.copies) { ++*copies; }
+
         double operator()(const Bound& component) const { return component.value; }
     };
+
     Spot::RegisterComponent<Bound>("PropertyProbe");
+
     struct Cleanup {
         ~Cleanup() { Spot::UnregisterComponent("PropertyProbe"); }
     } cleanup;
+
     auto copies = std::make_shared<int>(0);
     Spot::ScriptBindings<Bound>().ReadOnly("property_with_a_name_beyond_small_string_storage", Getter(copies));
     TestLanguage language;
@@ -556,16 +591,18 @@ TEST_CASE("Reading bound properties does not copy heap backed getters", "[script
     language.Add(entity);
     auto state = language.state;
     state->call = [&](std::string_view name, std::span<const Spot::ScriptValue>) {
-        if (name != "OnUpdate")
+        if (name != "OnUpdate") {
             return;
+        }
         const auto owner = Object(state->libraries.at("spot")->Get("entity"));
         const auto component = Object(owner->Get("PropertyProbe"));
         const auto token = component->ResolveProperty("property_with_a_name_beyond_small_string_storage");
         REQUIRE(token != 0);
         *copies = 0;
-        for (int i = 0; i < 100; ++i)
+        for (int i = 0; i < 100; ++i) {
             CHECK(std::get<double>(component->GetResolved(token, "property_with_a_name_beyond_small_string_storage")) ==
                   7);
+        }
         CHECK(*copies == 0);
     };
     scene.Update(0.01f);
@@ -576,10 +613,13 @@ TEST_CASE("Resolved component properties follow replacement and release unregist
     struct Bound final : Spot::Component {
         double value = 3;
     };
+
     Spot::RegisterComponent<Bound>("ResolvedPropertyProbe");
+
     struct Cleanup {
         ~Cleanup() { Spot::UnregisterComponent("ResolvedPropertyProbe"); }
     } cleanup;
+
     auto captured = std::make_shared<int>(7);
     std::weak_ptr<int> lifetime = captured;
     Spot::ScriptBindings<Bound>().Field("position", &Bound::value).ReadOnly("Transform", [captured](const Bound&) {
@@ -593,8 +633,9 @@ TEST_CASE("Resolved component properties follow replacement and release unregist
     language.Add(entity);
     auto state = language.state;
     state->call = [&](std::string_view name, std::span<const Spot::ScriptValue>) {
-        if (name != "OnUpdate")
+        if (name != "OnUpdate") {
             return;
+        }
         const auto owner = Object(state->libraries.at("spot")->Get("entity"));
         const auto component = Object(owner->Get("ResolvedPropertyProbe"));
         const auto position = component->ResolveProperty("position");

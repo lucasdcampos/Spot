@@ -72,18 +72,20 @@ sky.AddComponent<Spot::Sky>();
 auto& clouds = sky.AddComponent<Spot::Clouds>();
 clouds.coverage = 0.6f;      // 0 clear, 1 overcast
 clouds.cumulus = 0.7f;       // 0 sheets, 1 heaps
-clouds.height = 1500.0f;     // meters above the ground (Y 0)
-clouds.size = 900.0f;        // about how wide a cloud is, in meters
-clouds.cirrus = 0.3f;        // high streaks of ice
+clouds.height = 1200.0f;     // meters above the ground (Y 0)
+clouds.size = 600.0f;        // about how wide a cloud is, in meters
+clouds.cirrus = 0.3f;        // high fibers of ice
 clouds.windDirection = {1.0f, 0.0f, 0.3f};
 clouds.windSpeed = 15.0f;    // meters per second
 ```
 
 There are three layers. The low clouds, at `height` and up to `thickness` above it, are heaps (cumulus), sheets
 (stratocumulus, stratus) or a mix; they stay where they are as the camera moves and can be flown over and, drawn as a
-volume, through. Far above them are two thin layers drawn by the sky's own shader (`sky.frag.hlsl`), in every view:
-altocumulus at 5 km, small puffs in patches that join into a gray veil (altostratus) as `altocumulus` nears 1, and
-cirrus at 9.5 km, soft tufts filled with strands drawn out along the wind, which join into a faint veil. Both sit higher
+volume, through. They are not a slab: each cloud has its own base, height and size, so neighbors stand at different
+altitudes and only the tallest, where the weather gathers them, reach the top of the layer. Far above them are two thin
+layers drawn by the sky's own shader (`sky.frag.hlsl`), in every view: altocumulus at 5 km, rounded cloudlets in rows
+and patches with ragged edges that join into a gray veil (altostratus) as `altocumulus` nears 1, and cirrus at 9.5 km,
+fibers of every length drawn out along the wind and bent by its eddies, which join into a faint veil. Both sit higher
 when the low clouds would rise into them (`GetLayerAltitudes()`).
 
 ### Where the low clouds are, and of what kind
@@ -103,8 +105,15 @@ share of the sky they cover.
   long streets and broad masses, and at their own scale for single clouds, more of the first for sheets, which spread
   with them, and more of the second for heaps, which stand apart. The single clouds are looked up through a warp, smooth
   noise a couple of clouds across that pushes their outlines about, so they are not blobs of noise cut at a level.
-- **How tall** (`GetCloudTop()`): heaps the more the deeper inside their shape and the more the weather gathers them,
-  sheets low and flat.
+- **How tall, and how high up** (`GetCloudExtent()`): where the underside and the top of the cloud over a point are,
+  as shares of `thickness`. The deeper inside a shape, the taller a heap, and the more the weather gathers them; sheets
+  stay low and flat. Each cloud also has its own height and its own base, from two fields of about a cloud's width read
+  from the weather noise at other scales (`HeightScale`, `BaseScale`): most are low and a few tower, and a base may
+  stand up to `BaseLift` of the thickness above the layer's altitude, wavering a little about that, so the bases of
+  neighbors are not level. The tops are lumpy with the billows. Under an overcast sky the clouds join into one deck,
+  thick everywhere, with a level base. `GetCloudCeiling()` bounds how high any top can be, for the layer's rays. The
+  volume reads a cloud's own two fields once for each step of a ray and shares them with the marches toward the light
+  from there, which also leave out the lumps, as they only shade.
 - **Over time**, the wind's `offset` carries everything along, and each field moves at its own velocity besides
   (`WeatherDrift`, `WarpDrift`, `ShapeDrift`): the weather crosses the clouds, so they grow entering a region that
   gathers clouds and wane leaving it, and the warp and single shapes slide under the formations, so outlines bulge,
@@ -114,20 +123,21 @@ share of the sky they cover.
 ### As a layer
 
 Where no volume is drawn, `Renderer3D` draws them in the view's pass after the opaque surfaces
-(`render/shaders/clouds.frag.hlsl`), as a heightfield: the shapes stand on the layer's altitude as domes as tall as the
-volume's clouds fill (`DomeHeight` of `GetCloudTop()`), carved in from their edges as the volume's billows carve those
-(`ColumnErosion`), lumpy with billows. Each pixel's ray steps through the slab they stand in, up to a couple of clouds
-across, from the base from below, from the top of the tallest the weather makes there from above, or from the camera
-among them, and finds where it first goes into a dome: the base of a cloud overhead, the side of one beside it, or a
-top. That point is found between the steps where the ray went in and looked up again twice, and the cloud the view
-crosses from there is added up at three points that move with it, so the steps never show as bands and thin edges let
-the sky through. Below, the slab of an overcast sky is filled as the volume's is. The point is lit as the volume's
-clouds are: the light reaches it through the domes toward the light, its own under a high sun and its neighbors' under a
-low one, so sides facing the sun are lit and the others shaded; the billows over it mottle the bases, and a lump toward
-the light shades the one beside it. The shader writes the depth of that point, so what is nearer, a mountain or an
-aircraft, hides them, and they hide what is beyond, such as the ground seen from above. Transparent meshes come after
-them, so glass shows them through it. Where a pixel spans much of a cloud they fade into their average, and far away
-into the haze, which the sky behind them shows.
+(`render/shaders/clouds.frag.hlsl`), as a heightfield: each shape stands as a dome between its own underside and its
+top, as tall as the volume's clouds fill (`DomeHeight` of the extent), carved in from its edges as the volume's billows
+carve those (`ColumnErosion`) and frayed by fine wisps (`FrayDepth`), lumpy with billows. Each pixel's ray steps through
+the slab they stand in, up to a couple of clouds across, from the base from below, from the highest top the weather
+makes there from above, or from the camera among them, and finds where it first goes between a cloud's underside and
+its top (`GetMargin()`): the base of a cloud overhead, the side of one beside it, or a top. That point is found between
+the steps where the ray went in and looked up again twice, and the cloud the view crosses from there is added up at
+three points that move with it, so the steps never show as bands and thin edges let the sky through. Below, the slab
+of an overcast sky is filled as the volume's is. The point is lit as the volume's clouds are: the light reaches it
+through the domes toward the light, its own under a high sun and its neighbors' under a low one, so sides facing the sun
+are lit and the others shaded; the billows over it mottle the bases, and a lump toward the light shades the one beside
+it. The shader writes the depth of that point, so what is nearer, a mountain or an aircraft, hides them, and they hide
+what is beyond, such as the ground seen from above. Transparent meshes come after them, so glass shows them through it.
+Where a pixel spans much of a cloud they fade into their average, and far away into the haze, which the sky behind
+them shows.
 
 ### How they are lit
 
@@ -175,10 +185,11 @@ in three steps:
   working only within what the one above made, so the inside of a cloud varies as much as its edges while details
   never move the clouds:
   - the **macrostructure** (`GetMacroDensity()`) places them and sizes them from the layer's weather and shapes: heaps
-    rise from a flat base that sets in within a few meters and round off toward their tops, sheets have softer bases
-    and flatter tops, and an overcast sky is one sheet nothing carves through; the smooth swells of a 32³ tiling
+    rise from a base of their own that sets in within a few meters and round off toward their tops, sheets have softer
+    bases and flatter tops, and an overcast sky is one sheet nothing carves through; the smooth swells of a 32³ tiling
     volume of noise (`GetCloudVolumeNoise()`, a `TextureType::Texture3D`) raise some parts into towers and hollow
-    others out. The wind carries the upper parts farther (`Shear`), so tall clouds lean downwind;
+    others out, and lift and lower the underside (`BaseRagged`) so it is not a plane. The wind carries the upper parts
+    farther (`Shear`), so tall clouds lean downwind;
   - the **mesostructure** (`ApplyMesostructure()`): its billows raise bulges and dig cavities, little at the base and
     more toward the irregular tops, less in sheets, and thin the inside unevenly;
   - the **microstructure** (`ApplyMicrostructure()`): its fine billows, swirled by the billows as turbulence would,
@@ -190,8 +201,8 @@ in three steps:
   constants of each level are at the top of the shader, named after it. Each step in a cloud marches four steps toward
   the light, under the same weather, to find how much cloud shades it, dimmed more than the view is so the middle of
   a large cloud lies in its own shade; seen away from the light, the folds of the sunlit side darken ("powder",
-  Schneider 2015). The sky's light from above and the ground's from below light it too, a little fainter toward the
-  base and in dense pockets, with a share of the sunlight the cloud field scatters about, so no side of a cloud is
+  Schneider 2015). The sky's light from above and the ground's from below light it too, by how high up each cloud's
+  own height the point is, a little fainter toward its base and in dense pockets, with a share of the sunlight the cloud field scatters about, so no side of a cloud is
   black by day. Far away, the air between them and the camera gives them the color of the sky toward the horizon, so
   they lose their contrast, then fade into it slowly, to nothing before the farthest the rays reach (90 km); the fog
   takes them as it does the layer.
@@ -241,7 +252,7 @@ them out, so they move every frame without capturing it again.
 ### Comparing changes
 
 The GPU test `Clouds are captured in fixed reference views` renders the same clouds (coverage 0.5, density 0.85,
-1500 m up, 1000 m wide, 1500 m tall, no wind, and the component's default thin layers) from six fixed views into
+1200 m up, 600 m wide, 1000 m tall, no wind, and the component's default thin layers) from six fixed views into
 `build/<preset>/tests/cloud_references/`: below at noon, below toward a low sun, at sunset, toward the horizon, from
 above and from inside the layer, each after twelve frames, so the blend over frames has evened out the noise; as a
 volume, and as the layer under the same names with `layer_` before them. Capturing them before and after a change to

@@ -201,8 +201,9 @@ TEST_CASE("Script icons render as code documents beside C++ files", "[editor][gp
             pixels = device.DownloadTexture(*target);
             return;
         }
-        if (frame != 1)
+        if (frame != 1) {
             return;
+        }
         target = device.CreateTexture({.width = Width, .height = Height, .renderTarget = true});
         renderer = std::make_unique<Spot::Editor::ImGuiRenderer>(device, Spot::TextureFormat::Rgba8);
         REQUIRE(target);
@@ -297,12 +298,13 @@ TEST_CASE("Pixel-perfect scene cameras keep pixel edges in both editor and game 
         int red = 0, green = 0, other = 0;
         for (std::size_t i = 0; i < pixels->size(); i += 4) {
             const int r = (*pixels)[i], g = (*pixels)[i + 1], b = (*pixels)[i + 2];
-            if (r > 150 && g < 10 && b < 10)
+            if (r > 150 && g < 10 && b < 10) {
                 ++red;
-            else if (g > 150 && r < 10 && b < 10)
+            } else if (g > 150 && r < 10 && b < 10) {
                 ++green;
-            else if (r > 0 || g > 0 || b > 0)
+            } else if (r > 0 || g > 0 || b > 0) {
                 ++other;
+            }
         }
         CHECK(red == 4);
         CHECK(green == 4);

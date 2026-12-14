@@ -504,8 +504,10 @@ TEST_CASE("Loaded components are told to validate their fields", "[scene][serial
 
     protected:
         void Serialize(Spot::Archive& archive) override { archive.Field("value", value); }
+
         void OnValidate() override { ++validations; }
     };
+
     Spot::RegisterComponent<Validated>("Validated");
     Scene scene;
     Entity& entity = scene.CreateEntity();
@@ -536,30 +538,44 @@ public:
         Record(name, "bool", o);
         value = true;
     }
+
     void Field(std::string_view name, int& value, const Spot::FieldOptions& o) override {
         Record(name, "int", o);
         value = 42;
     }
+
     void Field(std::string_view name, std::uint32_t&, const Spot::FieldOptions& o) override { Record(name, "u32", o); }
+
     void Field(std::string_view name, std::int64_t&, const Spot::FieldOptions& o) override { Record(name, "i64", o); }
+
     void Field(std::string_view name, std::uint64_t&, const Spot::FieldOptions& o) override { Record(name, "u64", o); }
+
     void Field(std::string_view name, float& value, const Spot::FieldOptions& o) override {
         Record(name, "float", o);
         value = 2.5f;
     }
+
     void Field(std::string_view name, double&, const Spot::FieldOptions& o) override { Record(name, "double", o); }
+
     void Field(std::string_view name, std::string& value, const Spot::FieldOptions& o) override {
         Record(name, "string", o);
         value = "edited";
     }
+
     void Field(std::string_view name, Spot::Vector2&, const Spot::FieldOptions& o) override { Record(name, "vec2", o); }
+
     void Field(std::string_view name, Spot::Vector3&, const Spot::FieldOptions& o) override { Record(name, "vec3", o); }
+
     void Field(std::string_view name, Spot::Vector4&, const Spot::FieldOptions& o) override { Record(name, "vec4", o); }
+
     void Field(std::string_view name, Spot::Quaternion&, const Spot::FieldOptions& o) override {
         Record(name, "quat", o);
     }
+
     void Field(std::string_view name, Spot::Color&, const Spot::FieldOptions& o) override { Record(name, "color", o); }
+
     void Field(std::string_view name, EntityId&, const Spot::FieldOptions& o) override { Record(name, "entity", o); }
+
     void Field(std::string_view name, Spot::AssetId&, std::optional<Spot::AssetType> type,
                const Spot::FieldOptions& o) override {
         Record(name, "asset", o);
@@ -567,22 +583,29 @@ public:
             assetTypes.emplace_back(name, *type);
         }
     }
+
     void EnumField(std::string_view name, std::int64_t& value, const Spot::FieldOptions& o) override {
         Record(name, "enum", o);
         value = 1;
     }
+
     bool BeginObject(std::string_view name, const Spot::FieldOptions& o) override {
         Record(name, "{", o);
         return true;
     }
+
     void EndObject() override { fields.push_back("}"); }
+
     bool BeginArray(std::string_view name, std::size_t& size, const Spot::FieldOptions& o) override {
         Record(name, "[", o);
         size = 2;
         return true;
     }
+
     void BeginElement(std::size_t index) override { fields.push_back(std::to_string(index)); }
+
     void EndElement() override {}
+
     void EndArray() override { fields.push_back("]"); }
 
 private:
@@ -694,12 +717,14 @@ TEST_CASE("Unregistered components of a load are reported once per type", "[scen
     const Spot::Tests::ScopedSinks sinks({capture});
 
     Scene scene;
-    for (const auto* name : {"Crate", "Crate", "Barrel", "Cone", "Ball", "Plank"})
+    for (const auto* name : {"Crate", "Crate", "Barrel", "Cone", "Ball", "Plank"}) {
         scene.CreateEntity(name).AddComponent<Speed>();
+    }
     // As a game's types appear while its code is not loaded.
     std::string text = scene.SaveToString();
-    for (auto found = text.find("\"Speed\""); found != std::string::npos; found = text.find("\"Speed\""))
+    for (auto found = text.find("\"Speed\""); found != std::string::npos; found = text.find("\"Speed\"")) {
         text.replace(found, 7, "\"Gone\"");
+    }
     Scene loaded;
     REQUIRE(loaded.LoadFromString(text));
     REQUIRE(capture->GetRecords().size() == 1);

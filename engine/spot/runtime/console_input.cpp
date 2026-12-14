@@ -11,6 +11,7 @@ namespace Spot {
 ConsoleInput::ConsoleInput(Console& console, InputState& input) : m_console(console), m_input(input) {
     m_history = console.GetHistory().size();
 }
+
 ConsoleInput::~ConsoleInput() {
     SetOpen(false);
 }

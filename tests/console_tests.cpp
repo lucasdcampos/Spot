@@ -152,11 +152,13 @@ TEST_CASE("Applications persist saved cvars and remove engine bindings when they
                 CHECK(GetModule<Spot::DevToolsModule>()->IsStatsVisible());
             }
         }
+
         void OnUpdate(float) override { Quit(); }
 
     private:
         bool m_write;
     };
+
     TempDirectory directory;
     SettingsApplication first(directory.GetPath(), true);
     REQUIRE(first.Run() == EXIT_SUCCESS);

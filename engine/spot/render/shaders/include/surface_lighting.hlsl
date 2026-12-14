@@ -175,7 +175,8 @@ float GetCloudShadow(float3 position, float3 toLight) {
     }
     const float4 detail = cloudNoise.SampleLevel(cloudNoiseSampler, uv * DetailScale, 0.0);
     const float inside = GetDensity(column, detail, weather.local, cloudMotion.w);
-    const float depth = CloudShadowDepth * (0.5 + 1.5 * GetCloudTop(column, weather.kind, weather.local)) *
+    const CloudExtent extent = GetCloudExtent(cloudNoise, cloudNoiseSampler, uv, column, weather, 0.0, true, false);
+    const float depth = CloudShadowDepth * (0.5 + 1.5 * (extent.top - extent.bottom)) *
                         lerp(1.0, OvercastShadowDepth, cloudWeather.z);
     return exp(-inside * cloudShadow.y * depth) * veil;
 }

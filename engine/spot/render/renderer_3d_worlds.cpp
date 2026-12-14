@@ -90,6 +90,7 @@ WorldCache* WorldCuller::Update(const RenderWorld& world) {
             std::uint32_t object;
             std::uint32_t level;
         };
+
         std::vector<Entry> entries;
         for (std::uint32_t i = 0; i < objects.size(); ++i) {
             if (objects[i].desc.mesh) {
@@ -262,12 +263,14 @@ void WorldCuller::Cull() {
     const bool occlusion = m_valid && m_depth == depth && m_tiles &&
                            m_tiles->GetWidth() == (depth->GetWidth() + OcclusionTileSize - 1) / OcclusionTileSize &&
                            m_tiles->GetHeight() == (depth->GetHeight() + OcclusionTileSize - 1) / OcclusionTileSize;
+
     struct Uniforms {
         std::array<Vector4, 6> cullPlanes;
         Vector4 lodView;
         Matrix4 occlusionViewProjection;
         std::array<std::uint32_t, 4> occlusion;
     };
+
     const Uniforms uniforms{Frustum(m_state.viewProjection).GetPlanes(),
                             GetLodView(m_state.camera),
                             m_viewProjection,

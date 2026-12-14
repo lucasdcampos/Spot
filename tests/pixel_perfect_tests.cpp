@@ -5,6 +5,7 @@
 
 using namespace Spot;
 using Catch::Approx;
+
 TEST_CASE("Pixel-perfect cameras use integer viewport scales and align odd viewport edges",
           "[pixelperfect][renderer2d]") {
     PixelPerfectSettings settings{.enabled = true, .pixelsPerUnit = 16, .referenceResolution = {320, 180}};
@@ -23,6 +24,7 @@ TEST_CASE("Pixel-perfect cameras use integer viewport scales and align odd viewp
     settings.pixelsPerUnit = std::numeric_limits<float>::quiet_NaN();
     CHECK_FALSE(settings.IsValid());
 }
+
 TEST_CASE("Pixel-perfect Camera2D projection and picking agree at every viewport size", "[pixelperfect][renderer2d]") {
     Camera2D camera;
     camera.position = {0.1f, 0.1f};
@@ -40,6 +42,7 @@ TEST_CASE("Pixel-perfect Camera2D projection and picking agree at every viewport
         }
     }
 }
+
 TEST_CASE("Orthographic scene cameras expose pixel art settings without editing their transforms", "[pixelperfect]") {
     Scene scene;
     auto& entity = scene.CreateEntity("Camera");

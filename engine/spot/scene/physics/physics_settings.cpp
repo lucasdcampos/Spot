@@ -67,10 +67,11 @@ void PhysicsSettings::Apply(Scene& scene) const {
     if (!defaults2D || scene.GetSystem<PhysicsWorld2D>()) {
         auto& physics = scene.GetOrAddSystem<Spot::PhysicsWorld2D>();
         physics.SetGravity(gravity2D);
-        for (int layer = 0; layer < 32; ++layer)
+        for (int layer = 0; layer < 32; ++layer) {
             physics.SetLayerMask(layer, layer < static_cast<int>(layerCollisions.size())
                                             ? layerCollisions[static_cast<std::size_t>(layer)]
                                             : AllLayers);
+        }
     }
     // Files edited elsewhere may hold any number, and a step must be positive.
     scene.SetFixedTimeStep(std::max(fixedTimeStep, 0.0001f));

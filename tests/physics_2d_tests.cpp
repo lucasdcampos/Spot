@@ -8,8 +8,10 @@
 
 using namespace Spot;
 using Catch::Approx;
+
 namespace {
 constexpr float Step = Scene::DefaultFixedTimeStep;
+
 class Contacts2D final : public Component, public CollisionListener2D, public TriggerListener2D {
 public:
     int enters = 0, stays = 0, exits = 0, triggers = 0, triggerExits = 0;
@@ -20,20 +22,29 @@ protected:
     void OnCollisionEnter2D(const Collision2D& contact) override {
         ++enters;
         last = contact;
-        if (destroyOther)
-            if (auto* other = GetScene().GetEntity(contact.other))
+        if (destroyOther) {
+            if (auto* other = GetScene().GetEntity(contact.other)) {
                 GetScene().DestroyEntity(*other);
-        if (fail)
+            }
+        }
+        if (fail) {
             throw std::runtime_error("2D contact failure");
+        }
     }
+
     void OnCollisionStay2D(const Collision2D&) override { ++stays; }
+
     void OnCollisionExit2D(const Collision2D&) override { ++exits; }
+
     void OnTriggerEnter2D(const TriggerContact2D&) override { ++triggers; }
+
     void OnTriggerExit2D(const TriggerContact2D&) override { ++triggerExits; }
 };
+
 void Steps(Scene& scene, int count) {
-    for (int i = 0; i < count; ++i)
+    for (int i = 0; i < count; ++i) {
         scene.Update(Step);
+    }
 }
 } // namespace
 
@@ -43,12 +54,14 @@ TEST_CASE("2D physics code-only bodies fall, collide and retain stable handles",
     auto floor = physics.CreateBody(ground);
     for (auto kind : {ShapeKind2D::Box, ShapeKind2D::Circle, ShapeKind2D::Capsule, ShapeKind2D::Polygon}) {
         Shape2D shape{.kind = kind};
-        if (kind == ShapeKind2D::Polygon)
+        if (kind == ShapeKind2D::Polygon) {
             shape.vertices = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.0f, 0.5f}};
+        }
         auto body = physics.CreateBody({.motion = BodyMotion2D::Dynamic, .position = {0.0f, 3.0f}, .shapes = {shape}});
         REQUIRE(body != BodyId2D::Invalid);
-        for (int i = 0; i < 180; ++i)
+        for (int i = 0; i < 180; ++i) {
             physics.Step(Step);
+        }
         CHECK(physics.GetPose(body).position.y > 0.45f);
         CHECK(physics.GetPose(body).position.y < 1.05f);
         physics.DestroyBody(body);
@@ -58,6 +71,7 @@ TEST_CASE("2D physics code-only bodies fall, collide and retain stable handles",
     physics.DestroyBody(floor);
     CHECK(physics.CreateBody(ground) != floor);
 }
+
 TEST_CASE("2D physics forces mass rotation sleep and validation", "[physics2d]") {
     Physics2D physics;
     physics.SetGravity({});
@@ -78,6 +92,7 @@ TEST_CASE("2D physics forces mass rotation sleep and validation", "[physics2d]")
     Shape2D polygon{.kind = ShapeKind2D::Polygon, .vertices = {{0, 0}, {1, 0}, {2, 0}}};
     CHECK(physics.CreateBody({.shapes = {polygon}}) == BodyId2D::Invalid);
 }
+
 TEST_CASE("2D physics layers continuous collision and rotation locks constrain motion", "[physics2d]") {
     Physics2D physics;
     physics.SetGravity({});
@@ -137,6 +152,7 @@ TEST_CASE("2D scene queries filter layers triggers and edited compound colliders
     world.SetLayerCollision(2, 4, false);
     CHECK_FALSE(world.GetLayerCollision(4, 2));
 }
+
 TEST_CASE("2D scene contacts survive compound shapes edits destruction and hook failure", "[physics2d]") {
     Scene scene;
     scene.GetOrAddSystem<Spot::PhysicsWorld2D>().SetGravity({});
@@ -172,6 +188,7 @@ TEST_CASE("2D scene contacts survive compound shapes edits destruction and hook 
     CHECK(events.IsFaulted());
     CHECK_FALSE(scene.GetOrAddSystem<Spot::PhysicsWorld2D>().IsFaulted());
 }
+
 TEST_CASE("2D scene dynamics preserve hierarchy depth and rebuild velocity", "[physics2d]") {
     Scene scene;
     auto& parent = scene.CreateEntity("Parent");
@@ -201,6 +218,7 @@ TEST_CASE("2D scene dynamics preserve hierarchy depth and rebuild velocity", "[p
     CHECK(restored->GetComponent<Rigidbody2D>()->GetMass() == 2);
     CHECK(restored->HasComponent<CapsuleCollider2D>());
 }
+
 TEST_CASE("2D scene callbacks can destroy the other body and query safely", "[physics2d]") {
     Scene scene;
     scene.GetOrAddSystem<Spot::PhysicsWorld2D>().SetGravity({});

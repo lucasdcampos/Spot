@@ -17,6 +17,7 @@ namespace {
 AssetRef<Skeleton> Rig() {
     return std::make_shared<const Skeleton>(Skeleton{"Rig", {{"Root", -1, {}}}, {0}, {Matrix4{}}});
 }
+
 AssetRef<AnimationClip> MovingClip() {
     return std::make_shared<const AnimationClip>(
         AnimationClip{"Walk",
@@ -24,6 +25,7 @@ AssetRef<AnimationClip> MovingClip() {
                       {{0, AnimationPath::Translation, AnimationInterpolation::Linear, {0, 1}, {{}, {2, 0, 0, 0}}}},
                       {{0, "Start", {}}, {0.25f, "Step", "left"}, {0.75f, "Step", "right"}}});
 }
+
 class EventRecorder final : public Component, public AnimationEventListener {
 public:
     std::vector<std::string> events;
@@ -31,6 +33,7 @@ public:
 protected:
     void OnAnimationEvent(const AnimationEvent& event) override { events.push_back(event.name + ":" + event.payload); }
 };
+
 class ThrowingEvent final : public Component, public AnimationEventListener {
 public:
     int calls = 0;

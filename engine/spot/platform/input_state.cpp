@@ -104,22 +104,28 @@ void InputState::ConsumeEvent(const Event& event) {
         m_buttonsPressed.reset(index);
         m_buttonsReleased.reset(index);
     };
-    if (const auto* value = event.GetIf<KeyPressedEvent>())
+    if (const auto* value = event.GetIf<KeyPressedEvent>()) {
         key(value->key);
-    if (const auto* value = event.GetIf<KeyReleasedEvent>())
+    }
+    if (const auto* value = event.GetIf<KeyReleasedEvent>()) {
         key(value->key);
-    if (const auto* value = event.GetIf<MouseButtonPressedEvent>())
+    }
+    if (const auto* value = event.GetIf<MouseButtonPressedEvent>()) {
         button(value->button);
-    if (const auto* value = event.GetIf<MouseButtonReleasedEvent>())
+    }
+    if (const auto* value = event.GetIf<MouseButtonReleasedEvent>()) {
         button(value->button);
+    }
     if (const auto* value = event.GetIf<MouseMovedEvent>()) {
         m_mousePosition = value->position;
         m_mouseDelta = {};
     }
-    if (event.Is<MouseScrolledEvent>())
+    if (event.Is<MouseScrolledEvent>()) {
         m_scrollDelta = {};
-    if (event.Is<TextInputEvent>())
+    }
+    if (event.Is<TextInputEvent>()) {
         m_typedText.clear();
+    }
     auto padButton = [&](GamepadId id, GamepadButton value) {
         auto& pad = FindOrAddGamepad(id);
         const auto index = static_cast<std::size_t>(value);
@@ -127,12 +133,15 @@ void InputState::ConsumeEvent(const Event& event) {
         pad.pressed.reset(index);
         pad.released.reset(index);
     };
-    if (const auto* value = event.GetIf<GamepadButtonPressedEvent>())
+    if (const auto* value = event.GetIf<GamepadButtonPressedEvent>()) {
         padButton(value->gamepad, value->button);
-    if (const auto* value = event.GetIf<GamepadButtonReleasedEvent>())
+    }
+    if (const auto* value = event.GetIf<GamepadButtonReleasedEvent>()) {
         padButton(value->gamepad, value->button);
-    if (const auto* value = event.GetIf<GamepadAxisEvent>())
+    }
+    if (const auto* value = event.GetIf<GamepadAxisEvent>()) {
         FindOrAddGamepad(value->gamepad).axes[static_cast<std::size_t>(value->axis)] = 0;
+    }
 }
 
 GamepadId InputState::GetGamepadId(int gamepad) const {

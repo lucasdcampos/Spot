@@ -170,8 +170,9 @@ void AudioSystem::OnEntityMoved(Entity& entity, Scene& source, Scene& destinatio
 
 void AudioSystem::MoveSources(const Entity& entity, Scene& destination) {
     std::erase_if(m_sources, [&](AudioSource* source) {
-        if (&source->GetEntity() != &entity)
+        if (&source->GetEntity() != &entity) {
             return false;
+        }
         if (source->IsActiveAndEnabled()) {
             destination.GetOrAddSystem<Spot::AudioSystem>().Register(*source);
         }

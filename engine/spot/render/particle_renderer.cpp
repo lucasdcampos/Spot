@@ -36,17 +36,23 @@ ParticleRenderer::ParticleRenderer(GraphicsDevice& device, const ParticleRendere
     m_depthSampler = device.CreateSampler({.filter = TextureFilter::Nearest});
     m_white = device.CreateTexture({.width = 1, .height = 1});
     m_noDepth = device.CreateTexture({.width = 1, .height = 1});
-    if (m_white)
+    if (m_white) {
         device.UploadToTexture(*m_white, std::array<std::uint8_t, 4>{255, 255, 255, 255});
-    if (m_noDepth)
+    }
+    if (m_noDepth) {
         device.UploadToTexture(*m_noDepth, std::array<std::uint8_t, 4>{255, 255, 255, 255});
-    if (!IsValid())
+    }
+    if (!IsValid()) {
         Log::GetEngineLogger().Error("ParticleRenderer could not create GPU resources and will not draw");
+    }
 }
+
 ParticleRenderer::~ParticleRenderer() = default;
+
 bool ParticleRenderer::IsValid() const {
     return m_alpha && m_additive && m_sampler && m_depthSampler && m_white && m_noDepth;
 }
+
 void ParticleRenderer::Begin(RenderContext& context, const RenderPassDesc& target, const Camera3D& camera,
                              Vector2 viewSize, const Texture* depth) {
     SPOT_ASSERT(!m_context, "ParticleRenderer already begun");
@@ -62,22 +68,26 @@ void ParticleRenderer::Begin(RenderContext& context, const RenderPassDesc& targe
     m_instances.clear();
     m_stats = {};
 }
+
 void ParticleRenderer::Draw(std::span<const Particle> particles, const ParticleDrawSettings& settings,
                             const Matrix4& emitter, const Texture* texture) {
     SPOT_ASSERT(m_context, "ParticleRenderer must be begun");
     m_batch.Add(particles, settings, m_camera, emitter, texture);
 }
+
 void ParticleRenderer::End() {
     SPOT_PROFILE_SCOPE("ParticleRenderer::End");
     SPOT_ASSERT(m_context, "ParticleRenderer was not begun");
     auto* context = m_context;
     m_context = nullptr;
-    if (!IsValid() || m_batch.GetDraws().empty())
+    if (!IsValid() || m_batch.GetDraws().empty()) {
         return;
+    }
     m_batch.Sort();
     const auto draws = m_batch.GetDraws();
-    for (const auto& draw : draws)
+    for (const auto& draw : draws) {
         m_instances.push_back(draw.instance);
+    }
     if (m_instances.size() > m_capacity) {
         m_capacity = std::max(m_instances.size(), m_capacity * 2 + 1024);
         m_buffer = m_device.CreateBuffer(
@@ -90,10 +100,12 @@ void ParticleRenderer::End() {
     m_device.UploadToBuffer(*m_buffer, m_instances, 0, UploadMode::Discard);
     auto pass = context->BeginRenderPass(m_target);
     pass.PushVertexUniforms(0, m_camera.GetViewProjection(m_viewSize));
+
     struct Uniforms {
         Vector4 planes;
         Vector4 view;
     };
+
     const Uniforms uniforms{
         {m_camera.nearPlane, m_camera.farPlane, m_camera.orthographic ? 1.0f : 0.0f, m_depth ? 1.0f : 0.0f},
         {m_viewSize.x, m_viewSize.y, 0, 0}};
@@ -101,8 +113,9 @@ void ParticleRenderer::End() {
     for (std::size_t first = 0; first < draws.size();) {
         std::size_t end = first + 1;
         while (end < draws.size() && draws[end].texture == draws[first].texture &&
-               draws[end].blend == draws[first].blend)
+               draws[end].blend == draws[first].blend) {
             ++end;
+        }
         const auto& draw = draws[first];
         pass.BindPipeline(draw.blend == ParticleDrawBlend::Alpha ? *m_alpha : *m_additive);
         pass.BindFragmentTexture(0, draw.texture ? *draw.texture : *m_white, *m_sampler);

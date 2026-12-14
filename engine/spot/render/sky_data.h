@@ -10,28 +10,29 @@ namespace Spot {
 // The low clouds lie at an altitude above the ground, curving down with the planet toward the horizon, where they fade
 // into the haze, and are drawn from wherever the camera is: under them, hidden by what is nearer, or above them,
 // hiding the ground. They are heaped cumulus, sheets of stratocumulus and stratus, or a mix, gathered in some regions
-// and sparse in others. With Renderer3DConfig::volumetricClouds, the main view draws them as a volume, thickness tall
-// from their altitude, which a camera can fly through; otherwise, and in reflections, they are a layer at their
-// altitude, lit as though it had the volume's depth. Thin layers far above them, of small puffs or veils and of
-// streaks of ice, are drawn with the sky in every view. Their shapes are noise, so they need no texture; moving offset
-// makes them drift, and time makes them change shape as they go.
+// and sparse in others, each with its own size, height and base. With Renderer3DConfig::volumetricClouds, the main view
+// draws them as a volume, up to thickness tall from their altitude, which a camera can fly through; otherwise, and in
+// reflections, they are a layer at their altitude, lit as though it had the volume's depth. Thin layers far above them,
+// of rounded puffs or veils and of fibers of ice, are drawn with the sky in every view. Their shapes are noise, so they
+// need no texture; moving offset makes them drift, and time makes them change shape as they go.
 struct SkyClouds {
     // How much of the sky the low clouds cover, from 0, a clear sky, to 1, overcast.
     float coverage = 0.0f;
     // How opaque their thick parts are, from 0 to 1.
     float density = 0.9f;
-    // How high the layer is above the ground (Y 0), and about how wide a cloud is, in meters.
-    float height = 1500.0f;
-    float size = 900.0f;
-    // How tall the layer is, from its altitude up, in meters: the tallest heaps rise this high.
-    float thickness = 1500.0f;
+    // How high the layer is above the ground (Y 0), and about how wide a cloud is, in meters. Each cloud has its own
+    // size and its own base above the altitude, so they are not level.
+    float height = 1200.0f;
+    float size = 600.0f;
+    // How tall the layer is, from its altitude up, in meters: the tallest heaps rise this high, and most are lower.
+    float thickness = 1000.0f;
     // How blurred their edges are, from 0, crisp, to 1, wispy.
     float softness = 0.35f;
     // How heaped they are, from 0, flat sheets (stratus, stratocumulus), to 1, separate cumulus that rise as tall as
     // thickness where they gather. Varies across the sky around this.
     float cumulus = 0.7f;
-    // How much of the sky the thin layers high above them cover, from 0 to 1: at mid levels, patches of small puffs
-    // that join into a gray veil as they spread (altocumulus, altostratus), and higher, streaks of ice drawn out by the
+    // How much of the sky the thin layers high above them cover, from 0 to 1: at mid levels, patches of rounded puffs
+    // that join into a gray veil as they spread (altocumulus, altostratus), and higher, fibers of ice drawn out by the
     // wind (cirrus).
     float altocumulus = 0.0f;
     float cirrus = 0.0f;

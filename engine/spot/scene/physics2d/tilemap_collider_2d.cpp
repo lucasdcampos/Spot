@@ -10,10 +10,12 @@ std::uint64_t TilemapCollider2D::GetRevision() const {
                                    static_cast<std::uint64_t>(map->IsActiveAndEnabled())
                              : 0);
 }
+
 void TilemapCollider2D::AppendShapes(Vector2 scale, std::vector<Shape2D>& shapes) const {
     const auto* map = GetEntity().GetComponent<Tilemap>();
-    if (!map || !map->IsActiveAndEnabled())
+    if (!map || !map->IsActiveAndEnabled()) {
         return;
+    }
     std::vector<TileCollisionBox> boxes;
     map->GetData().BuildCollisionBoxes(boxes);
     for (const auto& box : boxes) {

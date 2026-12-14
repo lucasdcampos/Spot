@@ -1163,20 +1163,24 @@ void AssetBrowserPanel::Create(EditorProject& project, NewAsset kind) {
     }
     case NewAsset::SpriteAtlas: {
         const auto textures = project.GetAssets().GetAssetIds(AssetType::Texture);
-        if (textures.empty())
+        if (textures.empty()) {
             return;
+        }
         AssetId texture = textures.front();
         if (!m_selection.empty()) {
             const auto* selected = FindItem(m_selection.front());
-            if (selected && selected->type == AssetType::Texture)
+            if (selected && selected->type == AssetType::Texture) {
                 texture = selected->id;
+            }
         }
         const auto* info = project.GetAssetDatabase().Find(texture);
-        if (!info)
+        if (!info) {
             return;
+        }
         const auto image = Image::Load(assets / Utf8ToPath(info->path));
-        if (!image)
+        if (!image) {
             return;
+        }
         SpriteAtlas atlas;
         atlas.texture = AssetRef<Texture>(texture, nullptr);
         atlas.textureSize = {static_cast<float>(image->GetWidth()), static_cast<float>(image->GetHeight())};

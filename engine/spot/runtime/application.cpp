@@ -212,8 +212,9 @@ void Application::RunFrame() {
         SPOT_PROFILE_SCOPE("Application::LoadScenes");
         AdvanceSceneLoad();
         ApplySceneChanges();
-        if (m_scene)
+        if (m_scene) {
             m_scene->FinishChunkLoads();
+        }
     }
     {
         SPOT_PROFILE_SCOPE("Application::OnUpdate");
@@ -351,10 +352,12 @@ void Application::SetGameSettings(std::optional<GameSettings> game) {
 }
 
 RenderingSettings Application::GetRenderingSettings() const {
-    if (m_runtimeRendering)
+    if (m_runtimeRendering) {
         return *m_runtimeRendering;
+    }
     return m_config.game ? m_config.game->sections.rendering : RenderingSettings{};
 }
+
 void Application::SetRenderingSettings(RenderingSettings rendering) {
     m_runtimeRendering = std::move(rendering);
     ++m_renderingRevision;
@@ -500,8 +503,9 @@ void Application::DispatchEvent(const Event& event) {
 }
 
 void Application::ApplySceneChanges() {
-    if (!std::exchange(m_sceneChangePending, false))
+    if (!std::exchange(m_sceneChangePending, false)) {
         return;
+    }
     auto next = std::move(m_pendingScene);
     if (next && m_config.game) {
         m_config.game->sections.Apply(*next);
@@ -512,17 +516,20 @@ void Application::ApplySceneChanges() {
             // The first retained ancestor carries its whole subtree, so each entity moves once.
             std::vector<EntityId> retained;
             m_scene->ForEachEntity([&](Entity& entity) {
-                if (!entity.IsKeptOnSceneChange())
+                if (!entity.IsKeptOnSceneChange()) {
                     return;
+                }
                 for (auto* parent = entity.GetParent(); parent; parent = parent->GetParent()) {
-                    if (parent->IsKeptOnSceneChange())
+                    if (parent->IsKeptOnSceneChange()) {
                         return;
+                    }
                 }
                 retained.push_back(entity.GetId());
             });
             for (const EntityId id : retained) {
-                if (auto* entity = m_scene->GetEntity(id))
+                if (auto* entity = m_scene->GetEntity(id)) {
                     entity->MoveToScene(*next);
+                }
             }
         }
         m_scene->Clear();
@@ -537,8 +544,9 @@ void Application::ApplySceneChanges() {
 }
 
 void Application::RemoveScene() {
-    if (!m_scene)
+    if (!m_scene) {
         return;
+    }
     m_scene->OnUnload();
     m_scene->Clear();
     m_scene->m_loaded = false;

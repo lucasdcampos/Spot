@@ -9,6 +9,7 @@
 #include <spot_import.h>
 
 using namespace Spot;
+
 namespace {
 SpriteAtlas Atlas() {
     SpriteAtlas atlas;
@@ -19,6 +20,7 @@ SpriteAtlas Atlas() {
     return atlas;
 }
 } // namespace
+
 TEST_CASE("Sprite atlases validate bounds names timing and versioned metadata", "[sprites]") {
     auto atlas = Atlas();
     REQUIRE(atlas.IsValid());
@@ -44,6 +46,7 @@ TEST_CASE("Sprite atlases validate bounds names timing and versioned metadata", 
     CHECK_FALSE(SpriteAtlas::LoadFromString("{\"version\":2}"));
     CHECK_FALSE(SpriteAtlas::LoadFromString("invalid"));
 }
+
 TEST_CASE("Sprite animation supports variable durations looping pause and completion", "[sprites]") {
     auto atlas = Atlas();
     SpriteAnimationPlayer player;
@@ -71,6 +74,7 @@ TEST_CASE("Sprite animation supports variable durations looping pause and comple
     CHECK_FALSE(player.IsPlaying());
     CHECK(player.GetSprite() == -1);
 }
+
 TEST_CASE("Sprite animator drives the renderer and serializes authored fields", "[sprites]") {
     Scene scene;
     auto& entity = scene.CreateEntity("Animated");
@@ -100,6 +104,7 @@ TEST_CASE("Sprite animator drives the renderer and serializes authored fields", 
     CHECK(copy.GetAnimation() == "once");
     CHECK(copy.GetSpeed() == 2);
 }
+
 TEST_CASE("Sprite atlas import caches metadata and loads from shipped assets", "[sprites][assets]") {
     TempDirectory temp;
     auto source = temp.GetPath() / "source", imported = temp.GetPath() / "imported";

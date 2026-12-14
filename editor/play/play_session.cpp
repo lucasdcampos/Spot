@@ -42,11 +42,13 @@ PlaySession::~PlaySession() {
                     GetSelectedPaths(m_document->GetScene(), m_document->GetSelection()));
     }
     if (auto* scene = m_application.GetScene()) {
-        if (auto* ui = scene->GetSystem<UiInputSystem>())
+        if (auto* ui = scene->GetSystem<UiInputSystem>()) {
             ui->SetInputState(nullptr);
+        }
     }
-    if (m_uiTextInput && !ImGui::GetIO().WantTextInput)
+    if (m_uiTextInput && !ImGui::GetIO().WantTextInput) {
         m_application.GetWindow().StopTextInput();
+    }
     m_document.reset();
     m_application.LoadScene(nullptr);
     if (m_cursorCaptured) {
@@ -63,8 +65,9 @@ void PlaySession::Update() {
     Scene* current = m_application.GetScene();
     if (!m_loaded) {
         m_loaded = current == m_scene;
-        if (m_loaded)
+        if (m_loaded) {
             current->SetPaused(m_paused);
+        }
         return;
     }
     if (current == m_scene) {
@@ -72,8 +75,9 @@ void PlaySession::Update() {
     }
     // The game loaded another scene, which windows show from now on, paused if the game was.
     m_scene = current;
-    if (current)
+    if (current) {
         current->SetPaused(m_paused);
+    }
     m_document = current ? std::make_unique<SceneDocument>(m_source.GetName(), *current) : nullptr;
 }
 
@@ -83,14 +87,16 @@ bool PlaySession::IsPaused() const {
 
 void PlaySession::SetPaused(bool paused) {
     m_paused = paused;
-    if (Scene* scene = m_application.GetScene())
+    if (Scene* scene = m_application.GetScene()) {
         scene->SetPaused(paused);
+    }
 }
 
 void PlaySession::Step() {
     SetPaused(true);
-    if (Scene* scene = m_application.GetScene())
+    if (Scene* scene = m_application.GetScene()) {
         scene->Step();
+    }
 }
 
 void PlaySession::SetView(bool focused, Vector2 origin, Vector2 viewSize, Vector2 scale) {
@@ -112,8 +118,9 @@ void PlaySession::SetView(bool focused, Vector2 origin, Vector2 viewSize, Vector
 }
 
 void PlaySession::Feed(const Event& event) {
-    if (!m_focused)
+    if (!m_focused) {
         return;
+    }
     Event localEvent = event;
     if (const auto* moved = event.GetIf<MouseMovedEvent>()) {
         auto local = *moved;
@@ -127,16 +134,19 @@ void PlaySession::Feed(const Event& event) {
         uiEvent = Event(pixel);
     }
     const auto* pressed = event.GetIf<KeyPressedEvent>();
-    if (pressed && pressed->key == Key::F1 && (m_input.IsKeyDown(Key::LeftShift) || m_input.IsKeyDown(Key::RightShift)))
+    if (pressed && pressed->key == Key::F1 &&
+        (m_input.IsKeyDown(Key::LeftShift) || m_input.IsKeyDown(Key::RightShift))) {
         return;
+    }
     Scene* scene = m_application.GetScene();
     const bool consumed =
         scene && scene->GetOrAddSystem<Spot::UiInputSystem>().HandleUiEvent(uiEvent, m_viewSize, &m_input);
     const bool text = UiInputSystem::IsTextInputCaptured(m_input);
-    if (text && !m_application.GetWindow().IsTextInputActive())
+    if (text && !m_application.GetWindow().IsTextInputActive()) {
         m_application.GetWindow().StartTextInput();
-    else if (m_uiTextInput && !text && !ImGui::GetIO().WantTextInput)
+    } else if (m_uiTextInput && !text && !ImGui::GetIO().WantTextInput) {
         m_application.GetWindow().StopTextInput();
+    }
     m_uiTextInput = text;
     if (consumed) {
         m_input.ConsumeEvent(localEvent);

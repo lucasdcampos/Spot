@@ -297,6 +297,7 @@ void ArchiveBackend::CurveField(std::string_view name, Curve& value, const Field
         EndObject();
     }
 }
+
 void ArchiveBackend::GradientField(std::string_view name, Gradient& value, const FieldOptions& options) {
     if (BeginObject(name, options)) {
         Archive archive(*this);
@@ -304,9 +305,11 @@ void ArchiveBackend::GradientField(std::string_view name, Gradient& value, const
         EndObject();
     }
 }
+
 void Archive::Field(std::string_view name, Curve& value, const FieldOptions& options) {
     m_backend->CurveField(name, value, options);
 }
+
 void Archive::Field(std::string_view name, Gradient& value, const FieldOptions& options) {
     m_backend->GradientField(name, value, options);
 }

@@ -32,8 +32,9 @@ void ScriptComponent::Serialize(Archive& archive) {
 
     // Exported fields, for each field the script exports now. All are saved, so restoring a saved state (as undo
     // does) brings back defaults too; loaded values equal to the default are not kept as edits.
-    if (GetExports().empty())
+    if (GetExports().empty()) {
         return;
+    }
     ExportedFields fields{*this};
     archive.Field("fields", fields, {.tooltip = "The script's exported fields"});
 }
@@ -43,21 +44,24 @@ void ScriptComponent::ExportedFields::Serialize(Archive& archive) {
         const auto stored = owner.fieldValues.find(field.name);
         ScriptValue value = stored != owner.fieldValues.end() ? stored->second : field.value;
         // A value of another type, from an edit made before the default's type changed, starts from the default.
-        if (value.index() != field.value.index())
+        if (value.index() != field.value.index()) {
             value = field.value;
+        }
         std::visit(
             [&](auto& typed) {
                 using T = std::remove_cvref_t<decltype(typed)>;
                 if constexpr (std::is_same_v<T, bool> || std::is_same_v<T, double> || std::is_same_v<T, std::string> ||
-                              std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> || std::is_same_v<T, Color>)
+                              std::is_same_v<T, Vector2> || std::is_same_v<T, Vector3> || std::is_same_v<T, Color>) {
                     archive.Field(field.name, typed);
+                }
             },
             value);
         if (archive.IsLoading()) {
-            if (value == field.value)
+            if (value == field.value) {
                 owner.fieldValues.erase(field.name);
-            else
+            } else {
                 owner.fieldValues.insert_or_assign(field.name, std::move(value));
+            }
         }
     }
 }
@@ -72,8 +76,9 @@ const std::vector<ScriptExport>& ScriptComponent::GetExports() const {
         return m_exports;
     }
     key.append(1, '\0').append(name).append(1, '\0').append(text);
-    if (key == m_exportsKey)
+    if (key == m_exportsKey) {
         return m_exports;
+    }
     m_exportsKey = std::move(key);
     try {
         m_exports = GetScriptExports(script ? GetScriptLanguageForSource(name) : language, text, name);
@@ -102,8 +107,9 @@ ScriptComponent::Runtime ScriptComponent::Build() {
     const std::string_view text = script ? script->source : source;
     const std::string_view name = script ? script->sourceName : sourceName;
     const std::string selectedLanguage = script ? GetScriptLanguageForSource(name) : language;
-    if (selectedLanguage.empty())
+    if (selectedLanguage.empty()) {
         throw std::runtime_error("Embedded scripts require a language");
+    }
     Runtime runtime{CreateScriptRuntime(selectedLanguage, text, name), Detail::CreateScriptSceneContext()};
     auto& instance = *runtime.instance;
     instance.SetSourceLoader([](std::string_view request, std::string_view importer) -> std::optional<ScriptSource> {
@@ -114,11 +120,13 @@ ScriptComponent::Runtime ScriptComponent::Build() {
         };
         const auto requested = normalize(request);
         const auto importing = normalize(importer);
-        if (requested.has_root_path() || importing.has_root_path())
+        if (requested.has_root_path() || importing.has_root_path()) {
             throw std::runtime_error("Script imports must use relative asset paths");
+        }
         const auto path = (importing.parent_path() / requested).lexically_normal();
-        if (path.empty() || *path.begin() == "..")
+        if (path.empty() || *path.begin() == "..") {
             throw std::runtime_error("Script import leaves the asset directory");
+        }
         const auto utf8 = path.generic_u8string();
         auto loaded = Assets::Load<ScriptSource>(std::string(utf8.begin(), utf8.end()));
         return loaded ? std::optional<ScriptSource>(*loaded) : std::nullopt;
@@ -133,14 +141,16 @@ ScriptComponent::Runtime ScriptComponent::Build() {
         *runtime.context, [this](const std::function<void()>& callback) { RunGuarded("event callback", callback); });
     Detail::BindRegisteredScriptLibraries(instance);
     const Detail::ScriptSceneScope sceneScope(*runtime.context, GetScene(), this);
-    for (const auto& hook : ScriptApi::Hooks)
+    for (const auto& hook : ScriptApi::Hooks) {
         instance.ValidateFunction(hook.name, hook.parameterCount);
+    }
     instance.Initialize();
     if (!fieldValues.empty()) {
         if (const auto object = instance.GetObject()) {
             for (const auto& [field, value] : fieldValues) {
-                if (object->HasProperty(field))
+                if (object->HasProperty(field)) {
                     object->Set(field, value);
+                }
             }
         }
     }
@@ -148,8 +158,9 @@ ScriptComponent::Runtime ScriptComponent::Build() {
 }
 
 bool ScriptComponent::Reload() {
-    if (!m_instance || !m_initialized || !script)
+    if (!m_instance || !m_initialized || !script) {
         return false;
+    }
     // Whatever happens, this source is not tried again.
     m_runningSource = script.GetShared();
     auto state = m_instance->CaptureState();
@@ -172,11 +183,13 @@ bool ScriptComponent::Reload() {
         const Detail::ScriptSceneScope sceneScope(*m_scriptContext, GetScene(), this);
         for (const auto& [field, value] : state) {
             try {
-                if (!object->HasProperty(field))
+                if (!object->HasProperty(field)) {
                     continue;
+                }
                 const auto current = object->Get(field);
-                if (current.index() == value.index() || std::holds_alternative<std::monostate>(current))
+                if (current.index() == value.index() || std::holds_alternative<std::monostate>(current)) {
                     object->Set(field, value);
+                }
             } catch (const std::exception&) {
                 // A field the new code validates differently keeps its new value.
             }
@@ -193,8 +206,9 @@ namespace {
 Task RunScriptCoroutine(ScriptObjectRef coroutine) {
     for (;;) {
         const ScriptValue yielded = coroutine->Call("resume", {});
-        if (Detail::FromScriptValue<bool>(coroutine->Get("done")))
+        if (Detail::FromScriptValue<bool>(coroutine->Get("done"))) {
             co_return;
+        }
         const auto wait = Detail::ReadScriptWait(yielded);
         switch (wait.kind) {
         case Detail::ScriptWait::Kind::Frame:
@@ -204,8 +218,9 @@ Task RunScriptCoroutine(ScriptObjectRef coroutine) {
             co_await WaitForSeconds{static_cast<float>(wait.amount)};
             break;
         case Detail::ScriptWait::Kind::Frames:
-            for (double frame = 0; frame < wait.amount; ++frame)
+            for (double frame = 0; frame < wait.amount; ++frame) {
                 co_await NextFrame{};
+            }
             break;
         case Detail::ScriptWait::Kind::Condition:
             co_await WaitUntil{
@@ -218,17 +233,20 @@ Task RunScriptCoroutine(ScriptObjectRef coroutine) {
 } // namespace
 
 TaskId ScriptComponent::StartScriptCoroutine(const ScriptObjectRef& function) {
-    if (!m_instance || !m_initialized)
+    if (!m_instance || !m_initialized) {
         throw std::runtime_error("Coroutines start once the script is running");
+    }
     auto coroutine = m_instance->CreateCoroutine(function);
-    if (!coroutine)
+    if (!coroutine) {
         throw std::runtime_error("This script language has no coroutines");
+    }
     return StartCoroutine(RunScriptCoroutine(std::move(coroutine)));
 }
 
 ScriptObjectRef ScriptComponent::GetScriptObject() const {
     return m_instance && m_initialized ? m_instance->GetObject() : nullptr;
 }
+
 std::string ScriptComponent::GetScriptName() const {
     const std::string_view name = script ? std::string_view(script->sourceName) : std::string_view(sourceName);
     auto stem = Utf8ToPath(std::string(name)).stem().u8string();
@@ -236,13 +254,15 @@ std::string ScriptComponent::GetScriptName() const {
 }
 
 void ScriptComponent::CallHook(std::string_view name, std::span<const ScriptValue> arguments) {
-    if (m_initialized && script && script.GetShared() != m_runningSource && name != "OnReload")
+    if (m_initialized && script && script.GetShared() != m_runningSource && name != "OnReload") {
         Reload();
+    }
     if (m_instance && m_initialized && m_instance->HasFunction(name)) {
         auto scope = m_scopeNames.find(name);
-        if (scope == m_scopeNames.end())
+        if (scope == m_scopeNames.end()) {
             scope = m_scopeNames.emplace(std::string(name), Profiler::Intern(GetScriptName() + "." + std::string(name)))
                         .first;
+        }
         SPOT_PROFILE_SCOPE(scope->second);
         if (const auto revision = Detail::GetScriptDebugRevision(); revision != m_debugRevision) {
             m_instance->SetBreakpoints(Detail::GetAllScriptBreakpoints());
@@ -260,45 +280,58 @@ void ScriptComponent::CallHook(std::string_view name, std::span<const ScriptValu
         }
     }
 }
+
 void ScriptComponent::CallTimedHook(std::string_view name, float deltaTime) {
     const std::array<ScriptValue, 1> arguments{static_cast<double>(deltaTime)};
     CallHook(name, arguments);
 }
+
 template <typename Contact>
 void ScriptComponent::CallContactHook(std::string_view name, const Contact& contact) {
     // Building the contact object costs more than the lookup, so skip it for scripts without the hook.
-    if (!m_instance || !m_initialized || !m_instance->HasFunction(name))
+    if (!m_instance || !m_initialized || !m_instance->HasFunction(name)) {
         return;
+    }
     const std::array<ScriptValue, 1> arguments{Detail::MakeScriptContact(m_scriptContext, contact)};
     CallHook(name, arguments);
 }
+
 void ScriptComponent::OnCollisionEnter(const Collision& collision) {
     CallContactHook("OnCollisionEnter", collision);
 }
+
 void ScriptComponent::OnCollisionStay(const Collision& collision) {
     CallContactHook("OnCollisionStay", collision);
 }
+
 void ScriptComponent::OnCollisionExit(const Collision& collision) {
     CallContactHook("OnCollisionExit", collision);
 }
+
 void ScriptComponent::OnTriggerEnter(const TriggerContact& contact) {
     CallContactHook("OnTriggerEnter", contact);
 }
+
 void ScriptComponent::OnTriggerExit(const TriggerContact& contact) {
     CallContactHook("OnTriggerExit", contact);
 }
+
 void ScriptComponent::OnCollisionEnter2D(const Collision2D& collision) {
     CallContactHook("OnCollisionEnter2D", collision);
 }
+
 void ScriptComponent::OnCollisionStay2D(const Collision2D& collision) {
     CallContactHook("OnCollisionStay2D", collision);
 }
+
 void ScriptComponent::OnCollisionExit2D(const Collision2D& collision) {
     CallContactHook("OnCollisionExit2D", collision);
 }
+
 void ScriptComponent::OnTriggerEnter2D(const TriggerContact2D& contact) {
     CallContactHook("OnTriggerEnter2D", contact);
 }
+
 void ScriptComponent::OnTriggerExit2D(const TriggerContact2D& contact) {
     CallContactHook("OnTriggerExit2D", contact);
 }
@@ -306,15 +339,19 @@ void ScriptComponent::OnTriggerExit2D(const TriggerContact2D& contact) {
 void ScriptComponent::OnEnable() {
     CallHook("OnEnable");
 }
+
 void ScriptComponent::OnDisable() {
     CallHook("OnDisable");
 }
+
 void ScriptComponent::OnFixedUpdate(float deltaTime) {
     CallTimedHook("OnFixedUpdate", deltaTime);
 }
+
 void ScriptComponent::OnUpdate(float deltaTime) {
     CallTimedHook(ScriptApi::UpdateHook, deltaTime);
 }
+
 void ScriptComponent::OnLateUpdate(float deltaTime) {
     CallTimedHook("OnLateUpdate", deltaTime);
 }
@@ -322,8 +359,9 @@ void ScriptComponent::OnLateUpdate(float deltaTime) {
 void ScriptComponent::OnDestroy() {
     auto instance = std::move(m_instance);
     auto context = std::move(m_scriptContext);
-    if (context)
+    if (context) {
         Detail::SetScriptEventDelivery(*context, {});
+    }
     const bool initialized = std::exchange(m_initialized, false);
     if (instance && initialized && instance->HasFunction("OnDestroy")) {
         const Detail::ScriptSceneScope sceneScope(*context, GetScene(), this);

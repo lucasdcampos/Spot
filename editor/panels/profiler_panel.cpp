@@ -36,15 +36,18 @@ void ProfilerPanel::OnDraw() {
     }
     ImGui::SameLine();
     bool scripts = IsScriptProfiling();
-    if (ImGui::Checkbox("Script functions", &scripts))
+    if (ImGui::Checkbox("Script functions", &scripts)) {
         SetScriptProfiling(scripts);
-    if (ImGui::IsItemHovered())
+    }
+    if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Profiles each function of the scripts running in the editor; it slows scripts down");
+    }
     const auto frames =
         m_remote ? (m_remoteFrames ? m_remoteFrames() : std::vector<const ProfileFrame*>{}) : Profiler::GetFrames();
     m_model.Update(frames);
-    if (scripts)
+    if (scripts) {
         DrawScripts();
+    }
     if (m_model.GetFrames().empty()) {
         ImGui::TextDisabled("No recorded frames");
         return;
@@ -143,8 +146,9 @@ void ProfilerPanel::DrawTimeline(const ProfileFrame& frame) {
 
 void ProfilerPanel::DrawScripts() {
     ImGui::SeparatorText("Script functions (own time, since enabled)");
-    if (ImGui::SmallButton("Reset"))
+    if (ImGui::SmallButton("Reset")) {
         ResetScriptProfile();
+    }
     if (m_remote) {
         ImGui::SameLine();
         ImGui::TextDisabled("Scripts of the game process are not listed here");

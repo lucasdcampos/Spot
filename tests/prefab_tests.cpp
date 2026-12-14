@@ -287,8 +287,10 @@ TEST_CASE("Prefab component archives use the resolved running asset manager", "[
 
     struct RestoreAssets {
         Spot::AssetManager* previous = Spot::Assets::GetManager();
+
         ~RestoreAssets() { Spot::Detail::SetAssetManager(previous); }
     } restore;
+
     Spot::Detail::SetAssetManager(&assets);
     const auto prefab = assets.Load<Spot::Prefab>(prefabId);
     REQUIRE(prefab);

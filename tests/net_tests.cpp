@@ -182,8 +182,10 @@ TEST_CASE("Messages are described as saved data and reach their handlers", "[net
             std::uint64_t ToWire(Spot::EntityId entity) const override {
                 return static_cast<std::uint64_t>(entity) + 1000;
             }
+
             Spot::EntityId FromWire(std::uint64_t id) const override { return Spot::EntityId{id - 900}; }
         } mapper;
+
         const auto mapped = Spot::EncodeNetMessage(sent, &mapper);
         CHECK(handlers.Dispatch(Spot::NetPeerId{1}, mapped, &mapper));
         CHECK(received.target == Spot::EntityId{142});

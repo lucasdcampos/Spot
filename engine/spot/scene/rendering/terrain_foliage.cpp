@@ -400,6 +400,7 @@ std::vector<float> TerrainFoliage::Update(GraphicsDevice& device, Vector3 eye, f
         int x;
         int z;
     };
+
     // Only the cells over the terrain, however far a narrow view could see.
     std::vector<Wanted> wanted;
     const Vector3 origin = m_grown.terrainPosition;

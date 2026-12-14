@@ -28,6 +28,7 @@ struct ArmPose {
     Skeleton skeleton = MakeArm();
     std::vector<TransformComponents> local = std::vector<TransformComponents>(4);
     std::vector<Matrix4> model = std::vector<Matrix4>(4);
+
     ArmPose() {
         Pose::Bind(skeleton, local);
         Pose::ToModel(skeleton, local, model);

@@ -58,15 +58,19 @@ class LuauRuntime;
 
 struct PropertyNameHash {
     using is_transparent = void;
+
     std::size_t operator()(std::string_view name) const noexcept { return std::hash<std::string_view>{}(name); }
 };
+
 struct LuauObject {
     ScriptObjectRef object;
     LuauRuntime* runtime = nullptr;
     std::unordered_map<std::string, std::size_t, PropertyNameHash, std::equal_to<>> properties;
+
     std::size_t ResolveProperty(std::string_view name) {
-        if (const auto found = properties.find(name); found != properties.end())
+        if (const auto found = properties.find(name); found != properties.end()) {
             return found->second;
+        }
         const auto id = object->ResolveProperty(name);
         properties.emplace(name, id);
         return id;
@@ -87,8 +91,9 @@ struct LuauStruct {
 }
 
 std::string_view ToKey(lua_State* state, int index) {
-    if (lua_type(state, index) != LUA_TSTRING)
+    if (lua_type(state, index) != LUA_TSTRING) {
         return {};
+    }
     std::size_t length = 0;
     const char* key = lua_tolstring(state, index, &length);
     return {key, length};
@@ -97,6 +102,7 @@ std::string_view ToKey(lua_State* state, int index) {
 LuauStruct* ToStruct(lua_State* state, int index) {
     return static_cast<LuauStruct*>(lua_touserdatatagged(state, index, StructTag));
 }
+
 LuauObject* ToObject(lua_State* state, int index) {
     return static_cast<LuauObject*>(lua_touserdatatagged(state, index, ObjectTag));
 }
@@ -105,9 +111,13 @@ LuauObject* ToObject(lua_State* state, int index) {
 struct LuauFunction final : ScriptObject {
     LuauFunction(LuauRuntime& runtime, std::weak_ptr<void> life, int reference)
         : runtime(&runtime), life(std::move(life)), reference(reference) {}
+
     ~LuauFunction() override;
+
     bool HasMethod(std::string_view) const override { return false; }
+
     bool IsCallable() const override { return true; }
+
     ScriptValue Invoke(std::span<const ScriptValue> arguments) override;
     LuauRuntime* runtime;
     std::weak_ptr<void> life;
@@ -118,14 +128,20 @@ struct LuauFunction final : ScriptObject {
 struct LuauCoroutine final : ScriptObject {
     LuauCoroutine(LuauRuntime& runtime, std::weak_ptr<void> life, int thread)
         : runtime(&runtime), life(std::move(life)), thread(thread) {}
+
     ~LuauCoroutine() override;
+
     bool HasMethod(std::string_view name) const override { return name == "resume"; }
+
     bool HasProperty(std::string_view name) const override { return name == "done"; }
+
     ScriptValue Get(std::string_view name) const override {
-        if (name == "done")
+        if (name == "done") {
             return done;
+        }
         return ScriptObject::Get(name);
     }
+
     ScriptValue Call(std::string_view name, std::span<const ScriptValue> arguments) override;
     LuauRuntime* runtime;
     std::weak_ptr<void> life;
@@ -136,6 +152,7 @@ struct LuauCoroutine final : ScriptObject {
 // The script's globals, as other scripts and C++ see them: functions are methods, other values properties.
 struct LuauGlobals final : ScriptObject {
     LuauGlobals(LuauRuntime& runtime, std::weak_ptr<void> life) : runtime(&runtime), life(std::move(life)) {}
+
     LuauRuntime& Runtime() const;
     bool HasMethod(std::string_view name) const override;
     bool HasProperty(std::string_view name) const override;
@@ -166,30 +183,38 @@ struct ProfileKey {
 // The value of a constant expression, as a field's default: numbers, strings, booleans and value types built from
 // numbers. Nothing for anything that would have to run.
 std::optional<ScriptValue> ReadConstant(const Luau::AstExpr* expression) {
-    if (const auto* group = expression->as<Luau::AstExprGroup>())
+    if (const auto* group = expression->as<Luau::AstExprGroup>()) {
         return ReadConstant(group->expr);
-    if (const auto* assertion = expression->as<Luau::AstExprTypeAssertion>())
+    }
+    if (const auto* assertion = expression->as<Luau::AstExprTypeAssertion>()) {
         return ReadConstant(assertion->expr);
-    if (const auto* number = expression->as<Luau::AstExprConstantNumber>())
+    }
+    if (const auto* number = expression->as<Luau::AstExprConstantNumber>()) {
         return number->value;
-    if (const auto* boolean = expression->as<Luau::AstExprConstantBool>())
+    }
+    if (const auto* boolean = expression->as<Luau::AstExprConstantBool>()) {
         return boolean->value;
-    if (const auto* text = expression->as<Luau::AstExprConstantString>())
+    }
+    if (const auto* text = expression->as<Luau::AstExprConstantString>()) {
         return std::string(text->value.data, text->value.size);
+    }
     if (const auto* unary = expression->as<Luau::AstExprUnary>(); unary && unary->op == Luau::AstExprUnary::Op::Minus) {
-        if (const auto value = ReadConstant(unary->expr); value && std::holds_alternative<double>(*value))
+        if (const auto value = ReadConstant(unary->expr); value && std::holds_alternative<double>(*value)) {
             return -std::get<double>(*value);
+        }
         return std::nullopt;
     }
     if (const auto* call = expression->as<Luau::AstExprCall>()) {
         const auto* constructor = call->func->as<Luau::AstExprGlobal>();
-        if (!constructor || call->self || !ScriptApi::IsValueConstructor(constructor->name.value))
+        if (!constructor || call->self || !ScriptApi::IsValueConstructor(constructor->name.value)) {
             return std::nullopt;
+        }
         std::vector<ScriptValue> arguments;
         for (const Luau::AstExpr* argument : call->args) {
             const auto value = ReadConstant(argument);
-            if (!value || !std::holds_alternative<double>(*value))
+            if (!value || !std::holds_alternative<double>(*value)) {
                 return std::nullopt;
+            }
             arguments.push_back(*value);
         }
         try {
@@ -205,8 +230,9 @@ class LuauRuntime final : public ScriptRuntime {
 public:
     LuauRuntime(std::string_view text, std::string_view name) : m_name(name) {
         m_state = luaL_newstate();
-        if (!m_state)
+        if (!m_state) {
             throw std::runtime_error("Could not create Luau state");
+        }
 
         try {
             SetUpState();
@@ -235,12 +261,15 @@ public:
     }
 
     void BindLibrary(std::string_view name, const ScriptObjectRef& library) override {
-        if (m_initialized)
+        if (m_initialized) {
             throw std::runtime_error("Cannot bind a script library after initialization");
-        if (name.empty() || !library)
+        }
+        if (name.empty() || !library) {
             throw std::invalid_argument("A script library needs a name and object");
-        if (IsStandardLibraryName(name) || m_libraries.contains(std::string(name)))
+        }
+        if (IsStandardLibraryName(name) || m_libraries.contains(std::string(name))) {
             throw std::runtime_error("Script library '" + std::string(name) + "' is already bound");
+        }
         m_libraries.emplace(name, library);
     }
 
@@ -255,12 +284,15 @@ public:
     }
 
     void Initialize() override {
-        if (m_initialized)
+        if (m_initialized) {
             throw std::runtime_error("Luau runtime is already initialized");
+        }
         const RunScope scope(*this);
         m_moduleStack.push_back(m_name);
+
         struct PopModule {
             std::vector<std::string>& stack;
+
             ~PopModule() { stack.pop_back(); }
         } pop{m_moduleStack};
 
@@ -274,28 +306,32 @@ public:
     }
 
     void Call(std::string_view name, std::span<const ScriptValue> arguments) override {
-        if (!m_initialized)
+        if (!m_initialized) {
             throw std::runtime_error("Luau runtime is not initialized");
+        }
         const RunScope scope(*this, name == "OnEnable" || name == "OnDisable");
         if (!PushGlobal(name)) {
             lua_pop(m_state, 1);
             throw std::runtime_error("Unknown script function '" + std::string(name) + "'");
         }
-        for (const auto& argument : arguments)
+        for (const auto& argument : arguments) {
             PushValue(m_state, argument);
+        }
         ProtectedCall(static_cast<int>(arguments.size()), 0);
     }
 
     ScriptObjectRef CreateCoroutine(const ScriptObjectRef& function) override {
         const auto* luau = dynamic_cast<const LuauFunction*>(function.get());
-        if (!luau || luau->runtime != this)
+        if (!luau || luau->runtime != this) {
             throw std::runtime_error("Expected a function of this script to run as a coroutine");
+        }
         lua_State* thread = lua_newthread(m_state);
         lua_getref(thread, luau->reference);
         const int reference = lua_ref(m_state, -1);
         lua_pop(m_state, 1);
         return std::make_shared<LuauCoroutine>(*this, m_life, reference);
     }
+
     // Resumes the registry thread; returns what it yielded or returned and whether it finished.
     ScriptValue ResumeThread(int reference, bool& finished) {
         ScriptValue result;
@@ -318,11 +354,13 @@ public:
                 lua_State* thread;
                 ~Clear() { lua_settop(thread, 0); }
             } clear{thread};
-            if (results > 0)
+            if (results > 0) {
                 result = ToScriptValue(thread, -results);
+            }
         });
         return result;
     }
+
     void ReleaseReference(int reference) { lua_unref(m_state, reference); }
 
     ScriptObjectRef GetObject() override {
@@ -349,19 +387,22 @@ public:
 
     void SetBreakpoints(const std::map<std::string, std::vector<std::size_t>>& breakpoints) override {
         m_requestedBreakpoints = breakpoints;
-        for (const auto& [source, reference] : m_chunks)
+        for (const auto& [source, reference] : m_chunks) {
             ApplyBreakpoints(source, reference);
+        }
     }
 
     void SetProfiling(bool enabled) override {
         m_profiling = enabled;
         lua_callbacks(m_state)->onallocate = enabled ? &OnAllocate : nullptr;
     }
+
     std::vector<ScriptFunctionProfile> TakeProfile() override {
         std::vector<ScriptFunctionProfile> profile;
         profile.reserve(m_profile.size());
-        for (auto& [key, function] : m_profile)
+        for (auto& [key, function] : m_profile) {
             profile.push_back(std::move(function));
+        }
         m_profile.clear();
         m_profileByProto.clear();
         return profile;
@@ -378,8 +419,9 @@ public:
                 lua_pop(m_state, 1);
                 throw std::runtime_error("Unknown script function '" + std::string(global) + "'");
             }
-            for (const auto& argument : arguments)
+            for (const auto& argument : arguments) {
                 PushValue(m_state, argument);
+            }
             ProtectedCall(static_cast<int>(arguments.size()), 1);
             struct Pop {
                 lua_State* state;
@@ -389,6 +431,7 @@ public:
         });
         return result;
     }
+
     // Whether the script assigned a global, even if only nil, which leaves no value behind.
     bool IsDeclared(std::string_view name) const {
         lua_getfield(m_state, LUA_REGISTRYINDEX, DeclaredRegistryKey);
@@ -397,12 +440,14 @@ public:
         lua_pop(m_state, 2);
         return declared;
     }
+
     int GlobalType(std::string_view name) const {
         lua_pushlstring(m_state, name.data(), name.size());
         const int type = lua_rawget(m_state, LUA_GLOBALSINDEX);
         lua_pop(m_state, 1);
         return type;
     }
+
     ScriptValue GetGlobal(std::string_view name) {
         ScriptValue result;
         RunInvocation([&] {
@@ -416,6 +461,7 @@ public:
         });
         return result;
     }
+
     void SetGlobal(std::string_view name, const ScriptValue& value) {
         RunInvocation([&] {
             lua_pushlstring(m_state, name.data(), name.size());
@@ -423,6 +469,7 @@ public:
             lua_rawset(m_state, LUA_GLOBALSINDEX);
         });
     }
+
     lua_State* GetState() const { return m_state; }
 
     void PushValue(lua_State* state, const ScriptValue& value, const ScriptObjectRef& owner = {},
@@ -467,10 +514,12 @@ public:
         case LUA_TFUNCTION:
             return ScriptObjectRef(std::make_shared<LuauFunction>(*this, m_life, lua_ref(state, absIndex)));
         case LUA_TUSERDATA: {
-            if (const auto* structData = ToStruct(state, absIndex))
+            if (const auto* structData = ToStruct(state, absIndex)) {
                 return structData->value;
-            if (const auto* objectData = ToObject(state, absIndex))
+            }
+            if (const auto* objectData = ToObject(state, absIndex)) {
                 return objectData->object;
+            }
             throw std::runtime_error("Expected an engine script object");
         }
         default:
@@ -483,8 +532,9 @@ public:
         std::vector<ScriptValue> arguments;
         if (top >= startIndex) {
             arguments.reserve(static_cast<std::size_t>(top - startIndex + 1));
-            for (int index = startIndex; index <= top; ++index)
+            for (int index = startIndex; index <= top; ++index) {
                 arguments.push_back(ToScriptValue(state, index));
+            }
         }
         return arguments;
     }
@@ -493,10 +543,12 @@ private:
     struct RunScope {
         explicit RunScope(LuauRuntime& runtime, bool allowNested = false)
             : runtime(runtime), outermost(!runtime.m_running) {
-            if (runtime.m_running && !allowNested)
+            if (runtime.m_running && !allowNested) {
                 throw std::logic_error("A host callback cannot reenter its script instance");
-            if (runtime.m_callDepth >= 32)
+            }
+            if (runtime.m_callDepth >= 32) {
                 throw std::runtime_error("Script lifecycle call depth limit exceeded");
+            }
             ++runtime.m_callDepth;
             if (outermost) {
                 runtime.m_running = true;
@@ -505,11 +557,14 @@ private:
                 runtime.m_lastSample = std::chrono::steady_clock::now();
             }
         }
+
         ~RunScope() {
             --runtime.m_callDepth;
-            if (outermost)
+            if (outermost) {
                 runtime.m_running = false;
+            }
         }
+
         LuauRuntime& runtime;
         bool outermost;
     };
@@ -520,15 +575,19 @@ private:
 
     static void OnInterrupt(lua_State* state, int gc) {
         // Interrupts from the collector cannot raise errors.
-        if (gc >= 0)
+        if (gc >= 0) {
             return;
+        }
         auto& runtime = FromState(state);
-        if (!runtime.m_running)
+        if (!runtime.m_running) {
             return;
-        if (++runtime.m_interrupts > MaxInterruptsPerCall)
+        }
+        if (++runtime.m_interrupts > MaxInterruptsPerCall) {
             RaiseLuauError(state, "Execution limit exceeded");
-        if (runtime.m_profiling)
+        }
+        if (runtime.m_profiling) {
             runtime.Sample(state);
+        }
     }
 
     static void OnDebugBreak(lua_State* state, lua_Debug*) { FromState(state).ReportBreak(state); }
@@ -538,8 +597,9 @@ private:
         lua_Debug info{};
         ScriptBreak stop;
         for (int level = 0; lua_getinfo(state, level, "sln", &info); ++level) {
-            if (info.what && std::string_view(info.what) == "C")
+            if (info.what && std::string_view(info.what) == "C") {
                 continue;
+            }
             ScriptDebugFrame frame;
             frame.function = info.name                                            ? info.name
                              : info.what && std::string_view(info.what) == "main" ? "main"
@@ -548,11 +608,13 @@ private:
             frame.line = info.currentline > 0 ? static_cast<std::size_t>(info.currentline) : 0;
             for (int index = 1;; ++index) {
                 const char* local = lua_getlocal(state, level, index);
-                if (!local)
+                if (!local) {
                     break;
+                }
                 // Names in parentheses are the compiler's temporaries.
-                if (local[0] != '(')
+                if (local[0] != '(') {
                     frame.locals.emplace_back(local, FormatLocal(state, -1));
+                }
                 lua_pop(state, 1);
             }
             stop.frames.push_back(std::move(frame));
@@ -569,10 +631,12 @@ private:
         case LUA_TSTRING:
             return Detail::FormatScriptValue(ToScriptValue(state, index), "nil");
         case LUA_TUSERDATA:
-            if (const auto* structData = ToStruct(state, index))
+            if (const auto* structData = ToStruct(state, index)) {
                 return Detail::FormatScriptValue(structData->value, "nil");
-            if (ToObject(state, index))
+            }
+            if (ToObject(state, index)) {
                 return "<object>";
+            }
             break;
         default:
             break;
@@ -583,15 +647,19 @@ private:
     // The profile of the function at a level of the stack, found by its prototype once it has been seen.
     ScriptFunctionProfile* ProfileOf(lua_State* state, int level) {
         lua_Debug info{};
-        if (!lua_getinfo(state, level, "p", &info))
+        if (!lua_getinfo(state, level, "p", &info)) {
             return nullptr;
-        if (const auto found = m_profileByProto.find(info.protoid); found != m_profileByProto.end())
+        }
+        if (const auto found = m_profileByProto.find(info.protoid); found != m_profileByProto.end()) {
             return found->second;
-        if (!lua_getinfo(state, level, "sn", &info))
+        }
+        if (!lua_getinfo(state, level, "sn", &info)) {
             return nullptr;
+        }
         ProfileKey key{info.short_src, info.linedefined, info.name ? info.name : "<anonymous>"};
-        if (info.what && std::string_view(info.what) == "main")
+        if (info.what && std::string_view(info.what) == "main") {
             key.name = "main";
+        }
         auto [entry, added] = m_profile.try_emplace(key);
         if (added) {
             entry->second.name = key.name;
@@ -609,12 +677,14 @@ private:
         const auto elapsed = now - m_lastSample;
         m_lastSample = now;
         ScriptFunctionProfile* function = ProfileOf(state, 0);
-        if (!function)
+        if (!function) {
             return;
+        }
         // A deeper frame of the same thread is a call that started since the last safepoint.
         const int depth = lua_stackdepth(state);
-        if (state != m_sampledThread || depth > m_sampledDepth)
+        if (state != m_sampledThread || depth > m_sampledDepth) {
             ++function->calls;
+        }
         m_sampledThread = state;
         m_sampledDepth = depth;
         ++function->instructions;
@@ -625,13 +695,15 @@ private:
     // those the engine makes for it; the VM's own buffers have no type.
     static void OnAllocate(lua_State* state, void*, std::size_t, std::size_t, std::uint8_t, int type, int) {
         auto& runtime = FromState(state);
-        if (type == LUA_T_ALL || !runtime.m_running)
+        if (type == LUA_T_ALL || !runtime.m_running) {
             return;
+        }
         lua_Debug info{};
         for (int level = 0; lua_getinfo(state, level, "p", &info); ++level) {
             if (info.protoid != 0) {
-                if (ScriptFunctionProfile* function = runtime.ProfileOf(state, level))
+                if (ScriptFunctionProfile* function = runtime.ProfileOf(state, level)) {
                     ++function->allocations;
+                }
                 return;
             }
         }
@@ -640,8 +712,9 @@ private:
     // Keeps a loaded chunk, the function at the top of the stack, so breakpoints can be set in its code.
     void AddChunk(lua_State* state, const std::string& sourceName) {
         const auto [chunk, added] = m_chunks.try_emplace(sourceName, LUA_NOREF);
-        if (!added)
+        if (!added) {
             return;
+        }
         chunk->second = lua_ref(state, -1);
         ApplyBreakpoints(sourceName, chunk->second);
     }
@@ -649,13 +722,15 @@ private:
     void ApplyBreakpoints(const std::string& sourceName, int reference) {
         lua_getref(m_state, reference);
         auto& active = m_activeBreakpoints[sourceName];
-        for (const int line : active)
+        for (const int line : active) {
             lua_breakpoint(m_state, -1, line, 0);
+        }
         active.clear();
         if (const auto requested = m_requestedBreakpoints.find(sourceName); requested != m_requestedBreakpoints.end()) {
             for (const std::size_t line : requested->second) {
-                if (const int target = lua_breakpoint(m_state, -1, static_cast<int>(line), 1); target != -1)
+                if (const int target = lua_breakpoint(m_state, -1, static_cast<int>(line), 1); target != -1) {
                     active.push_back(target);
+                }
             }
         }
         lua_pop(m_state, 1);
@@ -731,15 +806,17 @@ private:
         std::string message;
         const int count = lua_gettop(state);
         for (int index = 1; index <= count; ++index) {
-            if (index > 1)
+            if (index > 1) {
                 message += ' ';
+            }
             if (lua_type(state, index) == LUA_TNUMBER) {
                 message += Detail::FormatScriptValue(ScriptValue(lua_tonumber(state, index)), "nil");
             } else {
                 std::size_t length = 0;
                 const char* text = luaL_tolstring(state, index, &length);
-                if (text)
+                if (text) {
                     message.append(text, length);
+                }
                 lua_pop(state, 1);
             }
         }
@@ -764,8 +841,9 @@ private:
 
     static LuauStruct& CheckStruct(lua_State* state, int index) {
         auto* self = ToStruct(state, index);
-        if (!self)
+        if (!self) {
             RaiseLuauError(state, "Expected a value type");
+        }
         return *self;
     }
 
@@ -775,8 +853,9 @@ private:
         const std::string_view name = ToKey(state, 2);
         std::string failure;
         try {
-            if (name.data() == nullptr)
+            if (name.data() == nullptr) {
                 throw std::runtime_error("Property name must be a string");
+            }
             runtime.PushValue(state, Detail::GetScriptStructField(self.value, name));
             return 1;
         } catch (const std::exception& error) {
@@ -791,14 +870,16 @@ private:
         const std::string_view name = ToKey(state, 2);
         std::string failure;
         try {
-            if (name.data() == nullptr)
+            if (name.data() == nullptr) {
                 throw std::runtime_error("Property name must be a string");
+            }
             ScriptValue updated = self.value;
             Detail::SetScriptStructField(updated, name, runtime.ToScriptValue(state, 3));
             if (!self.property.empty()) {
                 auto owner = self.owner.lock();
-                if (!owner)
+                if (!owner) {
                     throw std::runtime_error("Object reference is no longer valid");
+                }
                 owner->Set(self.property, updated);
             }
             self.value = std::move(updated);
@@ -824,8 +905,9 @@ private:
 
     static LuauObject& CheckObject(lua_State* state, int index) {
         auto* self = ToObject(state, index);
-        if (!self)
+        if (!self) {
             RaiseLuauError(state, "Expected an engine object");
+        }
         return *self;
     }
 
@@ -852,8 +934,9 @@ private:
         const char* method = lua_namecallatom(state, nullptr);
         std::string failure;
         try {
-            if (!method)
+            if (!method) {
                 throw std::runtime_error("Unknown method");
+            }
             const auto arguments = self.runtime->ToArguments(state, 2);
             const ScriptValue result = self.object->Call(method, arguments);
             self.runtime->PushValue(state, result);
@@ -884,8 +967,9 @@ private:
         const std::string_view name = ToKey(state, 2);
         std::string failure;
         try {
-            if (name.data() == nullptr)
+            if (name.data() == nullptr) {
                 throw std::runtime_error("Property name must be a string");
+            }
             try {
                 const ScriptValue value = self.object->GetResolved(self.ResolveProperty(name), name);
                 self.runtime->PushValue(state, value, self.object, name);
@@ -911,8 +995,9 @@ private:
         const std::string_view name = ToKey(state, 2);
         std::string failure;
         try {
-            if (name.data() == nullptr)
+            if (name.data() == nullptr) {
                 throw std::runtime_error("Property name must be a string");
+            }
             self.object->SetResolved(self.ResolveProperty(name), name, self.runtime->ToScriptValue(state, 3));
             return 0;
         } catch (const std::exception& error) {
@@ -937,8 +1022,9 @@ private:
     // else is a mistake, reported where it happens instead of reading nil. Upvalues: built-ins, declared names.
     static int LuauEnvironmentIndex(lua_State* state) {
         lua_pushvalue(state, 2);
-        if (lua_rawget(state, lua_upvalueindex(1)) != LUA_TNIL)
+        if (lua_rawget(state, lua_upvalueindex(1)) != LUA_TNIL) {
             return 1;
+        }
         lua_pop(state, 1);
         lua_pushvalue(state, 2);
         if (lua_rawget(state, lua_upvalueindex(2)) != LUA_TNIL) {
@@ -946,8 +1032,9 @@ private:
             return 1;
         }
         const std::string_view key = ToKey(state, 2);
-        if (key.data() == nullptr)
+        if (key.data() == nullptr) {
             RaiseLuauError(state, "Unknown variable");
+        }
         RaiseLuauError(state, "Unknown variable '" + std::string(key) + "'");
     }
 
@@ -989,8 +1076,9 @@ private:
     // module's environment and its declared names.
     static int LuauModuleProxyIndex(lua_State* state) {
         lua_pushvalue(state, 2);
-        if (lua_rawget(state, lua_upvalueindex(1)) != LUA_TNIL)
+        if (lua_rawget(state, lua_upvalueindex(1)) != LUA_TNIL) {
             return 1;
+        }
         lua_pop(state, 1);
         lua_pushvalue(state, 2);
         if (lua_rawget(state, lua_upvalueindex(2)) != LUA_TNIL) {
@@ -1004,34 +1092,40 @@ private:
 
     static int LuauRequire(lua_State* state) {
         auto& runtime = FromState(state);
-        if (lua_gettop(state) != 1 || lua_type(state, 1) != LUA_TSTRING)
+        if (lua_gettop(state) != 1 || lua_type(state, 1) != LUA_TSTRING) {
             RaiseLuauError(state, "require expects a module name string");
+        }
         const std::string request(ToKey(state, 1));
-        if (request.empty())
+        if (request.empty()) {
             RaiseLuauError(state, "Module name cannot be empty");
+        }
 
         // Luau's require-by-string: aliases name engine libraries, paths name the project's modules.
         if (request.starts_with('@')) {
             const auto native = runtime.m_libraries.find(request.substr(1));
-            if (native == runtime.m_libraries.end())
+            if (native == runtime.m_libraries.end()) {
                 RaiseLuauError(state, "Unknown engine library '" + request + "'");
+            }
             runtime.PushObject(state, native->second);
             return 1;
         }
-        if (!request.starts_with("./") && !request.starts_with("../"))
+        if (!request.starts_with("./") && !request.starts_with("../")) {
             RaiseLuauError(state, "Cannot require '" + request +
                                       "': modules are required by a path starting with ./ or ../, engine libraries "
                                       "by an alias such as @spot");
+        }
 
         std::string failure;
         try {
-            if (!runtime.m_loader)
+            if (!runtime.m_loader) {
                 throw std::runtime_error("Cannot load module '" + request + "'");
+            }
             const std::string importer = runtime.m_moduleStack.empty() ? runtime.m_name : runtime.m_moduleStack.back();
             const std::string resolved = Detail::ResolveScriptModulePath(request, ".luau");
             auto source = runtime.m_loader(resolved, importer);
-            if (!source || source->sourceName.empty())
+            if (!source || source->sourceName.empty()) {
                 throw std::runtime_error("Could not load module '" + request + "'");
+            }
 
             lua_getfield(state, LUA_REGISTRYINDEX, ModulesRegistryKey);
             lua_pushlstring(state, source->sourceName.data(), source->sourceName.size());
@@ -1041,10 +1135,12 @@ private:
             }
             lua_pop(state, 1);
 
-            if (std::ranges::find(runtime.m_loadingModules, source->sourceName) != runtime.m_loadingModules.end())
+            if (std::ranges::find(runtime.m_loadingModules, source->sourceName) != runtime.m_loadingModules.end()) {
                 throw std::runtime_error("Circular module import '" + source->sourceName + "'");
-            if (runtime.m_loadingModules.size() >= MaxModuleDepth)
+            }
+            if (runtime.m_loadingModules.size() >= MaxModuleDepth) {
                 throw std::runtime_error("Module import depth limit exceeded");
+            }
 
             // Each module has an environment of its own: it reads the built-ins and keeps its declarations.
             PushEnvironment(state); // [modules, environment, declared]
@@ -1059,9 +1155,11 @@ private:
 
             runtime.m_loadingModules.push_back(source->sourceName);
             runtime.m_moduleStack.push_back(source->sourceName);
+
             struct LoadingScope {
                 std::vector<std::string>& loading;
                 std::vector<std::string>& stack;
+
                 ~LoadingScope() {
                     loading.pop_back();
                     stack.pop_back();
@@ -1206,26 +1304,34 @@ private:
 };
 
 LuauFunction::~LuauFunction() {
-    if (!life.expired())
+    if (!life.expired()) {
         lua_unref(runtime->GetState(), reference);
+    }
 }
+
 ScriptValue LuauFunction::Invoke(std::span<const ScriptValue> arguments) {
-    if (life.expired())
+    if (life.expired()) {
         throw std::runtime_error("The script instance is no longer available");
+    }
     return runtime->InvokeForeign(reference, {}, arguments);
 }
 
 LuauCoroutine::~LuauCoroutine() {
-    if (!life.expired())
+    if (!life.expired()) {
         runtime->ReleaseReference(thread);
+    }
 }
+
 ScriptValue LuauCoroutine::Call(std::string_view name, std::span<const ScriptValue> arguments) {
-    if (name != "resume")
+    if (name != "resume") {
         return ScriptObject::Call(name, arguments);
-    if (life.expired())
+    }
+    if (life.expired()) {
         throw std::runtime_error("The script instance is no longer available");
-    if (done)
+    }
+    if (done) {
         throw std::runtime_error("Cannot resume a finished coroutine");
+    }
     try {
         return runtime->ResumeThread(thread, done);
     } catch (...) {
@@ -1235,26 +1341,33 @@ ScriptValue LuauCoroutine::Call(std::string_view name, std::span<const ScriptVal
 }
 
 LuauRuntime& LuauGlobals::Runtime() const {
-    if (life.expired())
+    if (life.expired()) {
         throw std::runtime_error("The script instance is no longer available");
+    }
     return *runtime;
 }
+
 bool LuauGlobals::HasMethod(std::string_view name) const {
     return Runtime().GlobalType(name) == LUA_TFUNCTION;
 }
+
 bool LuauGlobals::HasProperty(std::string_view name) const {
     const int type = Runtime().GlobalType(name);
     return type == LUA_TNIL ? Runtime().IsDeclared(name) : type != LUA_TFUNCTION;
 }
+
 ScriptValue LuauGlobals::Get(std::string_view name) const {
     // Functions are methods: callers bind them through Call().
-    if (Runtime().GlobalType(name) == LUA_TFUNCTION)
+    if (Runtime().GlobalType(name) == LUA_TFUNCTION) {
         return ScriptObject::Get(name);
+    }
     return Runtime().GetGlobal(name);
 }
+
 void LuauGlobals::Set(std::string_view name, const ScriptValue& value) {
     Runtime().SetGlobal(name, value);
 }
+
 ScriptValue LuauGlobals::Call(std::string_view name, std::span<const ScriptValue> arguments) {
     return Runtime().InvokeForeign(LUA_NOREF, name, arguments);
 }
@@ -1265,8 +1378,9 @@ std::optional<ScriptDiagnostic> Detail::CheckLuauSyntax(std::string_view text, s
     Luau::Allocator allocator;
     Luau::AstNameTable names(allocator);
     const Luau::ParseResult result = Luau::Parser::parse(text.data(), text.size(), names, allocator);
-    if (result.errors.empty())
+    if (result.errors.empty()) {
         return std::nullopt;
+    }
     const Luau::ParseError& error = result.errors.front();
     return ScriptDiagnostic{.line = error.getLocation().begin.line + 1,
                             .column = error.getLocation().begin.column + 1,
@@ -1277,23 +1391,28 @@ std::vector<ScriptExport> Detail::ReadLuauExports(std::string_view text, std::st
     Luau::Allocator allocator;
     Luau::AstNameTable names(allocator);
     const Luau::ParseResult result = Luau::Parser::parse(text.data(), text.size(), names, allocator);
-    if (!result.errors.empty())
+    if (!result.errors.empty()) {
         throw std::runtime_error(result.errors.front().getMessage());
+    }
     // Globals the script's top level gives constant values; locals stay private.
     std::vector<ScriptExport> exports;
     for (const Luau::AstStat* statement : result.root->body) {
         const auto* assignment = statement->as<Luau::AstStatAssign>();
-        if (!assignment)
+        if (!assignment) {
             continue;
+        }
         for (std::size_t i = 0; i < assignment->vars.size && i < assignment->values.size; ++i) {
             const auto* global = assignment->vars.data[i]->as<Luau::AstExprGlobal>();
-            if (!global)
+            if (!global) {
                 continue;
+            }
             const std::string name = global->name.value;
-            if (std::ranges::any_of(exports, [&](const ScriptExport& field) { return field.name == name; }))
+            if (std::ranges::any_of(exports, [&](const ScriptExport& field) { return field.name == name; })) {
                 continue;
-            if (auto value = ReadConstant(assignment->values.data[i]))
+            }
+            if (auto value = ReadConstant(assignment->values.data[i])) {
                 exports.push_back({name, std::move(*value)});
+            }
         }
     }
     return exports;

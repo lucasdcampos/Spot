@@ -79,8 +79,9 @@ protected:
     template <typename F>
     void Notify(F&& callback) {
         const Detail::DeferRemovalsScope defer(GetScene());
-        if (!IsFaulted())
+        if (!IsFaulted()) {
             RunGuarded("UiCallback", std::forward<F>(callback));
+        }
     }
 
 private:

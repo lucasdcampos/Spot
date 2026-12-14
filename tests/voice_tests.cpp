@@ -12,12 +12,19 @@ class TestVoice final : public Spot::VoiceBackend {
 public:
     std::vector<int> decoded;
     bool invalid = false;
+
     std::uint32_t GetFormat() const override { return 42; }
+
     std::uint32_t GetSampleRate() const override { return 48000; }
+
     bool StartCapture() override { return true; }
+
     void StopCapture() override {}
+
     bool IsCapturing() const override { return false; }
+
     bool ReadCapture(std::vector<std::byte>&) override { return false; }
+
     bool Decode(std::span<const std::byte> block, std::vector<float>& samples) override {
         decoded.push_back(std::to_integer<int>(block[0]));
         samples.assign(960, invalid ? std::numeric_limits<float>::quiet_NaN() : 0.25f);

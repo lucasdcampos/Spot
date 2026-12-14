@@ -55,6 +55,7 @@ Spot::Task AwaitAll(std::vector<int>& calls, bool& ready) {
 
 struct TaskLifetime {
     int& destroyed;
+
     ~TaskLifetime() { ++destroyed; }
 };
 
@@ -146,11 +147,13 @@ TEST_CASE("Scaled time pauses and resumes while unscaled time advances", "[gamep
 TEST_CASE("Global time scale drives the application's clock and fixed physics", "[gameplay][time]") {
     struct RestoreTime {
         float scale = Spot::Time::GetTimeScale();
+
         ~RestoreTime() {
             Spot::Time::SetClock(nullptr);
             Spot::Time::SetTimeScale(scale);
         }
     } restore;
+
     Spot::FrameClock clock;
     clock.Start({});
     Spot::Time::SetClock(&clock);
@@ -594,9 +597,11 @@ TEST_CASE("Typed component references resolve by scene and survive target remova
 
 TEST_CASE("Typed references serialize as entity ids and remap when instantiating trees", "[gameplay][references]") {
     Spot::RegisterComponent<ReferenceOwner>("GameplayReferenceOwner");
+
     struct Registration {
         ~Registration() { Spot::UnregisterComponent("GameplayReferenceOwner"); }
     } registration;
+
     Spot::Scene scene;
     auto& root = scene.CreateEntity("Tree");
     auto& target = scene.CreateEntity("Target");

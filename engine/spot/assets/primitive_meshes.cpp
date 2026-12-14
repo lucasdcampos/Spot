@@ -13,6 +13,7 @@ MeshData CreateCube(float size) {
         Vector3 right;
         Vector3 up;
     };
+
     // Right and up are the face's texture axes seen from outside, so right x up points out.
     constexpr std::array<Face, 6> Faces{{
         {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},

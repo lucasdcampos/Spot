@@ -40,6 +40,7 @@ public:
     int stays = 0;
 
     bool Has(const std::string& event) const { return std::ranges::find(events, event) != events.end(); }
+
     auto Count(const std::string& event) const { return std::ranges::count(events, event); }
 
 protected:
@@ -50,13 +51,17 @@ protected:
             run(collision);
         }
     }
+
     void OnCollisionStay(const Spot::Collision& /*collision*/) override { ++stays; }
+
     void OnCollisionExit(const Spot::Collision& collision) override {
         events.push_back("exit " + Name(collision.other));
     }
+
     void OnTriggerEnter(const Spot::TriggerContact& contact) override {
         events.push_back(std::string(contact.isTrigger ? "entered by " : "trigger enter ") + Name(contact.other));
     }
+
     void OnTriggerExit(const Spot::TriggerContact& contact) override {
         events.push_back(std::string(contact.isTrigger ? "left by " : "trigger exit ") + Name(contact.other));
     }
@@ -189,8 +194,10 @@ TEST_CASE("Physics events require listener interfaces", "[physics][events]") {
     class Unsubscribed final : public Spot::Component {
     public:
         int calls = 0;
+
         void OnCollisionEnter(const Spot::Collision&) { ++calls; }
     };
+
     Scene scene;
     CreateGround(scene);
     Entity& ball = CreateBall(scene, {0.0f, 1.0f, 0.0f});

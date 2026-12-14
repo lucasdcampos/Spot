@@ -50,6 +50,7 @@ TEST_CASE("Capture commands report unavailable graphics and reject extra argumen
             Quit();
         }
     };
+
     CaptureApplication application;
     CHECK(application.Run() == EXIT_SUCCESS);
 }

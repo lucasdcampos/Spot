@@ -81,8 +81,9 @@ public:
         // A callback may destroy the signal. Its destructor clears the shared state, stopping further dispatch.
         const auto state = m_state;
         const auto depth = state->dispatchDepth;
-        if (depth == state->dispatchBuffers.size())
+        if (depth == state->dispatchBuffers.size()) {
             state->dispatchBuffers.push_back(std::make_unique<std::vector<std::uint64_t>>());
+        }
         ++state->dispatchDepth;
         struct DispatchScope {
             State& state;

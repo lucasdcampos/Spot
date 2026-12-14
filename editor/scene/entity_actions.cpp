@@ -125,17 +125,21 @@ std::span<const EntityTemplateInfo> GetEntityTemplates() {
 }
 
 const char* GetEntityIcon(const Entity& entity) {
-    if (entity.GetComponent<Canvas>())
+    if (entity.GetComponent<Canvas>()) {
         return ICON_FA_DESKTOP;
-    if (entity.GetComponent<UiRect>())
+    }
+    if (entity.GetComponent<UiRect>()) {
         return ICON_FA_OBJECT_GROUP;
-    if (entity.GetComponent<TextRenderer>())
+    }
+    if (entity.GetComponent<TextRenderer>()) {
         return ICON_FA_FONT;
+    }
     if (entity.GetComponent<Camera>()) {
         return ICON_FA_VIDEO;
     }
-    if (entity.GetComponent<Tilemap>())
+    if (entity.GetComponent<Tilemap>()) {
         return ICON_FA_TABLE_CELLS;
+    }
     if (entity.GetComponent<SpriteRenderer>()) {
         return ICON_FA_IMAGE;
     }
@@ -321,8 +325,9 @@ bool ApplyAnimationClip(SceneDocument& document, EditorProject& project, EntityI
 }
 
 bool CreateEntity(SceneDocument& document, EntityTemplate kind, EntityId parent, Vector3 position) {
-    if (IsUiTemplate(kind))
+    if (IsUiTemplate(kind)) {
         return CreateUiWidget(document, kind, parent);
+    }
     const auto found = std::ranges::find(Templates, kind, &EntityTemplateInfo::kind);
     return document.Execute(std::make_unique<CreateEntitiesCommand>(document, std::string("Create ") + found->name,
                                                                     MakeEntityText(kind, position), parent));

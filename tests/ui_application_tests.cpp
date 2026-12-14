@@ -10,6 +10,7 @@ public:
         : Application({.window = {.title = "UI tests", .width = 320, .height = 240}, .graphics = {.enabled = false}}) {
         AddModule<Spot::UiModule>();
     }
+
     int clicks = 0;
 
 protected:
@@ -33,6 +34,7 @@ protected:
             ->Add("Fire", Spot::InputActionType::Button)
             .Bind(Spot::InputControl::Of(Spot::MouseButton::Left));
     }
+
     void OnUpdate(float) override {
         DispatchEvent(Spot::MouseMovedEvent{{20, 220}, {}});
         DispatchEvent(Spot::MouseButtonPressedEvent{Spot::MouseButton::Left});

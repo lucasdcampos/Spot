@@ -58,6 +58,7 @@ TEST_CASE("Application streams its first completed frame and shutdown frame exac
     private:
         int m_updates = 0;
     };
+
     Spot::Profiler::Clear();
     auto sink = std::make_shared<Spot::Tests::CaptureSink>();
     Spot::Tests::ScopedSinks sinks({sink});

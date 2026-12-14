@@ -26,9 +26,10 @@ inline constexpr std::uint32_t CloudLayerNoiseSize = 256;
 
 // Noise the high, thin layers of clouds are shaped from, as Rgba8 texels like GetCloudNoise(), tiling and spread
 // evenly from 0 to 1 in each channel.
-//   red    fibers: streaks many times longer than wide, along X, waved across, for cirrus
-//   green  cells: small rounded puffs, sixteen across, for altocumulus
-//   blue   veils: smooth noise, for the even sheets of altostratus and cirrostratus
+// None is stretched: the sky reads each at the length and width it wants.
+//   red    flow: smooth fractal noise, four waves across and five octaves, which bends streaks and shapes veils
+//   green  cells: rounded puffs, sixteen across, with smaller ones between, for altocumulus
+//   blue   fibers: fractal noise of six octaves, six waves across, read stretched for the streaks of cirrus
 //   alpha  patches: smooth noise wider than the rest, where the layers are and where they break up
 std::span<const std::uint8_t> GetCloudLayerNoise();
 

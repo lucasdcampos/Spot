@@ -16,6 +16,7 @@ void SetRig(Animator& animator) {
         "Rig", {{"Root", -1, {}}, {"Hand", 0, {{0, 1, 0}}}}, {0, 1}, {Matrix4{}, Matrix4::Translation({0, -1, 0})}}));
     REQUIRE(animator.Play(std::make_shared<const AnimationClip>(AnimationClip{"Idle", 1, {}})));
 }
+
 const std::array Bones{RagdollBone{"Root", {0.3f, 0.3f, 0.3f}, {}, 5},
                        RagdollBone{"Hand", {0.2f, 0.3f, 0.2f}, {}, 2, {0, 1, 0}, 0.3f, -0.2f, 0.2f}};
 } // namespace

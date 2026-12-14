@@ -178,6 +178,7 @@ void ConsolePanel::DrawToolbar() {
         const char* tooltip;
         std::string label;
     };
+
     const std::array<std::size_t, 5> counts = m_log->GetCounts();
     std::array<LevelToggle, 4> toggles{{
         {LogLevel::Debug, counts[0] + counts[1], "Debug messages", {}},

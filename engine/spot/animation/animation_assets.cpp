@@ -30,8 +30,9 @@ void RegisterAnimationAssets(AssetManager& assets) {
         [](AssetManager& assets, AssetId, AnimatorController& controller) {
             for (auto& state : controller.states) {
                 state.clip = assets.Load<AnimationClip>(state.clip.GetId());
-                for (auto& motion : state.blendTree.motions)
+                for (auto& motion : state.blendTree.motions) {
                     motion.clip = assets.Load<AnimationClip>(motion.clip.GetId());
+                }
             }
             return std::make_shared<const AnimatorController>(std::move(controller));
         });
@@ -40,8 +41,9 @@ void RegisterAnimationAssets(AssetManager& assets) {
         std::vector<AssetId> ids;
         for (const auto& state : static_cast<const AnimatorController*>(data)->states) {
             ids.push_back(state.clip.GetId());
-            for (const auto& motion : state.blendTree.motions)
+            for (const auto& motion : state.blendTree.motions) {
                 ids.push_back(motion.clip.GetId());
+            }
         }
         return ids;
     };

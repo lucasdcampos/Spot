@@ -323,31 +323,33 @@ json HandleListAssets(const Project& project, const json& args) {
 
             const std::string ext = entry.path().extension().string();
             if (assetType == "Unknown") {
-                if (ext == ".scene")
+                if (ext == ".scene") {
                     assetType = "Scene";
-                else if (ext == ".luau")
+                } else if (ext == ".luau") {
                     assetType = "Script";
-                else if (ext == ".prefab")
+                } else if (ext == ".prefab") {
                     assetType = "Prefab";
-                else if (ext == ".glb" || ext == ".gltf")
+                } else if (ext == ".glb" || ext == ".gltf") {
                     assetType = "Model";
-                else if (ext == ".png" || ext == ".jpg")
+                } else if (ext == ".png" || ext == ".jpg") {
                     assetType = "Texture";
-                else if (ext == ".wav" || ext == ".ogg")
+                } else if (ext == ".wav" || ext == ".ogg") {
                     assetType = "Audio";
+                }
             }
 
             bool include = false;
-            if (filter == "all")
+            if (filter == "all") {
                 include = true;
-            else if (filter == "scene" && assetType == "Scene")
+            } else if (filter == "scene" && assetType == "Scene") {
                 include = true;
-            else if (filter == "script" && assetType == "Script")
+            } else if (filter == "script" && assetType == "Script") {
                 include = true;
-            else if (filter == "prefab" && assetType == "Prefab")
+            } else if (filter == "prefab" && assetType == "Prefab") {
                 include = true;
-            else if (filter == "model" && assetType == "Model")
+            } else if (filter == "model" && assetType == "Model") {
                 include = true;
+            }
 
             if (include) {
                 const auto rel = std::filesystem::relative(entry.path(), project.GetDirectory()).generic_string();
@@ -413,18 +415,22 @@ json HandleInspectScene(const Project& project, const json& args) {
             ss << "    Components: ";
             bool firstComp = true;
             for (const auto& comp : entity["components"]) {
-                if (!firstComp)
+                if (!firstComp) {
                     ss << ", ";
+                }
                 firstComp = false;
                 ss << comp.value("type", "Unknown");
                 if (comp.contains("data") && comp["data"].is_object()) {
                     const auto& data = comp["data"];
-                    if (data.contains("script"))
+                    if (data.contains("script")) {
                         ss << "(script: " << data["script"] << ")";
-                    if (data.contains("mesh"))
+                    }
+                    if (data.contains("mesh")) {
                         ss << "(mesh: " << data["mesh"] << ")";
-                    if (data.contains("size"))
+                    }
+                    if (data.contains("size")) {
                         ss << "(size: " << data["size"].dump() << ")";
+                    }
                 }
             }
             ss << "\n";

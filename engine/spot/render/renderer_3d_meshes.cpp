@@ -318,6 +318,7 @@ void MeshBatcher::AssignLooks() {
         std::array<float, 23> values;
         bool operator==(const Look&) const = default;
     };
+
     struct LookHash {
         std::size_t operator()(const Look& look) const {
             std::size_t hash = 0;
@@ -333,6 +334,7 @@ void MeshBatcher::AssignLooks() {
             return hash;
         }
     };
+
     std::unordered_map<Look, std::uint32_t, LookHash> looks;
     for (DrawCommand& c : m_state.commands) {
         const Look look{c.textures,
@@ -677,15 +679,17 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* i
             {.width = width, .height = height, .format = TextureFormat::Depth32Float, .renderTarget = true});
     }
     Texture* const depth = into ? into : m_cameraDepth.get();
-    if (!depth || depth->GetWidth() != width || depth->GetHeight() != height)
+    if (!depth || depth->GetWidth() != width || depth->GetHeight() != height) {
         return nullptr;
+    }
     if (!m_cameraDepthPipelines[0]) {
         const auto vertex = m_state.device->CreateShader(Shaders::ShadowVert);
         const auto skinned = m_state.device->CreateShader(Shaders::SkinnedShadowVert);
         const auto opaque = m_state.device->CreateShader(Shaders::ShadowFrag);
         const auto cutout = m_state.device->CreateShader(Shaders::ShadowCutoutFrag);
-        if (!vertex || !skinned || !opaque || !cutout)
+        if (!vertex || !skinned || !opaque || !cutout) {
             return nullptr;
+        }
         for (std::size_t i = 0; i < m_cameraDepthPipelines.size(); ++i) {
             std::vector<VertexBufferLayout> layouts{
                 {.stride = sizeof(MeshVertex),
@@ -705,13 +709,16 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* i
                                                 .depth = DepthState{}});
         }
     }
-    for (const auto& pipeline : m_cameraDepthPipelines)
-        if (!pipeline)
+    for (const auto& pipeline : m_cameraDepthPipelines) {
+        if (!pipeline) {
             return nullptr;
+        }
+    }
     m_cameraDepthOrder.clear();
     for (std::size_t i = 0; i < m_state.commands.size(); ++i) {
-        if (m_state.commands[i].visible && m_state.commands[i].alphaMode != AlphaMode::Transparent)
+        if (m_state.commands[i].visible && m_state.commands[i].alphaMode != AlphaMode::Transparent) {
             m_cameraDepthOrder.push_back(static_cast<std::uint32_t>(i));
+        }
     }
     if (!m_cameraDepthOrder.empty()) {
         const auto bytes = static_cast<std::uint32_t>(m_cameraDepthOrder.size() * sizeof(std::uint32_t));
@@ -726,12 +733,14 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* i
     if (!m_cameraDepthOrder.empty()) {
         pass.BindVertexStorageBuffer(0, *m_state.instances);
         pass.BindVertexStorageBuffer(1, *m_cameraDepthIndices);
+
         // The view, and its planes, which batches of render worlds are culled against in the shader.
         struct {
             Matrix4 viewProjection;
             std::array<Vector4, 6> cullPlanes;
             Vector4 lodView;
         } view{m_state.viewProjection, Frustum(m_state.viewProjection).GetPlanes(), GetLodView(m_state.camera)};
+
         pass.PushVertexUniforms(0, view);
         const Pipeline* boundPipeline = nullptr;
         const Mesh* boundMesh = nullptr;

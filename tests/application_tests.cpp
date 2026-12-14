@@ -66,6 +66,7 @@ public:
 
 protected:
     void OnStart() override { m_calls.push_back(m_label + ".start"); }
+
     void OnDestroy() override { m_calls.push_back(m_label + ".destroy"); }
 
 private:
@@ -84,7 +85,9 @@ protected:
         CHECK(Spot::Application::Get().GetScene() == this);
         CreateEntity().AddComponent<LoggingComponent>(m_calls, m_label);
     }
+
     void OnUnload() override { m_calls.push_back(m_label + ".unload"); }
+
     void OnUpdate(float /*deltaTime*/) override { m_calls.push_back(m_label + ".update"); }
 
 private:
@@ -125,7 +128,9 @@ class RetainedComponent final : public Spot::Component {
 public:
     int starts = 0;
     int updates = 0;
+
     void OnStart() override { ++starts; }
+
     void OnUpdate(float) override { ++updates; }
 };
 
@@ -138,6 +143,7 @@ public:
 
 protected:
     void OnStart() override { LoadScene<Spot::Scene>(); }
+
     void OnUpdate(float) override {
         if (++m_frame == 1) {
             auto& parent = GetScene()->CreateEntity("Temporary");
@@ -212,12 +218,16 @@ public:
 
 protected:
     void OnStart() override { m_calls.push_back(m_label + ".start"); }
+
     void OnStop() override { m_calls.push_back(m_label + ".stop"); }
+
     bool OnEvent(const Spot::Event& event) override {
-        if (event.Is<Spot::KeyPressedEvent>())
+        if (event.Is<Spot::KeyPressedEvent>()) {
             m_calls.push_back(m_label + ".event");
+        }
         return m_consumes && event.Is<Spot::KeyPressedEvent>();
     }
+
     void OnUpdate(float) override { m_calls.push_back(m_label + ".update"); }
 
 private:
@@ -229,6 +239,7 @@ private:
 class FirstModule final : public RecordingModule {
     using RecordingModule::RecordingModule;
 };
+
 class SecondModule final : public RecordingModule {
     using RecordingModule::RecordingModule;
 };
@@ -239,12 +250,14 @@ public:
 
 protected:
     void OnStart() override { m_calls.emplace_back("app.start"); }
+
     void OnUpdate(float) override {
         m_calls.emplace_back("app.update");
         DispatchEvent(Spot::Event(Spot::KeyPressedEvent{.key = Spot::Key::A, .repeat = false}));
         m_calls.emplace_back(GetInputState().IsKeyDown(Spot::Key::A) ? "key.down" : "key.up");
         Quit();
     }
+
     void OnStop() override { m_calls.emplace_back("app.stop"); }
 
 private:
@@ -314,12 +327,16 @@ TEST_CASE("Asynchronous scene loads keep frames running and support preparation 
     Spot::Detail::EncodeScene(writer, R"({"format":"spot-scene","version":2,"entities":[]})");
     REQUIRE(Spot::Detail::WriteAssetFile(Spot::Detail::GetImportedAssetPath(directory.GetPath(), id),
                                          Spot::AssetType::Scene, writer.GetData()));
+
     class AsyncApplication final : public Spot::Application {
     public:
-        AsyncApplication(Spot::ApplicationConfig config, Spot::AssetId sceneId) : Application(std::move(config)), id(sceneId) {}
+        AsyncApplication(Spot::ApplicationConfig config, Spot::AssetId sceneId)
+            : Application(std::move(config)), id(sceneId) {}
+
         Spot::AssetId id;
         int frames = 0;
         bool reject = false, cancel = false, prepared = false, completed = false, result = false;
+
         void OnStart() override {
             LoadSceneAsync(
                 id,
@@ -339,6 +356,7 @@ TEST_CASE("Asynchronous scene loads keep frames running and support preparation 
                     Quit();
                 });
         }
+
         void OnUpdate(float) override {
             ++frames;
             if (cancel && frames == 1) {
@@ -349,6 +367,7 @@ TEST_CASE("Asynchronous scene loads keep frames running and support preparation 
             }
         }
     };
+
     auto config = MakeConfig();
     config.window.headless = true;
     config.assets.importDirectory = directory.GetPath();
@@ -419,6 +438,7 @@ public:
     int resizes = 0;
 
     void OnUpdate(float /*deltaTime*/) override { ++updates; }
+
     void OnEvent(const Spot::Event& event) override {
         keys += event.Is<Spot::KeyPressedEvent>() ? 1 : 0;
         resizes += event.Is<Spot::WindowResizeEvent>() ? 1 : 0;
@@ -714,20 +734,27 @@ TEST_CASE("Applications load the player's rebinds from the user data folder", "[
 TEST_CASE("Scene changes from lifecycle hooks wait until the following frame", "[application]") {
     struct RedirectScene final : Spot::Scene {
         explicit RedirectScene(int& updateCount) : updates(updateCount) {}
+
         int& updates;
+
         void OnLoad() override {
             // The second queued request supersedes the first.
             Spot::Application::Get().LoadScene<Spot::Scene>();
             Spot::Application::Get().LoadScene(nullptr);
             CHECK(Spot::Application::Get().GetScene() == this);
         }
+
         void OnUpdate(float) override { ++updates; }
     };
+
     struct App final : Spot::Application {
         explicit App(int& updateCount) : Application(MakeConfig()), updates(updateCount) {}
+
         int& updates;
         int frames = 0;
+
         void OnStart() override { LoadScene<RedirectScene>(updates); }
+
         void OnUpdate(float) override {
             if (++frames == 1) {
                 CHECK(GetScene());
@@ -737,6 +764,7 @@ TEST_CASE("Scene changes from lifecycle hooks wait until the following frame", "
             }
         }
     };
+
     int updates = 0;
     App app(updates);
     CHECK(app.Run() == EXIT_SUCCESS);

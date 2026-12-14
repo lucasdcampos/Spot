@@ -40,6 +40,7 @@ void Transform::SetWorldOverride(const Matrix4& matrix) {
     m_hasWorldOverride = true;
     MarkWorldDirty();
 }
+
 void Transform::ClearWorldOverride() {
     if (m_hasWorldOverride) {
         m_hasWorldOverride = false;

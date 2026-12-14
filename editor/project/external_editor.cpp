@@ -7,8 +7,9 @@ namespace Spot::Editor {
 namespace {
 
 void ReplaceAll(std::string& text, std::string_view from, std::string_view to) {
-    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+    for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
         text.replace(at, from.size(), to);
+    }
 }
 
 } // namespace
@@ -24,8 +25,9 @@ std::vector<std::string> MakeExternalEditorCommand(std::string_view command, con
             quoted = !quoted;
             started = true;
         } else if ((c == ' ' || c == '\t') && !quoted) {
-            if (started)
+            if (started) {
                 words.push_back(std::move(word));
+            }
             word.clear();
             started = false;
         } else {
@@ -33,10 +35,12 @@ std::vector<std::string> MakeExternalEditorCommand(std::string_view command, con
             started = true;
         }
     }
-    if (started)
+    if (started) {
         words.push_back(std::move(word));
-    if (words.empty())
+    }
+    if (words.empty()) {
         return words;
+    }
 
     const std::string folder = PathToUtf8(project);
     const std::string target = file.empty() ? folder : PathToUtf8(file);
@@ -47,8 +51,9 @@ std::vector<std::string> MakeExternalEditorCommand(std::string_view command, con
         ReplaceAll(argument, "{file}", target);
         ReplaceAll(argument, "{line}", std::to_string(line == 0 ? 1 : line));
     }
-    if (!placed)
+    if (!placed) {
         words.push_back(target);
+    }
     return words;
 }
 
@@ -56,8 +61,9 @@ bool OpenInExternalEditor(std::string_view command, const Project& project, cons
                           std::size_t line) {
     WriteLuauTooling(project);
     const std::vector<std::string> arguments = MakeExternalEditorCommand(command, project.GetDirectory(), file, line);
-    if (arguments.empty())
+    if (arguments.empty()) {
         return Shell::Open(file.empty() ? project.GetDirectory() : file);
+    }
     GetEditorLogger().Info("Opening '{}' with '{}'", PathToUtf8(file.empty() ? project.GetDirectory() : file),
                            arguments.front());
     return Process::Launch(arguments, project.GetDirectory());

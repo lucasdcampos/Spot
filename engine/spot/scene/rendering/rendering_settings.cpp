@@ -4,8 +4,8 @@
 #include "spot/scene/rendering/scene_renderer.h"
 
 #include <algorithm>
-#include <cmath>
 #include <array>
+#include <cmath>
 
 namespace Spot {
 

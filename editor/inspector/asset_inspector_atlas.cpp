@@ -7,17 +7,22 @@ namespace Spot::Editor {
 namespace {
 bool WriteAtlas(EditorProject& project, AssetId id, const std::string& text) {
     const auto* info = project.GetAssetDatabase().Find(id);
-    if (!info || info->type != AssetType::SpriteAtlas || !SpriteAtlas::LoadFromString(text, &project.GetAssets()))
+    if (!info || info->type != AssetType::SpriteAtlas || !SpriteAtlas::LoadFromString(text, &project.GetAssets())) {
         return false;
+    }
     return WriteFileText(project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path), text) &&
            project.Reimport(id);
 }
+
 class EditAtlasCommand final : public Command {
 public:
     EditAtlasCommand(EditorProject& project, AssetId id, std::string before, std::string after)
         : m_project(project), m_id(id), m_before(std::move(before)), m_after(std::move(after)) {}
+
     std::string GetName() const override { return "Edit Sprite Atlas"; }
+
     bool Execute() override { return m_before != m_after && WriteAtlas(m_project, m_id, m_after); }
+
     void Undo() override { WriteAtlas(m_project, m_id, m_before); }
 
 private:
@@ -26,6 +31,7 @@ private:
     std::string m_before, m_after;
 };
 } // namespace
+
 void AssetInspector::DrawAtlas(EditorProject& project, const AssetInfo& info) {
     if (!m_atlas) {
         ImGui::TextDisabled("The atlas could not be loaded.");
@@ -35,17 +41,20 @@ void AssetInspector::DrawAtlas(EditorProject& project, const AssetInfo& info) {
         InspectorBackend backend({.project = &project, .root = ""});
         Archive archive(backend);
         m_atlas->Serialize(archive);
-        for (const auto& field : backend.GetFieldRects())
+        for (const auto& field : backend.GetFieldRects()) {
             m_rects[field.pointer] = {field.min, field.max};
+        }
         Widgets::EndProperties();
     }
     const bool changed = m_atlas->SaveToString() != m_atlasText;
     const bool valid = m_atlas->IsValid();
-    if (!valid)
+    if (!valid) {
         ImGui::TextWrapped("Choose a texture, valid pixel rectangles, unique names and positive frame durations.");
+    }
     ImGui::BeginDisabled(!changed);
-    if (ImGui::Button("Revert atlas"))
+    if (ImGui::Button("Revert atlas")) {
         m_atlas = SpriteAtlas::LoadFromString(m_atlasText, &project.GetAssets());
+    }
     Record("Atlas/Revert");
     ImGui::SameLine();
     ImGui::BeginDisabled(!valid);

@@ -62,7 +62,9 @@ struct HierarchyFixture {
     }
 
     void Click(ImVec2 point, ImGuiKeyChord modifiers = 0) { imgui.Click(point, modifiers); }
+
     void Press(ImGuiKeyChord chord) { imgui.Press(chord); }
+
     void Drag(ImVec2 from, ImVec2 to) { imgui.Drag(from, to); }
 
     std::vector<std::string> RootNames() {

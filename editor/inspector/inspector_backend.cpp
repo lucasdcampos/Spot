@@ -559,8 +559,9 @@ void InspectorBackend::CurveField(std::string_view name, Curve& value, const Fie
         const auto keys = value.GetKeys();
         const float start = keys.empty() ? 0 : keys.front().time;
         const float end = keys.empty() ? 1 : keys.back().time;
-        for (std::size_t i = 0; i < samples.size(); ++i)
+        for (std::size_t i = 0; i < samples.size(); ++i) {
             samples[i] = value.Evaluate(Lerp(start, end, static_cast<float>(i) / 63));
+        }
         ImGui::PlotLines("##curve", samples.data(), static_cast<int>(samples.size()), 0, nullptr, FLT_MAX, FLT_MAX,
                          {0, 48});
         EndRow();
@@ -574,6 +575,7 @@ void InspectorBackend::CurveField(std::string_view name, Curve& value, const Fie
         MarkChanged(GetPointer(name));
     }
 }
+
 void InspectorBackend::GradientField(std::string_view name, Gradient& value, const FieldOptions& options) {
     std::string pointer;
     if (BeginRow(name, options, pointer)) {

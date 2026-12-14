@@ -394,11 +394,13 @@ std::shared_ptr<const AnimationClip> BindAnimationClip(const std::shared_ptr<con
     if (clip->rig.empty()) {
         return clip;
     }
+
     struct Binding {
         std::weak_ptr<const AnimationClip> clip;
         std::weak_ptr<const Skeleton> skeleton;
         std::weak_ptr<const AnimationClip> bound;
     };
+
     static std::mutex mutex;
     static std::vector<Binding> bindings;
 

@@ -57,12 +57,15 @@ struct PrefabProject {
     }
 
     std::filesystem::path GetFile() const { return temp.GetPath() / "assets" / "Prop.prefab"; }
+
     Spot::Entity& GetRoot() const { return *source.GetEntity(rootId); }
+
     Spot::Entity& Instantiate(Spot::Scene& scene) const {
         auto* root = scene.Instantiate(assets->Load<Spot::Prefab>(assetId), {.assets = assets.get()});
         REQUIRE(root);
         return *root;
     }
+
     void Reimport() {
         REQUIRE(source.SaveToFile(GetFile()));
         REQUIRE(database->Refresh() == 1);

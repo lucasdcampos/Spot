@@ -87,14 +87,17 @@ TaskId Component::StartCoroutine(Task task) {
 bool Component::CancelCoroutine(TaskId id) {
     return m_tasks && m_tasks->Cancel(id);
 }
+
 void Component::CancelCoroutines() {
     if (m_tasks) {
         m_tasks->CancelAll();
     }
 }
+
 bool Component::IsCoroutineRunning(TaskId id) const {
     return m_tasks && m_tasks->IsRunning(id);
 }
+
 void Component::UpdateCoroutines(float deltaTime) {
     if (m_tasks && m_active) {
         InvokeHook("Coroutine",

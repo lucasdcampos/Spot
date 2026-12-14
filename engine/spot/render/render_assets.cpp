@@ -24,6 +24,7 @@ std::vector<AssetId> MaterialReferences(const MaterialSource& material) {
     return {material.baseColorTexture, material.metallicRoughnessTexture, material.normalTexture,
             material.occlusionTexture, material.emissiveTexture};
 }
+
 std::vector<AssetId> ModelReferences(const std::vector<Detail::ModelFileNode>& nodes) {
     std::vector<AssetId> ids;
     for (const auto& node : nodes) {
@@ -34,17 +35,21 @@ std::vector<AssetId> ModelReferences(const std::vector<Detail::ModelFileNode>& n
     }
     return ids;
 }
+
 // The assets made on the graphics device.
 void RegisterDrawnAssets(AssetManager& assets, GraphicsDevice& device) {
     assets.RegisterLoader(AssetType::Mesh,
                           MakeAssetLoader<MeshData>(
                               [](AssetId id, std::span<const std::byte> data) -> std::optional<MeshData> {
-                                  if (id == BuiltInAssets::CubeMesh)
+                                  if (id == BuiltInAssets::CubeMesh) {
                                       return PrimitiveMeshes::CreateCube();
-                                  if (id == BuiltInAssets::SphereMesh)
+                                  }
+                                  if (id == BuiltInAssets::SphereMesh) {
                                       return PrimitiveMeshes::CreateSphere();
-                                  if (id == BuiltInAssets::PlaneMesh)
+                                  }
+                                  if (id == BuiltInAssets::PlaneMesh) {
                                       return PrimitiveMeshes::CreatePlane();
+                                  }
                                   return Detail::DecodeMesh(data);
                               },
                               [&device](AssetManager&, AssetId, MeshData& mesh) -> std::shared_ptr<const void> {
@@ -65,6 +70,7 @@ void RegisterDrawnAssets(AssetManager& assets, GraphicsDevice& device) {
                               }));
 }
 } // namespace
+
 void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
     // Without a device nothing draws, as on a dedicated server: meshes and fonts are not even read. Physics reads the
     // triangles of meshes apart, with AssetManager::LoadMeshData().
@@ -149,8 +155,9 @@ void RegisterRenderAssets(AssetManager& assets, GraphicsDevice* device) {
         }
         for (const auto& node : model.GetNodes()) {
             ids.push_back(node.skeleton.GetId());
-            for (const auto& clip : node.animations)
+            for (const auto& clip : node.animations) {
                 ids.push_back(clip.GetId());
+            }
         }
         return ids;
     };

@@ -82,6 +82,7 @@ std::optional<FontAtlas> FontAtlas::Create(std::span<const std::byte> fontData, 
         int y = 0;
         std::vector<unsigned char> pixels = {};
     };
+
     std::vector<Raster> rasters;
     for (const auto range : Ranges) {
         for (char32_t codePoint = range.first; codePoint <= range.last; ++codePoint) {
@@ -115,8 +116,9 @@ std::optional<FontAtlas> FontAtlas::Create(std::span<const std::byte> fontData, 
         int rowHeight = 0;
         bool fits = true;
         for (auto& raster : rasters) {
-            if (raster.pixels.empty())
+            if (raster.pixels.empty()) {
                 continue;
+            }
             if (x + raster.width + 1 > size) {
                 x = 1;
                 y += rowHeight + 1;
@@ -131,8 +133,9 @@ std::optional<FontAtlas> FontAtlas::Create(std::span<const std::byte> fontData, 
             x += raster.width + 1;
             rowHeight = std::max(rowHeight, raster.height);
         }
-        if (fits)
+        if (fits) {
             break;
+        }
     }
     const float atlasSize = static_cast<float>(size);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(size) * size * 4, 0);

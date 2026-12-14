@@ -20,6 +20,7 @@ struct CleanProfiler {
         Profiler::SetEnabled(true);
         Profiler::Clear();
     }
+
     ~CleanProfiler() {
         Profiler::SetEnabled(true);
         Profiler::Clear();

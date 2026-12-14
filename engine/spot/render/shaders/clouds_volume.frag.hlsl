@@ -51,8 +51,10 @@ static const float Extinction = 0.06;
 // Sheets are carved less than heaps, which are all billows.
 static const float MacroSwellScale = 0.3;
 static const float MacroSwellDepth = 0.4;
+// How far the swells lift and lower the underside of a cloud, as a share of the layer's height.
+static const float BaseRagged = 0.1;
 static const float MesoScale = 1.1;
-static const float MesoBaseDepth = 0.2;
+static const float MesoBaseDepth = 0.32;
 static const float MesoTopDepth = 0.7;
 static const float MesoThinning = 0.65;
 static const float MicroScale = 4.3;
@@ -93,31 +95,40 @@ float3 GetVolumePoint(float2 position, float altitude, float rise) {
 // clouds cover there and how heaped they are; the layer's shapes, read as large formations and single clouds, where
 // they are, and the deeper inside one, the higher a heap rises from its flat base, while sheets stay low; the swells
 // raise some parts into towers and hollow others out. Also gives how far up its own height the point is.
-float GetMacroDensity(float2 position, float altitude, float lod, inout CloudWeather weather,
+float GetMacroDensity(float2 position, float altitude, float lod, inout CloudWeather weather, bool fine,
                       out float upper) {
     upper = 0.0;
     const float height = (altitude - layer.y) / (layer.z - layer.y);
     if (height <= 0.0 || height >= 1.0) {
         return 0.0;
     }
-    const float column = GetCloudColumn(cloudNoise, cloudSampler, position / cloudMotion.z, weather, volume.w, lod);
+    const float2 uv = position / cloudMotion.z;
+    const float column = GetCloudColumn(cloudNoise, cloudSampler, uv, weather, volume.w, lod);
     if (column <= 0.0) {
         return 0.0;
     }
-    // The swells are a third of a wave across a cloud, so a pixel never spans one: they are always there.
+    // Each cloud has its own base and height, so the point is measured from its underside, not from the layer's.
+    // What only shades takes the cloud the point was marched in for its own, and leaves out its lumps.
+    const CloudExtent extent = GetCloudExtent(cloudNoise, cloudSampler, uv, column, weather, lod, fine, true);
+    // The swells are a third of a wave across a cloud, so a pixel never spans one: they are always there. They also
+    // lift and lower the underside, so it is not a plane.
     const float swell =
         volumeNoise.SampleLevel(volumeSampler, GetVolumePoint(position, altitude, 0.0) * MacroSwellScale, 0.0).b;
-    const float top = GetCloudTop(column, weather.kind, weather.local) * lerp(0.6, 1.2, swell);
-    upper = saturate(height / max(top, 1e-3));
+    const float rise = height - extent.bottom + (swell - 0.5) * BaseRagged;
+    if (rise <= 0.0) {
+        return 0.0;
+    }
+    const float top = (extent.top - extent.bottom) * lerp(0.6, 1.2, swell);
+    upper = saturate(rise / max(top, 1e-3));
     // Heaps sit on a flat base that sets in within a few meters and round off toward their tops; sheets have softer
     // bases and flatter tops.
-    const float base = smoothstep(0.0, lerp(0.04, 0.012, weather.kind), height);
+    const float base = smoothstep(0.0, lerp(0.04, 0.012, weather.kind), rise);
     const float rounding = lerp(0.6, 0.3, weather.kind);
     // An overcast sky is one sheet, as dense in its thin parts as nearly in its thick ones, which nothing carves
     // through.
     const float overcast = pow(weather.local, 4.0);
     const float filled = lerp(column, 0.4 + 0.6 * column, overcast);
-    const float density = filled * base * (1.0 - smoothstep(top * rounding, top, height));
+    const float density = filled * base * (1.0 - smoothstep(top * rounding, top, rise));
     return Erode(density, (1.0 - swell) * MacroSwellDepth * lerp(0.5, 1.0, weather.kind) * (1.0 - 0.8 * overcast));
 }
 
@@ -150,10 +161,9 @@ float ApplyMicrostructure(float density, float2 position, float altitude, float4
 // the clouds a pixel spans there. The wind carries the upper parts of the layer farther, so what is at a point is found
 // upwind of it by its height. What only shades leaves out the microstructure, which would not change its shade.
 float GetCloudDensity(float2 position, float altitude, float lod, float footprint, inout CloudWeather weather,
-                      bool fine) {
+                      bool fine, out float upper) {
     position -= layers.zw * ((altitude - layer.y) * Shear / cloudShape.w);
-    float upper;
-    float density = GetMacroDensity(position, altitude, lod, weather, upper);
+    float density = GetMacroDensity(position, altitude, lod, weather, fine, upper);
     if (density <= 0.0) {
         return 0.0;
     }
@@ -226,7 +236,8 @@ float4 main(Input input) : SV_Target0 {
         // The clouds a pixel spans there, which picks the noise's mip level and fades the billows out.
         const float footprint = distance * spread / size;
         const float lod = log2(max(footprint * cloudMotion.w, 1.0));
-        const float density = GetCloudDensity(position, altitude, lod, footprint, weather, true);
+        float height;
+        const float density = GetCloudDensity(position, altitude, lod, footprint, weather, true, height);
         if (density <= 0.0) {
             continue;
         }
@@ -236,8 +247,9 @@ float4 main(Input input) : SV_Target0 {
         for (int j = 1; j <= LIGHT_STEPS; ++j) {
             const float farther = reach * (j * j) / (LIGHT_STEPS * LIGHT_STEPS);
             const float middle = (previous + farther) * 0.5;
+            float lit;
             lightDepth += GetCloudDensity(position + toLight.xz * middle / size, altitude + toLight.y * middle,
-                                          lod + 1.0, footprint * 2.0, weather, false) *
+                                          lod + 1.0, footprint * 2.0, weather, false, lit) *
                           (farther - previous);
             previous = farther;
         }
@@ -247,8 +259,8 @@ float4 main(Input input) : SV_Target0 {
         // toward the camera yet ("powder", Schneider 2015).
         const float folds = 1.0 - exp(-2.0 * (lightDepth + sigma * 60.0));
         const float powder = lerp(1.0, folds, 0.6 * saturate(0.5 - 0.5 * cosAngle));
-        const float height = saturate((altitude - layer.y) / (layer.z - layer.y));
-        // The sky lights their tops, and the ground, more faintly, their bases, which the cloud above shades a little;
+        // The sky lights their tops, and the ground, more faintly, their bases (each cloud's own, as they stand at
+        // different heights), which the cloud above shades a little;
         // dense pockets let less of it in than thin ones. Sunlight scattered about the clouds adds to it, so no side
         // of a cloud by day is black.
         const float3 ambient =

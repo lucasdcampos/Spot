@@ -402,10 +402,12 @@ void ProbeRenderer::FinishVolumeFace(std::uint32_t probe, std::uint32_t face, co
     const Vector3 spacing = GetSpacing(*m_volume);
     const float longest = 1.5f * Length(spacing);
     constexpr auto Size = static_cast<float>(VolumeCaptureSize);
+
     struct {
         Matrix4 inverseProjection;
         Vector4 params;
     } uniforms{Inverse(faceCamera.GetProjection({Size, Size})), {Size, std::max(longest, 0.01f), 0.0f, 0.0f}};
+
     auto pass = context.BeginRenderPass({.target = m_irradiance.get()});
     pass.SetViewport({.x = static_cast<float>(9 + face),
                       .y = static_cast<float>(VolumeFirstRow + probe),

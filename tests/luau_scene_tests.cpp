@@ -13,15 +13,19 @@ class Health final : public Spot::Component {
 public:
     int value = 100;
     int calls = 0;
+
     int GetRemaining() const { return value; }
+
     int Damage(int amount) {
-        if (amount < 0)
+        if (amount < 0) {
             throw std::runtime_error("Damage cannot be negative");
+        }
         ++calls;
         value -= amount;
         return value;
     }
 };
+
 struct HealthRegistration {
     HealthRegistration() {
         Spot::RegisterComponent<Health>("Health");
@@ -29,23 +33,28 @@ struct HealthRegistration {
             .Field("value", &Health::value)
             .Property("guarded", &Health::GetRemaining,
                       [](Health& health, int value) {
-                          if (value < 0)
+                          if (value < 0) {
                               throw std::runtime_error("Health cannot be negative");
+                          }
                           health.value = value;
                       })
             .ReadOnly("calls", [](const Health& health) { return health.calls; })
             .Method("GetRemaining", &Health::GetRemaining)
             .Method("Damage", &Health::Damage);
     }
+
     ~HealthRegistration() { Spot::UnregisterComponent("Health"); }
 };
+
 struct Log {
     std::shared_ptr<Spot::Tests::CaptureSink> sink = std::make_shared<Spot::Tests::CaptureSink>();
     Spot::Tests::ScopedSinks sinks{{sink}};
+
     bool Contains(std::string_view text) const {
         for (const auto& record : sink->GetRecords()) {
-            if (record.message.find(text) != std::string::npos)
+            if (record.message.find(text) != std::string::npos) {
                 return true;
+            }
         }
         return false;
     }
@@ -267,10 +276,13 @@ TEST_CASE("Luau component binding errors reject invalid values without mutation"
 
 TEST_CASE("Luau uses captured input state and frame transitions", "[luau][scene]") {
     Spot::InputState state;
+
     struct RestoreInput {
         Spot::InputState* previous = Spot::Input::GetState();
+
         ~RestoreInput() { Spot::Input::SetState(previous); }
     } restore;
+
     Spot::Input::SetState(&state);
     Spot::Scene scene;
     auto& entity = scene.CreateEntity();
@@ -358,8 +370,9 @@ TEST_CASE("Luau subscribes to events, calls other scripts and receives physics h
             spot.Component.enabled = false
         end
     )";
-    for (int i = 0; i < 120; ++i)
+    for (int i = 0; i < 120; ++i) {
         scene.Update(Spot::Scene::DefaultFixedTimeStep);
+    }
     REQUIRE_FALSE(listenerScript.IsFaulted());
     REQUIRE_FALSE(emitterScript.IsFaulted());
     CHECK(log.Contains("from Emitter"));
@@ -390,8 +403,9 @@ TEST_CASE("Luau component coroutines yield engine waits", "[luau][scene][corouti
             end)
         end
     )";
-    for (int i = 0; i < 40; ++i)
+    for (int i = 0; i < 40; ++i) {
         scene.Update(Spot::Scene::DefaultFixedTimeStep);
+    }
     REQUIRE_FALSE(script.IsFaulted());
     CHECK(log.Contains("luau coroutine start frames seconds"));
 }

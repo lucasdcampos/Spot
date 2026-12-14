@@ -146,21 +146,25 @@ void PhysicsWorld::SendContact(const Touching::Contact& contact, Detail::Contact
         const TriggerContact forSecond{.other = pair.first, .isTrigger = !pair.firstIsTrigger};
         if (phase == Detail::ContactPhase::Enter) {
             notify(pair.first, "OnTriggerEnter", [&](Component& c) {
-                if (auto* listener = dynamic_cast<TriggerListener*>(&c))
+                if (auto* listener = dynamic_cast<TriggerListener*>(&c)) {
                     listener->OnTriggerEnter(forFirst);
+                }
             });
             notify(pair.second, "OnTriggerEnter", [&](Component& c) {
-                if (auto* listener = dynamic_cast<TriggerListener*>(&c))
+                if (auto* listener = dynamic_cast<TriggerListener*>(&c)) {
                     listener->OnTriggerEnter(forSecond);
+                }
             });
         } else if (phase == Detail::ContactPhase::Exit) {
             notify(pair.first, "OnTriggerExit", [&](Component& c) {
-                if (auto* listener = dynamic_cast<TriggerListener*>(&c))
+                if (auto* listener = dynamic_cast<TriggerListener*>(&c)) {
                     listener->OnTriggerExit(forFirst);
+                }
             });
             notify(pair.second, "OnTriggerExit", [&](Component& c) {
-                if (auto* listener = dynamic_cast<TriggerListener*>(&c))
+                if (auto* listener = dynamic_cast<TriggerListener*>(&c)) {
                     listener->OnTriggerExit(forSecond);
+                }
             });
         }
         return;
@@ -169,20 +173,23 @@ void PhysicsWorld::SendContact(const Touching::Contact& contact, Detail::Contact
         switch (phase) {
         case Detail::ContactPhase::Enter:
             notify(id, "OnCollisionEnter", [&](Component& c) {
-                if (auto* listener = dynamic_cast<CollisionListener*>(&c))
+                if (auto* listener = dynamic_cast<CollisionListener*>(&c)) {
                     listener->OnCollisionEnter(seen);
+                }
             });
             break;
         case Detail::ContactPhase::Stay:
             notify(id, "OnCollisionStay", [&](Component& c) {
-                if (auto* listener = dynamic_cast<CollisionListener*>(&c))
+                if (auto* listener = dynamic_cast<CollisionListener*>(&c)) {
                     listener->OnCollisionStay(seen);
+                }
             });
             break;
         case Detail::ContactPhase::Exit:
             notify(id, "OnCollisionExit", [&](Component& c) {
-                if (auto* listener = dynamic_cast<CollisionListener*>(&c))
+                if (auto* listener = dynamic_cast<CollisionListener*>(&c)) {
                     listener->OnCollisionExit(seen);
+                }
             });
             break;
         }

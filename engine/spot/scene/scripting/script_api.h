@@ -45,8 +45,9 @@ inline constexpr std::array<std::string_view, 3> ValueConstructors{"Vector2", "V
 
 constexpr bool IsValueConstructor(std::string_view name) {
     for (const auto constructor : ValueConstructors) {
-        if (constructor == name)
+        if (constructor == name) {
             return true;
+        }
     }
     return false;
 }
@@ -301,8 +302,9 @@ inline constexpr std::array Types{
 
 constexpr const Type* FindType(std::string_view name) {
     for (const auto& type : Types) {
-        if (type.name == name)
+        if (type.name == name) {
             return &type;
+        }
     }
     return nullptr;
 }
@@ -310,8 +312,9 @@ constexpr const Type* FindType(std::string_view name) {
 constexpr const Member* FindMember(std::string_view type, std::string_view name, MemberKind kind) {
     if (const Type* found = FindType(type)) {
         for (const auto& member : found->members) {
-            if (member.name == name && member.kind == kind)
+            if (member.name == name && member.kind == kind) {
                 return &member;
+            }
         }
     }
     return nullptr;

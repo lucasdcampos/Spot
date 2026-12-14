@@ -19,14 +19,17 @@ constexpr float Step = Spot::Scene::DefaultFixedTimeStep;
 struct Log {
     std::shared_ptr<Spot::Tests::CaptureSink> sink = std::make_shared<Spot::Tests::CaptureSink>();
     Spot::Tests::ScopedSinks sinks{{sink}};
+
     std::vector<std::string> Messages() const {
         std::vector<std::string> messages;
         for (const auto& record : sink->GetRecords()) {
-            if (record.loggerName == "Luau")
+            if (record.loggerName == "Luau") {
                 messages.push_back(record.message);
+            }
         }
         return messages;
     }
+
     bool Contains(std::string_view text) const {
         return std::ranges::any_of(sink->GetRecords(),
                                    [&](const auto& record) { return record.message.find(text) != std::string::npos; });
@@ -116,8 +119,9 @@ TEST_CASE("Luau script profiling collects functions of running components", "[lu
     scene.Update(Step);
     CHECK(Spot::GetScriptProfile().empty());
     Spot::SetScriptProfiling(true);
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
         scene.Update(Step);
+    }
     Spot::SetScriptProfiling(false);
     const auto profile = Spot::GetScriptProfile();
     const auto advance = std::ranges::find(profile, "Advance", &Spot::ScriptFunctionProfile::name);
@@ -158,8 +162,9 @@ TEST_CASE("Luau components swap in new code while keeping their globals", "[luau
         function OnStart() target = spot.entity end
         function OnUpdate(deltaTime) count += 1; private += 1 end
     )");
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
         scene.Update(Step);
+    }
     REQUIRE_FALSE(script.IsFaulted());
 
     script.script = source(R"(

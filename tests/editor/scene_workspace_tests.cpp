@@ -108,21 +108,27 @@ struct PrefabWorkspaceFixture : WorkspaceFixture {
     }
 
     Spot::Editor::EditorProject& Project() { return *context->GetProject(); }
+
     Spot::Entity& Source() { return *sourceDocument->GetScene().GetRootEntities().front(); }
+
     Spot::Entity& First() { return *first->GetScene().GetEntity(firstRoot); }
+
     Spot::Entity& Second() { return *second->GetScene().GetEntity(secondRoot); }
+
     Spot::Entity& Instantiate(Spot::Editor::SceneDocument& document, Spot::AssetId asset) {
         auto* root = document.GetScene().Instantiate(Project().GetAssets().Load<Spot::Prefab>(asset),
                                                      {.assets = &Project().GetAssets()});
         REQUIRE(root);
         return *root;
     }
+
     Spot::PointLight& Light(Spot::Entity& entity) {
         const auto lights = entity.GetComponents<Spot::PointLight>();
         const auto found = std::ranges::find(lights, lightId, &Spot::Component::GetId);
         REQUIRE(found != lights.end());
         return **found;
     }
+
     void SaveSource() { workspace->Save(*sourceDocument); }
 };
 
@@ -651,6 +657,7 @@ TEST_CASE("The gizmo of a docked view still moves the selection after the scene 
     private:
         std::function<void(Spot::Editor::PlayHost&)> m_frame;
     };
+
     PlayApplication application([&](Spot::Editor::PlayHost& app) {
         fixture.workspace->Play(app);
         fixture.imgui.Frame();
@@ -830,6 +837,7 @@ TEST_CASE("Views show their scene again as soon as it stops playing", "[editor][
     private:
         std::function<void(Spot::Editor::PlayHost&)> m_frame;
     };
+
     PlayApplication application([&](Spot::Editor::PlayHost& app) {
         fixture.workspace->Play(app);
         fixture.Frame();

@@ -10,10 +10,12 @@ namespace {
 std::string MakeUiTemplate(EntityTemplate kind, bool wrap, AssetId font) {
     Scene scene;
     Entity* root = &scene.CreateEntity(wrap || kind == EntityTemplate::Canvas ? "Canvas" : "UI");
-    if (wrap || kind == EntityTemplate::Canvas)
+    if (wrap || kind == EntityTemplate::Canvas) {
         root->AddComponent<Canvas>();
-    if (kind == EntityTemplate::Canvas)
+    }
+    if (kind == EntityTemplate::Canvas) {
         return scene.SaveToString();
+    }
     const auto templates = GetEntityTemplates();
     const auto found = std::ranges::find(templates, kind, &EntityTemplateInfo::kind);
     Entity& element = wrap ? root->CreateChild(found->name) : *root;
@@ -90,23 +92,30 @@ public:
     CreateUiWidgetCommand(SceneDocument& document, EntityTemplate kind, EntityId parent, bool wrap, AssetId font)
         : SceneCommand(document), m_create(document, "Create UI", MakeUiTemplate(kind, wrap, font), parent),
           m_wrap(wrap) {}
+
     std::string GetName() const override { return "Create UI"; }
+
     bool Execute() override {
-        if (!m_create.Execute())
+        if (!m_create.Execute()) {
             return false;
+        }
         const auto roots = m_create.GetCreated();
-        if (roots.empty())
+        if (roots.empty()) {
             return false;
+        }
         auto* entity = GetScene().GetEntity(roots.front());
         if (m_wrap) {
             const auto children = entity->GetChildren();
-            if (!children.empty())
+            if (!children.empty()) {
                 entity = children.front();
+            }
         }
         m_selected = entity->GetId();
         return true;
     }
+
     void Undo() override { m_create.Undo(); }
+
     std::optional<std::vector<EntityId>> GetSelectionAfter() const override { return std::vector{m_selected}; }
 
 private:
@@ -119,16 +128,19 @@ private:
 bool IsUiTemplate(EntityTemplate kind) {
     return kind >= EntityTemplate::Canvas && kind <= EntityTemplate::UiLayoutGroup;
 }
+
 bool CreateUiWidget(SceneDocument& document, EntityTemplate kind, EntityId parent) {
     if (kind != EntityTemplate::Canvas && parent == EntityId::Invalid) {
-        if (const auto* canvas = document.GetScene().FindComponent<Canvas>())
+        if (const auto* canvas = document.GetScene().FindComponent<Canvas>()) {
             parent = canvas->GetEntity().GetId();
+        }
     }
     const auto* parentEntity = document.GetScene().GetEntity(parent);
     const bool wrap = kind != EntityTemplate::Canvas && !(parentEntity && parentEntity->GetComponentInParent<Canvas>());
     AssetId font;
-    if (auto* assets = document.GetAssetManager())
+    if (auto* assets = document.GetAssetManager()) {
         font = assets->FindByPath("fonts/FiraSans-Regular.ttf").value_or(AssetId{});
+    }
     return document.Execute(std::make_unique<CreateUiWidgetCommand>(document, kind, parent, wrap, font));
 }
 

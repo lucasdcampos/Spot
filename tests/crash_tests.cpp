@@ -89,6 +89,7 @@ TEST_CASE("Applications keep the log of the run before", "[crash][application]")
     const TempDirectory temp;
     const auto log = temp.GetPath() / "game.log";
     std::ofstream(log, std::ios::binary) << "the last run\n";
+
     class LoggingApplication final : public Spot::Application {
     public:
         explicit LoggingApplication(std::filesystem::path file)
@@ -101,6 +102,7 @@ TEST_CASE("Applications keep the log of the run before", "[crash][application]")
             Quit();
         }
     };
+
     LoggingApplication application(log);
     CHECK(application.Run() == EXIT_SUCCESS);
     CHECK(ReadText(temp.GetPath() / "game.previous.log") == "the last run\n");

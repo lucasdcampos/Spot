@@ -42,7 +42,9 @@ public:
         : m_project(project), m_material(material), m_before(std::move(before)), m_after(std::move(after)) {}
 
     std::string GetName() const override { return "Edit Material"; }
+
     bool Execute() override { return m_before != m_after && WriteMaterial(m_project, m_material, m_after); }
+
     void Undo() override { WriteMaterial(m_project, m_material, m_before); }
 
 private:
@@ -179,8 +181,9 @@ void AssetInspector::Draw(EditorProject& project, AssetId asset) {
         if (shown.type == AssetType::AnimatorController) {
             DrawController(project, shown);
         }
-        if (shown.type == AssetType::SpriteAtlas)
+        if (shown.type == AssetType::SpriteAtlas) {
             DrawAtlas(project, shown);
+        }
         if (shown.type == AssetType::AnimationClip) {
             DrawClip(project, shown);
         }

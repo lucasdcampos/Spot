@@ -49,10 +49,12 @@ struct NestedProject {
     }
 
     std::filesystem::path File(std::string_view name) const { return temp.GetPath() / "assets" / std::string(name); }
+
     std::string Read(std::string_view name) const {
         std::ifstream input(File(name), std::ios::binary);
         return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     }
+
     Spot::AssetId Write(std::string_view name, std::string_view text) {
         std::ofstream(File(name)) << text;
         // Importing fails for prefabs that cannot be flattened, which some tests write.
@@ -63,11 +65,13 @@ struct NestedProject {
         REQUIRE(id);
         return *id;
     }
+
     Spot::Entity& Instantiate(Spot::Scene& scene, Spot::AssetId id, Spot::Entity* parent = nullptr) {
         auto* root = scene.Instantiate(assets->Load<Spot::Prefab>(id), {.parent = parent, .assets = assets.get()});
         REQUIRE(root);
         return *root;
     }
+
     Spot::AssetId Container(Spot::AssetId asset, const std::string& name) {
         Spot::Scene scene;
         auto& root = scene.CreateEntity(name);

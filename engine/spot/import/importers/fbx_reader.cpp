@@ -24,9 +24,11 @@ namespace {
 struct SceneDeleter {
     void operator()(ufbx_scene* scene) const { ufbx_free_scene(scene); }
 };
+
 struct BakeDeleter {
     void operator()(ufbx_baked_anim* bake) const { ufbx_free_baked_anim(bake); }
 };
+
 using ScenePointer = std::unique_ptr<ufbx_scene, SceneDeleter>;
 
 std::string_view ToView(const ufbx_string& text) {

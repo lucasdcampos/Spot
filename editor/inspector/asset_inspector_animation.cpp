@@ -22,12 +22,16 @@ bool WriteController(EditorProject& project, AssetId id, const std::string& text
     }
     return project.Reimport(id);
 }
+
 class EditControllerCommand final : public Command {
 public:
     EditControllerCommand(EditorProject& project, AssetId id, std::string before, std::string after)
         : m_project(project), m_id(id), m_before(std::move(before)), m_after(std::move(after)) {}
+
     std::string GetName() const override { return "Edit Animator Controller"; }
+
     bool Execute() override { return WriteController(m_project, m_id, m_after); }
+
     void Undo() override { WriteController(m_project, m_id, m_before); }
 
 private:
@@ -35,6 +39,7 @@ private:
     AssetId m_id;
     std::string m_before, m_after;
 };
+
 Animator* SelectedAnimator(SceneDocument* document) {
     if (!document) {
         return nullptr;

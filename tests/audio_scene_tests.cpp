@@ -22,6 +22,7 @@ struct ManualAudio {
     Spot::AudioDevice* previous = Spot::Audio::GetDevice();
 
     ManualAudio() { Spot::Audio::SetDevice(&device); }
+
     ~ManualAudio() { Spot::Audio::SetDevice(previous); }
 
     // The last frame of enough mixing for fades and ramps to end.

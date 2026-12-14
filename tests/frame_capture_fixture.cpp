@@ -11,14 +11,18 @@
 namespace {
 unsigned s_count = 0;
 std::string s_path;
+
 void RENDERDOC_CC SetPath(const char* path) {
     s_path = path;
 }
+
 void RENDERDOC_CC Trigger() {
     ++s_count;
 }
+
 void RENDERDOC_CC SetKeys(RENDERDOC_InputButton*, int) {
 }
+
 void RENDERDOC_CC Mask(unsigned, unsigned) {
 }
 } // namespace
@@ -39,6 +43,7 @@ SPOT_CAPTURE_EXPORT int RENDERDOC_CC RENDERDOC_GetAPI(RENDERDOC_Version version,
 SPOT_CAPTURE_EXPORT unsigned SpotGetCaptureCount() {
     return s_count;
 }
+
 SPOT_CAPTURE_EXPORT const char* SpotGetCaptureTemplate() {
     return s_path.c_str();
 }

@@ -9,16 +9,20 @@ void GradientKey::Serialize(Archive& archive) {
     archive.Field("time", time);
     archive.Field("color", color, {.hdr = true});
 }
+
 Gradient::Gradient(Color constant) : m_keys{{0.0f, constant}} {
     NormalizeKeys();
 }
+
 Gradient::Gradient(std::vector<GradientKey> keys) {
     SetKeys(std::move(keys));
 }
+
 void Gradient::SetKeys(std::vector<GradientKey> keys) {
     m_keys = std::move(keys);
     NormalizeKeys();
 }
+
 void Gradient::NormalizeKeys() {
     std::erase_if(m_keys, [](const GradientKey& key) {
         const auto& c = key.color;
@@ -34,13 +38,17 @@ void Gradient::NormalizeKeys() {
         }
     }
 }
+
 Color Gradient::Evaluate(float time) const {
-    if (m_keys.empty())
+    if (m_keys.empty()) {
         return Color::White;
-    if (std::isnan(time) || time <= m_keys.front().time)
+    }
+    if (std::isnan(time) || time <= m_keys.front().time) {
         return m_keys.front().color;
-    if (time >= m_keys.back().time)
+    }
+    if (time >= m_keys.back().time) {
         return m_keys.back().color;
+    }
     const auto next = std::upper_bound(m_keys.begin(), m_keys.end(), time,
                                        [](float at, const GradientKey& key) { return at < key.time; });
     const auto& a = *(next - 1);
@@ -49,9 +57,11 @@ Color Gradient::Evaluate(float time) const {
     return {Lerp(a.color.r, b.color.r, t), Lerp(a.color.g, b.color.g, t), Lerp(a.color.b, b.color.b, t),
             Lerp(a.color.a, b.color.a, t)};
 }
+
 void Gradient::Serialize(Archive& archive) {
     archive.Field("keys", m_keys);
-    if (archive.IsLoading())
+    if (archive.IsLoading()) {
         NormalizeKeys();
+    }
 }
 } // namespace Spot

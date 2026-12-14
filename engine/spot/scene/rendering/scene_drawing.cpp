@@ -113,8 +113,9 @@ void DrawScene(Renderer2D& renderer, Scene& scene) {
     SPOT_PROFILE_SCOPE("DrawScene (sprites)");
     std::vector<SpriteDraw> draws;
     scene.ForEachEntity([&](Entity& entity) {
-        if (!entity.IsActiveInHierarchy())
+        if (!entity.IsActiveInHierarchy()) {
             return;
+        }
         const auto& transform = entity.GetTransform();
         const auto angle = transform.GetWorldRotation2D();
         const auto& matrix = transform.GetWorldMatrix();
@@ -122,14 +123,17 @@ void DrawScene(Renderer2D& renderer, Scene& scene) {
         const Vector2 scale{Dot(Vector2{matrix.columns[0].x, matrix.columns[0].y}, right),
                             Dot(Vector2{matrix.columns[1].x, matrix.columns[1].y}, up)};
         entity.ForEachComponent<Component>([&](Component& component) {
-            if (!component.IsActiveAndEnabled())
+            if (!component.IsActiveAndEnabled()) {
                 return;
+            }
             if (const auto* sprite = dynamic_cast<SpriteRenderer*>(&component)) {
                 Vector2 size{sprite->GetSize().x * scale.x, sprite->GetSize().y * scale.y};
-                if (sprite->IsFlippedX())
+                if (sprite->IsFlippedX()) {
                     size.x = -size.x;
-                if (sprite->IsFlippedY())
+                }
+                if (sprite->IsFlippedY()) {
                     size.y = -size.y;
+                }
                 draws.push_back({sprite, nullptr, transform.GetWorldPosition(), transform.GetWorldRotation2D(), size,
                                  sprite->GetOrder(), draws.size()});
             } else if (const auto* map = dynamic_cast<Tilemap*>(&component)) {
@@ -144,10 +148,12 @@ void DrawScene(Renderer2D& renderer, Scene& scene) {
         });
     });
     std::ranges::sort(draws, [](const SpriteDraw& a, const SpriteDraw& b) {
-        if (a.order != b.order)
+        if (a.order != b.order) {
             return a.order < b.order;
-        if (a.position.z != b.position.z)
+        }
+        if (a.position.z != b.position.z) {
             return a.position.z < b.position.z;
+        }
         return a.index < b.index;
     });
     float depth = 0;
@@ -159,34 +165,39 @@ void DrawScene(Renderer2D& renderer, Scene& scene) {
         }
         if (item.sprite) {
             const Vector2 position{item.position.x, item.position.y};
-            if (const auto* texture = item.sprite->GetDrawTexture())
+            if (const auto* texture = item.sprite->GetDrawTexture()) {
                 renderer.DrawRotatedQuad(position, item.size, item.rotation, *texture, item.sprite->GetColor(),
                                          item.sprite->GetRegion());
-            else
+            } else {
                 renderer.DrawRotatedQuad(position, item.size, item.rotation, item.sprite->GetColor());
+            }
         } else {
             const auto& data = item.tilemap->GetData();
             const auto* atlas = item.tilemap->GetAtlas().Get();
             const auto* texture = atlas ? atlas->texture.Get() : nullptr;
             const auto& matrix = item.tilemap->GetEntity().GetTransform().GetWorldMatrix();
-            for (int y = 0; y < data.height; ++y)
+            for (int y = 0; y < data.height; ++y) {
                 for (int x = 0; x < data.width; ++x) {
                     const int tile = data.GetCell(x, y);
-                    if (tile < 0 || static_cast<std::size_t>(tile) >= data.definitions.size())
+                    if (tile < 0 || static_cast<std::size_t>(tile) >= data.definitions.size()) {
                         continue;
+                    }
                     const int frame = data.definitions[static_cast<std::size_t>(tile)].sprite;
-                    if (atlas && (frame < 0 || static_cast<std::size_t>(frame) >= atlas->sprites.size()))
+                    if (atlas && (frame < 0 || static_cast<std::size_t>(frame) >= atlas->sprites.size())) {
                         continue;
+                    }
                     const auto world = matrix * Vector4{(static_cast<float>(x) + 0.5f) * data.cellSize.x,
                                                         (static_cast<float>(y) + 0.5f) * data.cellSize.y, 0, 1};
                     const Vector2 position{world.x, world.y};
-                    if (texture)
+                    if (texture) {
                         renderer.DrawRotatedQuad(position, data.cellSize * item.size, item.rotation, *texture,
                                                  item.tilemap->GetColor(), atlas->GetRegion(frame));
-                    else
+                    } else {
                         renderer.DrawRotatedQuad(position, data.cellSize * item.size, item.rotation,
                                                  item.tilemap->GetColor());
+                    }
                 }
+            }
         }
     }
     if (depth != 0) {
@@ -201,8 +212,9 @@ void DrawWorldText(Renderer2D& renderer, Scene& scene, const Camera3D& camera) {
     std::stable_sort(texts.begin(), texts.end(),
                      [](const auto* a, const auto* b) { return a->GetOrder() < b->GetOrder(); });
     for (const auto* text : texts) {
-        if (!text->GetFont())
+        if (!text->GetFont()) {
             continue;
+        }
         renderer.SetTransform(text->GetDrawMatrix(camera));
         renderer.DrawString(*text->GetFont(), text->GetText(), {}, text->GetColor(), text->GetPixelScale());
     }

@@ -41,15 +41,14 @@ float3 GetCapturedLight(float3 direction, float3 toSun) {
     return light * capture.y;
 }
 
-// The thin layers of clouds: how many meters their noise spans, cirrus' along the wind and across it, and how much
-// light they take where they are thickest, seen straight up.
-static const float2 CirrusTile = float2(24000.0, 7000.0);
-static const float AltocumulusTile = 11000.0;
-static const float CirrusDepth = 0.7;
-static const float AltocumulusDepth = 5.0;
+// The thin layers of clouds: how much light they take where they are thickest, seen straight up.
+static const float CirrusDepth = 0.36;
+static const float AltocumulusDepth = 4.0;
 // How much faster than the low clouds the wind carries them, as winds strengthen with height.
 static const float AltocumulusWind = 1.15;
 static const float CirrusWind = 1.4;
+// About how wide, in meters, a puff of altocumulus is.
+static const float PuffSize = 650.0;
 
 // The distance from the camera, under the layer at the altitude, along the ray to where it meets it; negative when it
 // does not, as for a camera above it.
@@ -63,10 +62,23 @@ float GetThinLayerDistance(float altitude, float mu) {
     return -c / (b + sqrt(max(b * b - c, 0.0)));
 }
 
-// Where a point of a thin layer lies on its noise: along the wind and across it, in tiles.
-float2 ToLayerUv(float2 position, float2 tile) {
+// Where a point of a thin layer is, in meters along the wind and across it.
+float2 ToWindFrame(float2 position) {
     const float2 wind = layers.zw;
-    return float2(dot(position, wind), dot(position, float2(-wind.y, wind.x))) / tile;
+    return float2(dot(position, wind), dot(position, float2(-wind.y, wind.x)));
+}
+
+// What the noise holds at a point of a thin layer, found by its position along the wind and across it in meters, read
+// stretched: its texture spans the tile's meters along the wind and across it, so a tile much longer than wide draws
+// streaks; dx and dy are how the position moves a pixel over and down, which the noise is filtered by.
+float4 SampleLayer(float2 position, float2 dx, float2 dy, float2 tile, float2 offset) {
+    const float2 scale = 1.0 / tile;
+    return layerNoise.SampleGrad(layerSampler, position * scale + offset, dx * scale, dy * scale);
+}
+
+// The same at a mip level, which leaves only the noise's coarsest octaves where it is high.
+float4 SampleLayerLevel(float2 position, float2 tile, float2 offset, float level) {
+    return layerNoise.SampleLevel(layerSampler, position / tile + offset, level);
 }
 
 // A thin layer seen through the air in front of it: the light it scatters toward the viewer, its opacity in w, both
@@ -78,81 +90,127 @@ float4 SeeThinLayer(float3 cloudLight, float opticalDepth, float altitude, float
     return float4(cloudLight * pow(max(transmittance, 1e-4), below) * opacity, opacity);
 }
 
-// Streaks of ice, high up, drawn out along the wind, in patches that come and go; where they spread they join into a
-// faint veil. Ice scatters light forward more than water does, so they glow around the sun.
+// Streaks of ice, high up, drawn out along the wind and bent by its eddies, in patches that come and go; where they
+// spread they join into a faint veil. Fibers of every length and width pile up, the long wide ones softly, the short
+// thin ones as fine hairs, and thin out toward their ends. Ice scatters light forward more than water does, so they
+// glow around the sun.
 float4 GetCirrus(float3 direction, float3 toLight, float3 transmittance) {
     const float altitude = layerPlacement.y;
     const float distance = GetThinLayerDistance(altitude, direction.y);
-    const float2 position = view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * CirrusWind;
-    const float2 uv = ToLayerUv(position, CirrusTile);
-    const float2 dx = ddx(uv);
-    const float2 dy = ddy(uv);
+    const float2 position = ToWindFrame(view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * CirrusWind);
+    const float2 dx = ddx(position);
+    const float2 dy = ddy(position);
     const float coverage = layers.y;
     if (coverage <= 0.0 || distance <= 0.0) {
         return 0.0;
     }
-    const float patches = layerNoise.SampleGrad(layerSampler, uv * 0.31 + 0.5, dx * 0.31, dy * 0.31).a;
-    const float presence = smoothstep(1.0 - coverage * 1.2, 1.4 - coverage * 1.2, patches);
-    // Soft tufts, longer along the wind than across, which strands fill, bent into hooks and curls by the wind's
-    // eddies, and between them a faint veil where they spread.
-    const float2 stretch = float2(1.3, 1.6);
-    const float tufts = layerNoise.SampleGrad(layerSampler, uv * stretch + 0.13, dx * stretch, dy * stretch).b;
-    const float2 bend = float2(0.02, 0.12) * (tufts - 0.5) + float2(0.0, 0.05) * (patches - 0.5);
-    const float4 noise = layerNoise.SampleGrad(layerSampler, uv + bend, dx, dy);
-    const float tuft = smoothstep(0.4, 0.95, tufts);
-    const float strands = lerp(0.25, 1.0, smoothstep(0.3, 0.95, noise.r));
-    const float veil = smoothstep(0.4, 1.0, noise.b) * coverage * coverage;
+    // Patches with ragged edges: broad ones, broken up by smaller ones.
+    const float broad = SampleLayer(position, dx, dy, float2(120000.0, 90000.0), 0.5).a;
+    const float small = SampleLayer(position, dx, dy, float2(36000.0, 26000.0), 0.2).r;
+    const float presence = smoothstep(0.85 - coverage * 1.1, 1.25 - coverage * 1.1, 0.65 * broad + 0.35 * small);
+    if (presence <= 0.0) {
+        return 0.0;
+    }
+    // The wind's eddies bend the streaks, slowly from place to place, across the wind and a little along it.
+    const float2 eddy =
+        float2(SampleLayerLevel(position, float2(80000.0, 80000.0), 0.11, 2.5).r,
+               SampleLayerLevel(position, float2(80000.0, 80000.0), 0.63, 2.5).r) -
+        0.5;
+    const float2 bent = position + eddy * float2(2500.0, 3500.0);
+    // Fibers of three lengths, each stretched about twelve times, summed so the finest ride on the coarsest.
+    const float coarse = SampleLayer(bent, dx, dy, float2(84000.0, 7000.0), 0.31).b;
+    const float middle = SampleLayer(bent, dx, dy, float2(40000.0, 3400.0), 0.62).b;
+    const float fine = SampleLayer(bent, dx, dy, float2(19000.0, 1500.0), 0.13).b;
+    const float fibers = 0.45 * coarse + 0.3 * middle + 0.25 * fine;
+    const float strands = smoothstep(0.36, 0.95, fibers);
+    // Bundles of them, longer than wide, come and go, so some streaks are bright and many are faint.
+    const float bundles = smoothstep(0.25, 0.85, SampleLayer(bent, dx, dy, float2(64000.0, 16000.0), 0.47).r);
+    // Streaks fade toward both ends, and thicken and thin along their length, as the patches around them do.
+    const float tapering = smoothstep(0.0, 0.7, small);
+    const float veilNoise = SampleLayerLevel(position, float2(70000.0, 70000.0), 0.4, 3.0).r;
+    const float veil = smoothstep(0.45, 1.0, veilNoise) * coverage * coverage;
     const float layerCos = abs((PlanetRadiusMeters + view.y) * direction.y + distance) /
                            (PlanetRadiusMeters + altitude);
-    const float depth = CirrusDepth * presence * (tuft * tuft * strands + 0.25 * veil) / max(layerCos, 0.25);
+    const float depth =
+        CirrusDepth * presence * (strands * lerp(0.12, 1.0, bundles) * lerp(0.35, 1.0, tapering) + 0.2 * veil) /
+        max(layerCos, 0.25);
     const float cosAngle = dot(direction, toLight);
-    const float phase = min(lerp(GetPhase(cosAngle, 0.15), GetPhase(cosAngle, 0.8), 0.35), 12.0);
+    const float phase = min(lerp(GetPhase(cosAngle, 0.15), GetPhase(cosAngle, 0.8), 0.35), 6.0);
     const float3 light = highLight.rgb * (0.25 + 0.3 * phase) + skylight.rgb * 0.45;
     // Far away they fade into the haze, as the low clouds do.
     const float haze = exp(-distance * max(settings.y, 0.05) / (HazeDistance * 4.0));
     return SeeThinLayer(cloudColor.rgb * light, depth, altitude, transmittance) * haze;
 }
 
-// Small puffs at mid levels, in rows across the wind, in patches; as they spread they join into a gray veil that the
-// sun shows through as through frosted glass. A puff toward the light shades the one behind it.
+// How thick the puffs of altocumulus are at a point, from 0 to 1, for the threshold their field has to rise above: each
+// is a mound, thin at its edge, thick in the middle, and lumpy where small billows ride on it.
+float GetPuffThickness(float2 position, float2 dx, float2 dy, float threshold) {
+    const float2 cellTile = float2(PuffSize * 16.0, PuffSize * 22.0);
+    const float cells = SampleLayer(position, dx, dy, cellTile, 0.0).g;
+    const float small = SampleLayer(position, dx, dy, cellTile * 0.43, 0.37).g;
+    const float lumps = SampleLayer(position, dx, dy, cellTile * 0.12, 0.21).b;
+    // Billows fray the edge, as they lump the inside, until a pixel spans too many of them to tell them apart; edges
+    // that a pixel spans are wide, not a staircase.
+    const float footprint = max(length(dx), length(dy)) / PuffSize;
+    const float puffs = 0.7 * cells + 0.3 * small + (lumps - 0.5) * 0.06 * (1.0 - saturate(footprint * 4.0));
+    const float core = saturate((puffs - threshold) / max(1.0 - threshold, 0.05));
+    return smoothstep(0.0, 0.7 + footprint * 1.5, core) * (0.4 + 0.6 * core) * lerp(0.7, 1.15, lumps) * 0.5;
+}
+
+// Rounded cloudlets at mid levels, in rows across the wind, in patches with ragged edges; as they spread they join into
+// a gray veil that the sun shows through as through frosted glass. A puff toward the light shades the one behind it.
 float4 GetAltocumulus(float3 direction, float3 toLight, float3 transmittance) {
     const float altitude = layerPlacement.x;
     const float distance = GetThinLayerDistance(altitude, direction.y);
-    const float2 position = view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * AltocumulusWind;
-    const float2 uv = ToLayerUv(position, AltocumulusTile);
-    const float2 dx = ddx(uv);
-    const float2 dy = ddy(uv);
+    const float2 position = ToWindFrame(view.xz + direction.xz * max(distance, 0.0) - cloudMotion.xy * AltocumulusWind);
+    const float2 dx = ddx(position);
+    const float2 dy = ddy(position);
     const float coverage = layers.x;
     if (coverage <= 0.0 || distance <= 0.0) {
         return 0.0;
     }
-    const float2 drift = float2(0.7, -0.4) * volume.w * cloudMotion.z * cloudShape.w / AltocumulusTile;
-    const float patches =
-        layerNoise.SampleGrad(layerSampler, uv * 0.11 + drift * 0.11 + 0.25, dx * 0.11, dy * 0.11).a;
-    const float presence = smoothstep(1.0 - coverage * 1.15, 1.3 - coverage * 1.15, patches);
+    const float2 drift = float2(0.7, -0.4) * volume.w * cloudMotion.z * cloudShape.w;
+    // Patches, broad ones broken up by smaller and smaller ones, so their edges are ragged at every scale.
+    const float broad = SampleLayer(position, dx, dy, float2(110000.0, 80000.0), 0.25).a;
+    const float middle = SampleLayer(position + drift, dx, dy, float2(32000.0, 26000.0), 0.6).r;
+    const float fine = SampleLayer(position + drift, dx, dy, float2(11000.0, 9000.0), 0.1).b;
+    const float field = 0.5 * broad + 0.3 * middle + 0.2 * fine;
+    const float edge = 1.0 - coverage * 1.15;
+    const float presence = smoothstep(edge - 0.06, edge + 0.26, field);
     if (presence <= 0.0) {
         return 0.0;
     }
-    const float4 noise = layerNoise.SampleGrad(layerSampler, uv + drift, dx, dy);
-    // Where a pixel spans many puffs, it shows their average, which does not shimmer.
-    const float far = smoothstep(0.008, 0.04, max(length(dx), length(dy)));
-    // Puffs of every size, larger where the veil's noise is high, so they do not line up as a grid.
-    const float threshold = 1.0 - presence * lerp(0.55, 1.0, coverage) + (0.5 - noise.b) * 0.2;
-    const float puff = lerp(smoothstep(threshold, threshold + 0.5, noise.g), presence * 0.5, far);
-    const float sheet = smoothstep(0.45, 1.0, coverage) * presence * lerp(0.5, 1.0, noise.b);
+    // Cells a little longer across the wind than along it, their rows bent by the flow, with smaller puffs between.
+    const float2 flow = (float2(SampleLayerLevel(position + drift, float2(16000.0, 16000.0), 0.31, 2.0).r,
+                                SampleLayerLevel(position + drift, float2(16000.0, 16000.0), 0.77, 2.0).r) -
+                         0.5) *
+                        PuffSize * 1.1;
+    const float2 warped = position + drift + flow;
+    // Where a pixel spans many puffs, it shows their average, which does not shimmer; their edges blur before that.
+    const float footprint = max(length(dx), length(dy)) / PuffSize;
+    const float far = smoothstep(0.2, 0.9, footprint);
+    // Puffs of every size, the larger where the patches are thickest, so they do not line up as a grid.
+    const float threshold = 1.0 - presence * lerp(0.55, 1.0, coverage) + (0.5 - fine) * 0.22;
+    // Puffs only form where the patch is thick enough, not as lone specks at its fringe.
+    const float forming = smoothstep(0.4, 0.75, presence);
+    const float puff = lerp(GetPuffThickness(warped, dx, dy, threshold) * forming, presence * 0.25, far);
+    const float sheet = smoothstep(0.45, 1.0, coverage) * presence * lerp(0.5, 1.0, fine);
     const float thickness = max(puff, sheet);
     const float layerCos = abs((PlanetRadiusMeters + view.y) * direction.y + distance) /
                            (PlanetRadiusMeters + altitude);
-    const float depth = AltocumulusDepth * thickness / max(layerCos, 0.1);
-    // The puff a little toward the light, about a third of one away.
-    const float2 toward = ToLayerUv(toLight.xz, AltocumulusTile) * (100.0 / max(length(toLight.xz), 0.2));
-    const float shading = layerNoise.SampleGrad(layerSampler, uv + drift + toward * 0.35, dx, dy).g;
-    const float shade = max(lerp(smoothstep(threshold, threshold + 0.5, shading), presence * 0.5, far), sheet);
-    const float lightDepth = AltocumulusDepth * (0.5 * thickness + 0.8 * shade) / max(toLight.y, 0.15);
+    // A puff seen at a slant crosses more of itself, but only as much as it is wide.
+    const float depth = AltocumulusDepth * thickness / max(layerCos, 0.3);
+    // The puff a little toward the light, about half one away, which shades the one behind it: a puff is lit on its
+    // sunward side, and dark where the next stands between it and the sun.
+    const float2 toward = ToWindFrame(toLight.xz) / max(length(toLight.xz), 0.2) * (PuffSize * 0.5);
+    const float shading = lerp(GetPuffThickness(warped + toward, dx, dy, threshold) * forming, presence * 0.25, far);
+    const float shade = max(shading, sheet);
+    const float lightDepth =
+        AltocumulusDepth * (1.7 * thickness + 0.8 * max(shade - thickness * 0.3, 0.0)) / max(toLight.y, 0.15);
     const float cosAngle = dot(direction, toLight);
     const float3 ground = groundColor.rgb * groundLight.rgb;
     const float3 light =
-        midLight.rgb * (GetScattering(lightDepth, cosAngle) + 0.08) + skylight.rgb * 0.6 + ground * 0.2;
+        midLight.rgb * (GetScattering(lightDepth, cosAngle) + 0.05) + skylight.rgb * 0.45 + ground * 0.12;
     const float haze = exp(-distance * max(settings.y, 0.05) / (HazeDistance * 2.0));
     return SeeThinLayer(cloudColor.rgb * light, depth, altitude, transmittance) * haze;
 }

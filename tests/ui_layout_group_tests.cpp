@@ -48,8 +48,9 @@ TEST_CASE("Grid groups arrange rows and fitters measure nested groups", "[ui][la
     auto& group = panel.AddComponent<Spot::UiLayoutGroup>();
     group.settings = settings;
     panel.AddComponent<Spot::UiSizeFitter>();
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < 3; ++i) {
         panel.CreateChild("Item").AddComponent<Spot::UiRect>();
+    }
     auto& system = scene.AddSystem<Spot::UiSystem>();
     system.Layout({800, 600});
     REQUIRE(system.Find(panel.GetId()));

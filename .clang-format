@@ -7,3 +7,4 @@ AllowShortFunctionsOnASingleLine: InlineOnly
 PointerAlignment: Left
 BreakTemplateDeclarations: Yes
 InsertNewlineAtEOF: true
+InsertBraces: true

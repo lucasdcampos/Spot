@@ -6,6 +6,7 @@
 
 using namespace Spot;
 using namespace Spot::Editor;
+
 TEST_CASE("Tilemap creation and brush strokes undo redo and cancel by component identity", "[editor][tilemap]") {
     SceneDocument document;
     REQUIRE(CreateEntity(document, EntityTemplate::Tilemap));
@@ -20,11 +21,13 @@ TEST_CASE("Tilemap creation and brush strokes undo redo and cancel by component 
     REQUIRE(painter.Finish(document));
     CHECK(document.GetHistory().GetUndoCount() == 2);
     auto* map = entity->GetComponent<Tilemap>();
-    for (int i = 0; i <= 5; ++i)
+    for (int i = 0; i <= 5; ++i) {
         CHECK(map->GetCell(i, i) == 0);
+    }
     document.Undo();
-    for (int i = 0; i <= 5; ++i)
+    for (int i = 0; i <= 5; ++i) {
         CHECK(map->GetCell(i, i) == -1);
+    }
     document.Redo();
     CHECK(map->GetCell(4, 4) == 0);
     REQUIRE(painter.Begin(document, id, -1));
@@ -39,6 +42,7 @@ TEST_CASE("Tilemap creation and brush strokes undo redo and cancel by component 
     CHECK_FALSE(painter.Finish(document));
     CHECK(entity->GetComponent<Tilemap>()->GetCell(1, 1) == -1);
 }
+
 TEST_CASE("The tilemap painter handles actual ImGui drags and erasure", "[editor][tilemap][ui]") {
     SceneDocument document;
     auto& entity = document.GetScene().CreateEntity();

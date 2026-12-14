@@ -118,11 +118,10 @@ const Texture* AmbientOcclusion::Render(RenderContext& context, const Texture& d
     // Across, then down, back into the occlusion.
     for (const bool across : {true, false}) {
         auto pass = context.BeginRenderPass({.target = across ? m_blurred.get() : m_occlusion.get()});
-        pass.PushFragmentUniforms(
-            0, BlurUniforms{.inverseProjection = inverseProjection,
-                            .stepAndSize = {across ? 1.0f : 0.0f, across ? 0.0f : 1.0f, occlusionSize.x,
-                                            occlusionSize.y},
-                            .params = {radius, static_cast<float>(scale), size.x, size.y}});
+        pass.PushFragmentUniforms(0, BlurUniforms{.inverseProjection = inverseProjection,
+                                                  .stepAndSize = {across ? 1.0f : 0.0f, across ? 0.0f : 1.0f,
+                                                                  occlusionSize.x, occlusionSize.y},
+                                                  .params = {radius, static_cast<float>(scale), size.x, size.y}});
         const std::array inputs{FullscreenInput{across ? m_occlusion.get() : m_blurred.get(), m_sampler.get()},
                                 FullscreenInput{&depth, m_sampler.get()}};
         m_blurPass->Draw(pass, inputs);

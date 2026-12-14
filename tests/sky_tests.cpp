@@ -282,6 +282,31 @@ TEST_CASE("The clouds' noise tiles, and spreads each channel evenly", "[sky]") {
     CHECK(Spot::Detail::GetCloudLayerNoise().data() == layers.data());
 }
 
+TEST_CASE("The thin layers' noise is not stretched, as the sky stretches it where it reads it", "[sky]") {
+    const auto layers = Spot::Detail::GetCloudLayerNoise();
+    constexpr int Size = static_cast<int>(Spot::Detail::CloudLayerNoiseSize);
+    const auto at = [&](int x, int y, int channel) {
+        return static_cast<int>(
+            layers[static_cast<std::size_t>((((y + Size) % Size) * Size + (x + Size) % Size) * 4 + channel)]);
+    };
+    for (int channel = 0; channel < 4; ++channel) {
+        CAPTURE(channel);
+        // How much neighbors differ, along a row and down a column: alike for noise that is the same in both ways, and
+        // many times apart for streaks.
+        long along = 0;
+        long down = 0;
+        for (int y = 0; y < Size; ++y) {
+            for (int x = 0; x < Size; ++x) {
+                along += std::abs(at(x + 1, y, channel) - at(x, y, channel));
+                down += std::abs(at(x, y + 1, channel) - at(x, y, channel));
+            }
+        }
+        const double ratio = static_cast<double>(along) / static_cast<double>(std::max(down, 1L));
+        CHECK(ratio > 0.8);
+        CHECK(ratio < 1.25);
+    }
+}
+
 TEST_CASE("The clouds' volume noise fills its cube, and spreads its channels evenly", "[sky]") {
     const auto noise = Spot::Detail::GetCloudVolumeNoise();
     constexpr auto Size = static_cast<std::size_t>(Spot::Detail::CloudVolumeSize);

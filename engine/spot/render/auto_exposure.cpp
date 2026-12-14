@@ -71,14 +71,17 @@ const Texture* AutoExposure::Render(RenderContext& context, const Texture& hdr, 
     const std::uint32_t stride = std::max({1u, (width + 255) / 256, (height + 143) / 144});
     const std::uint32_t gridWidth = (width + stride - 1) / stride;
     const std::uint32_t gridHeight = (height + stride - 1) / stride;
+
     struct Metering {
         std::array<std::uint32_t, 4> sizes;
         Vector4 settings;
     };
+
     struct Adaptation {
         Vector4 limits;
         Vector4 timing;
     };
+
     context.BeginGpuTimer("Auto exposure");
     {
         auto pass = context.BeginComputePass({.buffers = {m_bins.get()}});

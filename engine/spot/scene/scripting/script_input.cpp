@@ -18,10 +18,12 @@ ScriptValue CallScriptInput(std::string_view name, std::span<const ScriptValue> 
         for (int i = 1; i <= static_cast<int>(Key::RightSuper); ++i) {
             const auto key = static_cast<Key>(i);
             if (GetKeyName(key) == keyName) {
-                if (name == "IsKeyDown")
+                if (name == "IsKeyDown") {
                     return Input::IsKeyDown(key);
-                if (name == "IsKeyPressed")
+                }
+                if (name == "IsKeyPressed") {
                     return Input::IsKeyPressed(key);
+                }
                 return Input::IsKeyReleased(key);
             }
         }
@@ -32,16 +34,19 @@ ScriptValue CallScriptInput(std::string_view name, std::span<const ScriptValue> 
         const auto button =
             ParseName<MouseButton>(Argument<std::string>(arguments[0]), 0, static_cast<int>(MouseButton::X2),
                                    GetMouseButtonName, "mouse button");
-        if (name == "IsMouseButtonDown")
+        if (name == "IsMouseButtonDown") {
             return Input::IsMouseButtonDown(button);
-        if (name == "IsMouseButtonPressed")
+        }
+        if (name == "IsMouseButtonPressed") {
             return Input::IsMouseButtonPressed(button);
+        }
         return Input::IsMouseButtonReleased(button);
     }
     // Gamepad queries take an optional zero-based gamepad index; without it they look at every gamepad.
     const auto gamepad = [&](std::size_t index) {
-        if (arguments.size() < index + 1 || arguments.size() > index + 2)
+        if (arguments.size() < index + 1 || arguments.size() > index + 2) {
             throw std::runtime_error("Incorrect argument count");
+        }
         return arguments.size() == index + 2 ? Argument<int>(arguments[index + 1]) : Input::AnyGamepad;
     };
     if (Contains(GamepadQueries, name)) {
@@ -49,10 +54,12 @@ ScriptValue CallScriptInput(std::string_view name, std::span<const ScriptValue> 
         const auto button =
             ParseName<GamepadButton>(Argument<std::string>(arguments[0]), 0, static_cast<int>(GamepadButton::Count) - 1,
                                      GetGamepadButtonName, "gamepad button");
-        if (name == "IsGamepadButtonDown")
+        if (name == "IsGamepadButtonDown") {
             return Input::IsGamepadButtonDown(button, index);
-        if (name == "IsGamepadButtonPressed")
+        }
+        if (name == "IsGamepadButtonPressed") {
             return Input::IsGamepadButtonPressed(button, index);
+        }
         return Input::IsGamepadButtonReleased(button, index);
     }
     if (name == "GetGamepadAxis") {
@@ -64,31 +71,41 @@ ScriptValue CallScriptInput(std::string_view name, std::span<const ScriptValue> 
     }
     Count(arguments, 1);
     const auto action = Argument<std::string>(arguments[0]);
-    if (name == "IsActionDown")
+    if (name == "IsActionDown") {
         return Input::IsActionDown(action);
-    if (name == "IsActionPressed")
+    }
+    if (name == "IsActionPressed") {
         return Input::IsActionPressed(action);
-    if (name == "IsActionReleased")
+    }
+    if (name == "IsActionReleased") {
         return Input::IsActionReleased(action);
-    if (name == "GetActionValue")
+    }
+    if (name == "GetActionValue") {
         return static_cast<double>(Input::GetActionValue(action));
+    }
     return Input::GetActionVector2(action);
 }
 
 ScriptValue GetScriptInput(SceneProperty property, std::string_view name) {
 
-    if (property == SceneProperty::MousePosition)
+    if (property == SceneProperty::MousePosition) {
         return Input::GetMousePosition();
-    if (property == SceneProperty::MouseDelta)
+    }
+    if (property == SceneProperty::MouseDelta) {
         return Input::GetMouseDelta();
-    if (property == SceneProperty::ScrollDelta)
+    }
+    if (property == SceneProperty::ScrollDelta) {
         return Input::GetScrollDelta();
-    if (property == SceneProperty::GamepadCount)
+    }
+    if (property == SceneProperty::GamepadCount) {
         return static_cast<double>(Input::GetGamepadCount());
-    if (property == SceneProperty::CursorLocked)
+    }
+    if (property == SceneProperty::CursorLocked) {
         return Input::IsCursorLocked();
+    }
     return ScriptObject().Get(name);
 }
+
 void SetScriptCursorLocked(const ScriptValue& value) {
     Input::SetCursorLocked(Argument<bool>(value));
 }

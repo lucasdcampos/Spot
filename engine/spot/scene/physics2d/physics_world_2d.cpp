@@ -8,38 +8,47 @@
 namespace Spot {
 PhysicsWorld2D::PhysicsWorld2D() : SceneSystem(SystemOrder::Physics) {
 }
+
 void PhysicsWorld2D::SetGravity(Vector2 gravity) {
-    if (!std::isfinite(gravity.x) || !std::isfinite(gravity.y))
+    if (!std::isfinite(gravity.x) || !std::isfinite(gravity.y)) {
         return;
+    }
     m_gravity = gravity;
     m_simulation.SetGravity(gravity);
 }
+
 void PhysicsWorld2D::SetLayerCollision(int a, int b, bool collides) {
     if (m_layers.Set(a, b, collides)) {
         m_simulation.SetLayerMasks(m_layers.GetMasks());
     }
 }
+
 void PhysicsWorld2D::SetLayerMask(int layer, std::uint32_t mask) {
     if (m_layers.SetMask(layer, mask)) {
         m_simulation.SetLayerMasks(m_layers.GetMasks());
     }
 }
+
 void PhysicsWorld2D::Synchronize() {
-    for (auto& [entity, body] : m_bodies)
+    for (auto& [entity, body] : m_bodies) {
         body.seen = false;
+    }
     GetScene().ForEachEntity([&](Entity& entity) {
-        if (!entity.IsActiveInHierarchy())
+        if (!entity.IsActiveInHierarchy()) {
             return;
+        }
         auto* rigidbody = entity.GetComponent<Rigidbody2D>();
-        if (rigidbody && !rigidbody->IsActiveAndEnabled())
+        if (rigidbody && !rigidbody->IsActiveAndEnabled()) {
             rigidbody = nullptr;
+        }
         std::size_t stamp = static_cast<std::size_t>(entity.GetLayer());
         const auto addStamp = [&](const Component& component, std::uint64_t revision) {
             stamp ^= std::hash<ComponentId>{}(component.GetId()) + static_cast<std::size_t>(revision) + 0x9e3779b9u +
                      (stamp << 6u) + (stamp >> 2u);
         };
-        if (rigidbody)
+        if (rigidbody) {
             addStamp(*rigidbody, rigidbody->m_revision);
+        }
         bool hasCollider = false;
         entity.ForEachComponent<Collider2D>([&](Collider2D& collider) {
             if (collider.IsActiveAndEnabled()) {
@@ -47,8 +56,9 @@ void PhysicsWorld2D::Synchronize() {
                 addStamp(collider, collider.GetRevision());
             }
         });
-        if (!rigidbody && !hasCollider)
+        if (!rigidbody && !hasCollider) {
             return;
+        }
         auto& transform = entity.GetTransform();
         const auto angle = transform.GetWorldRotation2D();
         const auto& matrix = transform.GetWorldMatrix();
@@ -58,8 +68,9 @@ void PhysicsWorld2D::Synchronize() {
         auto [found, added] = m_bodies.try_emplace(entity.GetId());
         auto& body = found->second;
         body.seen = true;
-        if (!added && body.stamp == stamp && body.scale == scale)
+        if (!added && body.stamp == stamp && body.scale == scale) {
             return;
+        }
         BodyDesc2D desc = rigidbody ? rigidbody->m_desc : BodyDesc2D{};
         const auto position = transform.GetWorldPosition();
         desc.position = {position.x, position.y};
@@ -84,24 +95,28 @@ void PhysicsWorld2D::Synchronize() {
         body.scale = scale;
         body.pose = {desc.position, desc.angle};
         body.motion = desc.motion;
-        if (body.id != BodyId2D::Invalid)
+        if (body.id != BodyId2D::Invalid) {
             m_owners.emplace(body.id, entity.GetId());
+        }
     });
     for (auto it = m_bodies.begin(); it != m_bodies.end();) {
         if (!it->second.seen) {
             m_simulation.DestroyBody(it->second.id);
             m_owners.erase(it->second.id);
             it = m_bodies.erase(it);
-        } else
+        } else {
             ++it;
+        }
     }
 }
+
 BodyId2D PhysicsWorld2D::FindBody(EntityId entity) {
     Synchronize();
     auto found = m_bodies.find(entity);
     return found == m_bodies.end() ? BodyId2D::Invalid : found->second.id;
 }
-void PhysicsWorld2D::OnFixedUpdate(float dt) {
+
+void PhysicsWorld2D::OnFixedUpdate(float fixedDeltaTime) {
     SPOT_PROFILE_SCOPE("PhysicsWorld2D");
     Synchronize();
     for (auto& [id, body] : m_bodies) {
@@ -109,74 +124,88 @@ void PhysicsWorld2D::OnFixedUpdate(float dt) {
         const auto& transform = entity->GetTransform();
         const auto position = transform.GetWorldPosition();
         const Pose2D pose{{position.x, position.y}, transform.GetWorldRotation2D()};
-        if (body.motion == BodyMotion2D::Kinematic)
-            m_simulation.MoveKinematic(body.id, pose, dt);
-        else if (pose.position != body.pose.position || pose.angle != body.pose.angle)
+        if (body.motion == BodyMotion2D::Kinematic) {
+            m_simulation.MoveKinematic(body.id, pose, fixedDeltaTime);
+        } else if (pose.position != body.pose.position || pose.angle != body.pose.angle) {
             m_simulation.SetPose(body.id, pose);
+        }
     }
-    m_simulation.Step(dt);
+    m_simulation.Step(fixedDeltaTime);
     for (auto& [id, body] : m_bodies) {
         body.pose = m_simulation.GetPose(body.id);
-        if (body.id == BodyId2D::Invalid || body.motion != BodyMotion2D::Dynamic)
+        if (body.id == BodyId2D::Invalid || body.motion != BodyMotion2D::Dynamic) {
             continue;
+        }
         auto& transform = GetScene().GetEntity(id)->GetTransform();
         transform.SetWorldPosition({body.pose.position.x, body.pose.position.y, transform.GetWorldPosition().z});
         transform.SetWorldRotation(Quaternion::FromAxisAngle({0.0f, 0.0f, 1.0f}, body.pose.angle));
     }
     DispatchContacts();
 }
+
 QueryFilter2D PhysicsWorld2D::MakeFilter(const QueryFilter& filter) {
     Synchronize();
     auto found = m_bodies.find(filter.ignore);
     return {filter.layerMask, filter.includeTriggers, found == m_bodies.end() ? BodyId2D::Invalid : found->second.id};
 }
+
 std::vector<RaycastHit2D> PhysicsWorld2D::ConvertHits() {
     std::vector<RaycastHit2D> result;
     result.reserve(m_hits.size());
     for (const auto& hit : m_hits) {
         auto owner = m_owners.find(hit.body);
-        if (owner == m_owners.end())
+        if (owner == m_owners.end()) {
             continue;
+        }
         auto* entity = GetScene().GetEntity(owner->second);
         auto& body = m_bodies.at(owner->second);
         Collider2D* collider = nullptr;
         if (hit.shape < body.colliders.size()) {
             entity->ForEachComponent<Collider2D>([&](Collider2D& candidate) {
-                if (candidate.GetId() == body.colliders[hit.shape])
+                if (candidate.GetId() == body.colliders[hit.shape]) {
                     collider = &candidate;
+                }
             });
         }
         result.push_back({owner->second, collider, hit.point, hit.normal, hit.distance});
     }
     return result;
 }
-std::vector<RaycastHit2D> PhysicsWorld2D::RaycastAll(Vector2 o, Vector2 d, float distance, const QueryFilter& filter) {
+
+std::vector<RaycastHit2D> PhysicsWorld2D::RaycastAll(Vector2 origin, Vector2 direction, float distance,
+                                                     const QueryFilter& filter) {
     const auto native = MakeFilter(filter);
-    m_simulation.RaycastAll(o, d, distance, native, m_hits);
+    m_simulation.RaycastAll(origin, direction, distance, native, m_hits);
     return ConvertHits();
 }
-std::optional<RaycastHit2D> PhysicsWorld2D::Raycast(Vector2 o, Vector2 d, float distance, const QueryFilter& filter) {
-    auto hits = RaycastAll(o, d, distance, filter);
+
+std::optional<RaycastHit2D> PhysicsWorld2D::Raycast(Vector2 origin, Vector2 direction, float distance,
+                                                    const QueryFilter& filter) {
+    auto hits = RaycastAll(origin, direction, distance, filter);
     return hits.empty() ? std::nullopt : std::optional{hits.front()};
 }
-std::optional<RaycastHit2D> PhysicsWorld2D::CircleCast(Vector2 o, float radius, Vector2 d, float distance,
+
+std::optional<RaycastHit2D> PhysicsWorld2D::CircleCast(Vector2 origin, float radius, Vector2 direction, float distance,
                                                        const QueryFilter& filter) {
     const auto native = MakeFilter(filter);
-    m_simulation.CircleCast(o, radius, d, distance, native, m_hits);
+    m_simulation.CircleCast(origin, radius, direction, distance, native, m_hits);
     auto hits = ConvertHits();
     return hits.empty() ? std::nullopt : std::optional{hits.front()};
 }
+
 std::vector<RaycastHit2D> PhysicsWorld2D::OverlapCircle(Vector2 center, float radius, const QueryFilter& filter) {
     const auto native = MakeFilter(filter);
     m_simulation.OverlapCircle(center, radius, native, m_hits);
     return ConvertHits();
 }
+
 std::vector<RaycastHit2D> PhysicsWorld2D::OverlapBox(Vector2 center, Vector2 size, float angle,
                                                      const QueryFilter& filter) {
     const auto native = MakeFilter(filter);
     m_simulation.OverlapBox(center, size, angle, native, m_hits);
     return ConvertHits();
 }
+
 void PhysicsWorld2D::SendContact(const Touching::Contact& contact, Detail::ContactPhase phase) {
     using Detail::ContactPhase;
     for (bool first : {true, false}) {

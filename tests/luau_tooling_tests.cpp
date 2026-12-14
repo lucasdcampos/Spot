@@ -33,8 +33,9 @@ TEST_CASE("The Luau module and definitions describe the script API in syntax Lua
         Luau::ParseOptions options;
         options.allowDeclarationSyntax = declarations;
         const auto result = Luau::Parser::parse(text->data(), text->size(), names, allocator, options);
-        for (const auto& error : result.errors)
+        for (const auto& error : result.errors) {
             FAIL_CHECK(error.getLocation().begin.line + 1 << ": " << error.getMessage());
+        }
     }
 
     CHECK(module.find("export type Entity = {\n") != std::string::npos);

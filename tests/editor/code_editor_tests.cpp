@@ -223,13 +223,16 @@ TEST_CASE("Luau editing configures Luau syntax highlighting and engine identifie
     CHECK(fixture.Editor().GetLanguage()->keywords.contains("nil"));
     CHECK_FALSE(fixture.Editor().GetLanguage()->keywords.contains("null"));
     for (const auto keyword : {"function", "local", "return", "if", "then", "else", "elseif", "end", "true", "false",
-                               "not", "and", "or", "continue"})
+                               "not", "and", "or", "continue"}) {
         CHECK(fixture.Editor().GetLanguage()->keywords.contains(keyword));
-    for (const auto constructor : {"Vector2", "Vector3", "Color"})
+    }
+    for (const auto constructor : {"Vector2", "Vector3", "Color"}) {
         CHECK(fixture.Editor().GetLanguage()->declarations.contains(constructor));
+    }
     for (const auto global :
-         {"spot", "require", "math", "string", "table", "utf8", "coroutine", "print", "typeof", "vector"})
+         {"spot", "require", "math", "string", "table", "utf8", "coroutine", "print", "typeof", "vector"}) {
         CHECK(fixture.Editor().GetLanguage()->identifiers.contains(global));
+    }
     CHECK_FALSE(fixture.Editor().GetLanguage()->identifiers.contains("entity"));
     CHECK_FALSE(fixture.Editor().GetLanguage()->identifiers.contains("Scene"));
     CHECK_FALSE(fixture.Editor().GetLanguage()->identifiers.contains("Input"));
@@ -411,8 +414,9 @@ TEST_CASE("The code editor shows the first syntax error while editing", "[editor
     REQUIRE(fixture.panel.GetItemRect("Diagnostic").has_value());
     CHECK(fixture.Editor().HasMarkers());
     fixture.Replace("function OnStart()\n    local speed = 3\nend\n");
-    for (int i = 0; i < 30; ++i)
+    for (int i = 0; i < 30; ++i) {
         fixture.imgui.Frame();
+    }
     CHECK_FALSE(fixture.panel.GetItemRect("Diagnostic").has_value());
     CHECK_FALSE(fixture.Editor().HasMarkers());
 }

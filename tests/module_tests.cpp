@@ -115,8 +115,9 @@ TEST_CASE("Launched processes run on their own", "[module]") {
     const std::array touch{std::string(SPOT_CMAKE_COMMAND), std::string("-E"), std::string("touch"),
                            Spot::PathToUtf8(marker)};
     REQUIRE(Spot::Process::Launch(touch));
-    for (int i = 0; i < 200 && !std::filesystem::exists(marker); ++i)
+    for (int i = 0; i < 200 && !std::filesystem::exists(marker); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
     CHECK(std::filesystem::exists(marker));
     std::error_code error;
     std::filesystem::remove(marker, error);

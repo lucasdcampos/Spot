@@ -42,12 +42,15 @@ protected:
         m_fall = controller.IsGrounded() ? 0.0f : m_fall - 9.81f * deltaTime;
         controller.Move(walk + Vector3{0.0f, m_fall, 0.0f}, deltaTime);
     }
+
     void OnCollisionEnter(const Spot::Collision& collision) override {
         events.push_back("enter " + Name(collision.other));
     }
+
     void OnCollisionExit(const Spot::Collision& collision) override {
         events.push_back("exit " + Name(collision.other));
     }
+
     void OnTriggerEnter(const Spot::TriggerContact& contact) override {
         events.push_back("trigger " + Name(contact.other));
     }

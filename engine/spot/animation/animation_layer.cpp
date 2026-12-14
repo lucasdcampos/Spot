@@ -15,6 +15,7 @@ void BoneMaskEntry::Serialize(Archive& archive) {
     archive.Field("weight", weight, {.min = 0, .max = 1});
     archive.Field("descendants", descendants);
 }
+
 void AnimationLayer::Serialize(Archive& archive) {
     static constexpr std::array<std::string_view, 2> Modes{"Override", "Additive"};
     archive.Field("name", name);

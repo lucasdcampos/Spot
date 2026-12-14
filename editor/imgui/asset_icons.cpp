@@ -497,8 +497,9 @@ void DrawFile(ImDrawList* drawList, ImVec2 min, float size, std::string_view nam
 
 ImVec4 GetTypeColor(AssetType type, std::string_view path) {
     if (type == AssetType::Script) {
-        if (const EditorScriptLanguage* language = FindEditorScriptLanguage(path))
+        if (const EditorScriptLanguage* language = FindEditorScriptLanguage(path)) {
             return language->color;
+        }
     }
     switch (type) {
     case AssetType::Script:

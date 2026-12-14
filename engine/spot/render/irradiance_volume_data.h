@@ -16,8 +16,8 @@ namespace Spot {
 //
 // Renderer3D captures Renderer3DConfig::irradianceProbesPerFrame probes never captured each frame. Then it refreshes
 // one probe at a time, a face a frame: those captured before the volume's version last changed, as with the time of
-// day, then, when it refreshes, the one captured longest ago. Captures light what they see with the probes already captured, so light bounces once more each
-// time they go round.
+// day, then, when it refreshes, the one captured longest ago. Captures light what they see with the probes already
+// captured, so light bounces once more each time they go round.
 struct IrradianceVolumeData {
     // Tells the volume apart from others from frame to frame, so its captures are kept.
     std::uint64_t id = 0;

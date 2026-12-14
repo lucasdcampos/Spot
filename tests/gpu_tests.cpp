@@ -6758,6 +6758,17 @@ TEST_CASE("Renderer3D draws clouds as a volume to fly through, hidden by what is
     const Spot::Vector3 inside{0.0f, 1800.0f, 0.0f};
     const Spot::Vector3 level{1.0f, 0.02f, 0.3f};
     CHECK(differing(render(overcast, inside, level), render(clear, inside, level)) > Size * Size * 9 / 10);
+
+    // Their bases are not level: each cloud has its own, so looking out from the layer's altitude sees far less of them
+    // than looking out from higher up, where most have begun.
+    Spot::SkyData scattered = cloudy;
+    scattered.clouds.coverage = 0.45f;
+    const Spot::Vector3 base{0.0f, 1510.0f, 0.0f};
+    const Spot::Vector3 above{0.0f, 1760.0f, 0.0f};
+    const int atBase = differing(render(scattered, base, level), render(clear, base, level));
+    const int higher = differing(render(scattered, above, level), render(clear, above, level));
+    INFO("At the layer's altitude " << atBase << " pixels differ, higher up " << higher);
+    CHECK(higher > atBase * 3 / 2);
 }
 
 TEST_CASE("Clouds are captured in fixed reference views, to compare changes to them against", "[gpu][clouds]") {
@@ -6773,9 +6784,9 @@ TEST_CASE("Clouds are captured in fixed reference views, to compare changes to t
     auto& clouds = sky.AddComponent<Spot::Clouds>();
     clouds.coverage = 0.5f;
     clouds.density = 0.85f;
-    clouds.height = 1500.0f;
-    clouds.size = 1000.0f;
-    clouds.thickness = 1500.0f;
+    clouds.height = 1200.0f;
+    clouds.size = 600.0f;
+    clouds.thickness = 1000.0f;
     clouds.softness = 0.35f;
     clouds.windSpeed = 0.0f;
     auto& camera = scene.CreateEntity("Camera");
@@ -6800,8 +6811,8 @@ TEST_CASE("Clouds are captured in fixed reference views, to compare changes to t
         View{"below_toward_sun.png", {0, 2, 0}, {-1000, 450, -300}, {-0.9f, 0.35f, -0.2f}},
         View{"sunset.png", {0, 2, 0}, {-1000, 250, 300}, {-0.95f, 0.06f, 0.25f}},
         View{"horizon.png", {0, 2, 0}, {1000, 60, -200}, {0.4f, 0.6f, 0.6f}},
-        View{"above.png", {0, 3800, 0}, {1000, 3300, -1000}, {0.3f, 0.8f, 0.4f}},
-        View{"inside.png", {0, 2100, 0}, {1000, 2120, -400}, {0.3f, 0.8f, 0.4f}},
+        View{"above.png", {0, 2900, 0}, {1000, 2400, -1000}, {0.3f, 0.8f, 0.4f}},
+        View{"inside.png", {0, 1500, 0}, {1000, 1520, -400}, {0.3f, 0.8f, 0.4f}},
     };
     const std::filesystem::path output(SPOT_CLOUD_REFERENCE_DIR);
     std::filesystem::create_directories(output);

@@ -18,6 +18,7 @@ void AnimationMotion::Serialize(Archive& archive) {
     archive.Field("position", position);
     archive.Field("speed", speed);
 }
+
 void BlendTree::Serialize(Archive& archive) {
     static constexpr std::array<std::string_view, 3> Types{"Clip", "1D", "2D directional"};
     archive.Field("type", type, {.enumNames = Types});
@@ -25,6 +26,7 @@ void BlendTree::Serialize(Archive& archive) {
     archive.Field("parameterY", parameterY);
     archive.Field("motions", motions);
 }
+
 bool BlendTree::IsValid() const {
     if (type == BlendTreeType::None) {
         return true;

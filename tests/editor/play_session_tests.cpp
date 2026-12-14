@@ -46,9 +46,11 @@ public:
 
 protected:
     void OnEvent(const Spot::Event& event) override {
-        if (onEvent)
+        if (onEvent) {
             onEvent(event);
+        }
     }
+
     void OnUpdate(float /*deltaTime*/) override {
         if (!m_frame(*this, ++m_count) || m_count > 50) {
             Quit();
@@ -240,8 +242,9 @@ TEST_CASE("Played UI routes scaled viewport pointers without firing gameplay inp
     Spot::SignalConnection connection;
     int clicks = 0;
     FrameApplication application([&](FrameApplication& app, int frame) {
-        if (frame == 1)
+        if (frame == 1) {
             play = std::make_unique<Spot::Editor::PlaySession>(app, source, app.GetAssets());
+        }
         if (frame == 3) {
             play->Update();
             auto* button = play->GetDocument()->GetScene().FindComponent<Spot::UiButton>();
@@ -268,8 +271,9 @@ TEST_CASE("Played games get each input event once, through their view", "[editor
     Spot::SignalConnection connection;
     int presses = 0;
     FrameApplication application([&](FrameApplication& app, int frame) {
-        if (frame == 1)
+        if (frame == 1) {
             play = std::make_unique<Spot::Editor::PlaySession>(app, source, app.GetAssets());
+        }
         if (frame == 3) {
             play->Update();
             auto& input = play->GetDocument()->GetScene().GetOrAddSystem<Spot::UiInputSystem>();
@@ -283,8 +287,9 @@ TEST_CASE("Played games get each input event once, through their view", "[editor
         return frame < 5;
     });
     application.onEvent = [&](const Spot::Event& event) {
-        if (play)
+        if (play) {
             play->Feed(event);
+        }
     };
     application.AddModule<Spot::UiModule>();
     CHECK(application.Run() == 0);

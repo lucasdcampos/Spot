@@ -38,6 +38,18 @@ float GetCloudGrowth(float local) {
     return smoothstep(0.2, 0.9, local);
 }
 
+// How the clouds differ from one another. Each has its own height and its own base, from two fields read from the
+// weather's noise at about a cloud's width, and the lumps of its top come from the billows. The scales multiply the
+// noise's texture coordinates (a cloud is an eighth of it, and the weather's noise has 2 and 4 waves across it), none a
+// whole number, so the fields do not line up with the shapes or repeat with them.
+static const float HeightScale = 2.3;
+static const float BaseScale = 1.25;
+static const float LumpScale = 3.1;
+// How far, as a share of the layer's thickness, the base of a cloud may stand above the layer's altitude, and how far
+// it wavers about where it is.
+static const float BaseLift = 0.4;
+static const float BaseWaver = 0.05;
+
 // The shapes' noise above this is cloud. As the noise spreads evenly, that is about the coverage's share of the sky,
 // taken a little larger for what the billows carve away, and all of it at full coverage.
 float GetThreshold(float coverage) {
@@ -78,6 +90,10 @@ struct CloudWeather {
     float kind;
     float2 warp;
     bool warped;
+    // How tall, and how high up, the cloud the weather was first asked about is, which what is near it shares: read the
+    // first time a cloud's extent needs it (see GetCloudExtent()).
+    float2 character;
+    bool characterKnown;
 };
 
 CloudWeather GetCloudWeather(Texture2D<float4> noise, SamplerState noiseSampler, float2 uv, float coverage,
@@ -93,6 +109,8 @@ CloudWeather GetCloudWeather(Texture2D<float4> noise, SamplerState noiseSampler,
     weather.kind = saturate(cumulus + (clusters - 0.5) * 0.6);
     weather.warp = 0.0;
     weather.warped = false;
+    weather.character = 0.5;
+    weather.characterKnown = false;
     return weather;
 }
 
@@ -135,12 +153,56 @@ float GetCloudColumn(Texture2D<float4> noise, SamplerState noiseSampler, float2 
     return GetInside(GetCloudShape(noise, noiseSampler, uv, weather, evolution, level), GetThreshold(weather.local));
 }
 
-// How high a cloud rises, as a share of the layer's thickness, from how far inside it a point is: heaps the more the
-// deeper inside one and the more the weather gathers them, sheets low and flat.
-float GetCloudTop(float column, float kind, float local) {
-    const float heap = (0.15 + 0.85 * sqrt(column)) * lerp(0.3, 1.0, GetCloudGrowth(local));
-    const float sheet = 0.08 + 0.17 * sqrt(column);
-    return lerp(sheet, heap, kind);
+// Where a cloud's underside and its top are over a point, as shares of the layer's thickness above its altitude.
+struct CloudExtent {
+    float bottom;
+    float top;
+};
+
+// The extent of the cloud over a point, from how far inside it the point is and what the weather makes of the clouds
+// there. Heaps rise the higher the deeper inside one, the more the weather gathers them and the taller their own field
+// says, and have lumps for tops; sheets stay low and flat. Each cloud's base stands where its own field puts it, so
+// neighbors are not level, and wavers a little about that. With reuse, a cloud's own fields are those first read for
+// this weather (the cloud a march started in, which the samples around it share), not read again at each point; without
+// lumps the tops are smooth, for what only shades.
+CloudExtent GetCloudExtent(Texture2D<float4> noise, SamplerState noiseSampler, float2 uv, float column,
+                           inout CloudWeather weather, float level, bool lumpy, bool reuse) {
+    float2 character = weather.character;
+    if (!reuse || !weather.characterKnown) {
+        character = float2(noise.SampleLevel(noiseSampler, Turn(uv, 0.77, -0.64) * HeightScale + 0.21, level).a,
+                           noise.SampleLevel(noiseSampler, Turn(uv, -0.5, 0.87) * BaseScale + 0.64, level).a);
+        if (reuse) {
+            weather.character = character;
+            weather.characterKnown = true;
+        }
+    }
+    const float tall = character.x;
+    const float high = character.y;
+    float2 billows = 0.5;
+    if (lumpy) {
+        billows = noise.SampleLevel(noiseSampler, uv * LumpScale + 0.19, level).gb;
+    }
+    const float growth = lerp(0.35, 1.0, GetCloudGrowth(weather.local));
+    // Most are low and a few tower, the more where the weather gathers them.
+    const float tallness = growth * (0.18 + 0.82 * pow(tall, 1.6));
+    const float heap = tallness * (0.2 + 0.8 * sqrt(column)) * lerp(0.7, 1.15, billows.x);
+    const float sheet = (0.05 + 0.1 * sqrt(column)) * lerp(0.6, 1.0, tall);
+    // Under an overcast sky they are one deck, thick everywhere, with a level base.
+    const float overcast = pow(weather.local, 4.0);
+    const float height = max(lerp(sheet, heap, weather.kind), overcast * lerp(0.55, 0.85, tall));
+    CloudExtent extent;
+    extent.bottom =
+        max(BaseLift * high + (billows.y - 0.5) * BaseWaver, 0.0) * (1.0 - 0.75 * overcast) * (1.0 - height);
+    extent.top = extent.bottom + height;
+    return extent;
+}
+
+// The highest a cloud's top can be where the weather leaves this local coverage, as a share of the layer's thickness,
+// so rays need not look above it.
+float GetCloudCeiling(float local) {
+    const float height = min(max(0.15, 1.15 * lerp(0.35, 1.0, GetCloudGrowth(local))), 1.0);
+    const float lift = BaseLift + BaseWaver * 0.5;
+    return lift + (1.0 - lift) * height;
 }
 
 // The clouds' density seen as a layer: their column, with the thin outer parts carved into rounded lumps by the

@@ -127,21 +127,24 @@ void Scene::FinishChunkLoads() {
                 pending->state->root = root.GetId();
             } else {
                 Scene validation;
-                if (validation.LoadFromString(*pending->text, pending->assets))
+                if (validation.LoadFromString(*pending->text, pending->assets)) {
                     pending->state->root = root.GetId();
-                else
+                } else {
                     root.Destroy();
+                }
             }
         }
-        if (pending->state->root == EntityId::Invalid)
+        if (pending->state->root == EntityId::Invalid) {
             Log::GetEngineLogger().Error("Could not load scene chunk {}", pending->id.ToString());
+        }
         pending->state->done = true;
     }
 }
 
 void Scene::CancelChunkLoads() {
-    for (const auto& pending : m_chunkLoads)
+    for (const auto& pending : m_chunkLoads) {
         JobSystem::GetShared().Wait(pending->reading);
+    }
     m_chunkLoads.clear();
     for (const auto& weak : m_chunkStates) {
         if (const auto state = weak.lock()) {

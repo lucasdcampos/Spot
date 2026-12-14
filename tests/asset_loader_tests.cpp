@@ -22,16 +22,19 @@ struct LoaderValue {
     int value = 0;
 };
 } // namespace Spot::Tests
+
 namespace Spot {
 template <>
 struct AssetTypeOf<Tests::LoaderValue> {
     static constexpr AssetType Value = AssetType::Script;
 };
 } // namespace Spot
+
 namespace {
 struct LoaderFixture {
     TempDirectory directory;
     Spot::AssetId id = Spot::AssetId::Generate();
+
     LoaderFixture() {
         Spot::Detail::Manifest manifest;
         Spot::Detail::ManifestEntry entry;
@@ -46,6 +49,7 @@ struct LoaderFixture {
                                              Spot::AssetType::Script, writer.GetData()));
     }
 };
+
 Spot::AssetLoader ValueLoader(int offset) {
     return Spot::MakeAssetLoader<int>(
         [offset](Spot::AssetId, std::span<const std::byte> data) -> std::optional<int> {
@@ -57,6 +61,7 @@ Spot::AssetLoader ValueLoader(int offset) {
             return std::make_shared<const Spot::Tests::LoaderValue>(Spot::Tests::LoaderValue{value});
         });
 }
+
 void Finish(Spot::AssetManager& manager, const Spot::AssetRequest<Spot::Tests::LoaderValue>& request) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     while (!request.IsDone() && std::chrono::steady_clock::now() < deadline) {
@@ -127,10 +132,13 @@ TEST_CASE("Asset fields use only their archive manager even when a global manage
     Spot::AssetManager global(fixture.directory.GetPath()), supplied(fixture.directory.GetPath());
     global.RegisterLoader(Spot::AssetType::Script, ValueLoader(100));
     supplied.RegisterLoader(Spot::AssetType::Script, ValueLoader(200));
+
     struct RestoreManager {
         Spot::AssetManager* previous = Spot::Assets::GetManager();
+
         ~RestoreManager() { Spot::Detail::SetAssetManager(previous); }
     } restore;
+
     Spot::Detail::SetAssetManager(&global);
     nlohmann::json document{{"value", fixture.id.ToString()}};
     Spot::AssetRef<Spot::Tests::LoaderValue> unresolved;
@@ -179,8 +187,9 @@ TEST_CASE("Registered preload references create dependencies first and propagate
     bool childWasReady = false;
     loader.create = [&](Spot::AssetManager& assets, Spot::AssetId, void* data) -> std::shared_ptr<const void> {
         const int value = *static_cast<const int*>(data);
-        if (value == 42)
+        if (value == 42) {
             childWasReady = assets.IsLoaded(child);
+        }
         order.push_back(value);
         return std::make_shared<const Spot::Tests::LoaderValue>(Spot::Tests::LoaderValue{value});
     };

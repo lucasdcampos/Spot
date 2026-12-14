@@ -20,6 +20,7 @@ thread_local std::vector<AssetId> s_flatteningPrefabs;
 class FlattenScope {
 public:
     explicit FlattenScope(AssetId asset) { s_flatteningPrefabs.push_back(asset); }
+
     ~FlattenScope() { s_flatteningPrefabs.pop_back(); }
 
     FlattenScope(const FlattenScope&) = delete;

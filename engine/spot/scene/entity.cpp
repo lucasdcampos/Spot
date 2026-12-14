@@ -166,8 +166,10 @@ void Entity::MoveToScene(Scene& scene) {
 void Entity::MoveSubtree(Scene& scene) {
     struct MovingScope {
         bool& moving;
+
         ~MovingScope() { moving = false; }
     };
+
     m_movingScene = true;
     const MovingScope moving{m_movingScene};
     Scene& source = *m_scene;

@@ -36,11 +36,13 @@ std::string MakeLuauScriptTemplate(std::string_view name) {
 }
 
 void AttachScriptTokenizer(TextEditor::Language& language) {
-    for (const auto constructor : ScriptApi::ValueConstructors)
+    for (const auto constructor : ScriptApi::ValueConstructors) {
         language.declarations.emplace(constructor);
+    }
     language.identifiers.emplace(ScriptApi::Module);
-    for (const auto& hook : ScriptApi::Hooks)
+    for (const auto& hook : ScriptApi::Hooks) {
         language.identifiers.emplace(hook.name);
+    }
     const auto keywords = language.keywords;
     const auto identifiers = language.identifiers;
     const auto declarations = language.declarations;
@@ -48,25 +50,29 @@ void AttachScriptTokenizer(TextEditor::Language& language) {
     language.customTokenizer = [keywords, identifiers, declarations, getIdentifier](
                                    TextEditor::Iterator start, TextEditor::Iterator end, TextEditor::Color& color) {
         const auto finish = getIdentifier(start, end);
-        if (finish == start)
+        if (finish == start) {
             return start;
+        }
         std::string name;
-        for (auto cursor = start; cursor != finish; ++cursor)
+        for (auto cursor = start; cursor != finish; ++cursor) {
             name += static_cast<char>(*cursor);
+        }
         auto next = finish;
-        while (next != end && (*next == ' ' || *next == '\t'))
+        while (next != end && (*next == ' ' || *next == '\t')) {
             ++next;
+        }
         color = TextEditor::Color::identifier;
-        if (keywords.contains(name))
+        if (keywords.contains(name)) {
             color = TextEditor::Color::keyword;
-        else if (identifiers.contains(name))
+        } else if (identifiers.contains(name)) {
             color = TextEditor::Color::knownIdentifier;
-        else if (declarations.contains(name))
+        } else if (declarations.contains(name)) {
             color = TextEditor::Color::declaration;
-        else if (next != end && *next == '(')
+        } else if (next != end && *next == '(') {
             color = TextEditor::Color::knownIdentifier;
-        else if (name.front() >= 'A' && name.front() <= 'Z')
+        } else if (name.front() >= 'A' && name.front() <= 'Z') {
             color = TextEditor::Color::declaration;
+        }
         return finish;
     };
 }
@@ -121,12 +127,14 @@ const EditorScriptLanguage* FindEditorScriptLanguage(std::string_view path) {
     const std::size_t slash = path.find_last_of("/\\");
     const std::string_view fileName = slash == std::string_view::npos ? path : path.substr(slash + 1);
     const std::size_t dot = fileName.find_last_of('.');
-    if (dot == std::string_view::npos || dot == 0)
+    if (dot == std::string_view::npos || dot == 0) {
         return nullptr;
+    }
     const std::string extension = ToLower(fileName.substr(dot));
     for (const EditorScriptLanguage& language : Languages) {
-        if (language.extension == extension)
+        if (language.extension == extension) {
             return &language;
+        }
     }
     return nullptr;
 }
@@ -141,10 +149,12 @@ void ConfigureLuauEditor(TextEditor& editor) {
         result.keywords.clear();
         result.declarations.clear();
         result.identifiers.clear();
-        for (const auto keyword : LuauKeywords)
+        for (const auto keyword : LuauKeywords) {
             result.keywords.emplace(keyword);
-        for (const auto builtin : LuauBuiltins)
+        }
+        for (const auto builtin : LuauBuiltins) {
             result.identifiers.emplace(builtin);
+        }
         AttachScriptTokenizer(result);
         return result;
     }();

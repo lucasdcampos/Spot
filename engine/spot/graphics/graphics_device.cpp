@@ -578,91 +578,120 @@ ComputePipeline::ComputePipeline(std::unique_ptr<Impl> impl) : m_impl(std::move(
 
 TextureTable::TextureTable(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 TextureTable::~TextureTable() = default;
+
 std::uint32_t TextureTable::GetCapacity() const {
     return m_impl->capacity;
 }
+
 void* TextureTable::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
+
 ComputePipeline::~ComputePipeline() = default;
+
 void* ComputePipeline::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
 
 Buffer::Buffer(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 Buffer::~Buffer() = default;
+
 BufferUsage Buffer::GetUsage() const {
     return m_impl->usage;
 }
+
 std::uint32_t Buffer::GetSize() const {
     return m_impl->size;
 }
+
 void* Buffer::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
 
 Shader::Shader(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 Shader::~Shader() = default;
+
 ShaderStage Shader::GetStage() const {
     return m_impl->stage;
 }
+
 void* Shader::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
 
 Pipeline::Pipeline(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 Pipeline::~Pipeline() = default;
+
 void* Pipeline::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
 
 Texture::Texture(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 Texture::~Texture() = default;
+
 std::uint32_t Texture::GetWidth() const {
     return m_impl->desc.width;
 }
+
 std::uint32_t Texture::GetHeight() const {
     return m_impl->desc.height;
 }
+
 TextureFormat Texture::GetFormat() const {
     return m_impl->desc.format;
 }
+
 TextureType Texture::GetType() const {
     return m_impl->desc.type;
 }
+
 std::uint32_t Texture::GetDepth() const {
     return m_impl->desc.type == TextureType::Texture3D ? m_impl->desc.depth : 1;
 }
+
 std::uint32_t Texture::GetLayerCount() const {
     return m_impl->desc.type == TextureType::Cube ? 6 : GetDepth();
 }
+
 bool Texture::IsRenderTarget() const {
     return m_impl->desc.renderTarget;
 }
+
 bool Texture::IsStorage() const {
     return m_impl->desc.storage;
 }
+
 bool Texture::HasNormalVariance() const {
     return m_impl->desc.normalVariance;
 }
+
 std::uint32_t Texture::GetMipLevelCount() const {
     return m_impl->mipLevels;
 }
+
 std::uint32_t Texture::GetSampleCount() const {
     return m_impl->desc.sampleCount;
 }
+
 void* Texture::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }
 
 Sampler::Sampler(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {
 }
+
 Sampler::~Sampler() = default;
+
 void* Sampler::GetNativeHandle() const {
     return m_impl->GetNativeHandle();
 }

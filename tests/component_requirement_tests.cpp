@@ -106,6 +106,7 @@ class Spawned final : public Spot::Component {
     SPOT_REQUIRE_COMPONENTS(Health)
 public:
     explicit Spawned(std::unique_ptr<int> value) : value(std::move(value)) {}
+
     std::unique_ptr<int> value;
 };
 

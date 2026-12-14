@@ -5,6 +5,7 @@
 #include <spot.h>
 
 using Catch::Approx;
+
 namespace {
 Spot::ParticleSettings Settings() {
     Spot::ParticleSettings settings;
@@ -15,6 +16,7 @@ Spot::ParticleSettings Settings() {
     return settings;
 }
 } // namespace
+
 TEST_CASE("Particle emission is bounded and reuses expired storage", "[particles]") {
     auto settings = Settings();
     settings.maxParticles = 3;
@@ -29,6 +31,7 @@ TEST_CASE("Particle emission is bounded and reuses expired storage", "[particles
     simulation.Emit(2);
     CHECK(simulation.GetParticles().size() == 2);
 }
+
 TEST_CASE("Particle rate bursts and loops use simulation time", "[particles]") {
     auto settings = Settings();
     settings.duration = 0.5f;
@@ -48,6 +51,7 @@ TEST_CASE("Particle rate bursts and loops use simulation time", "[particles]") {
     simulation.Advance(1);
     CHECK(simulation.GetParticles().size() == 6);
 }
+
 TEST_CASE("Particle replay is deterministic across update partitions", "[particles]") {
     auto settings = Settings();
     settings.shape = Spot::ParticleShape::Sphere;
@@ -56,8 +60,9 @@ TEST_CASE("Particle replay is deterministic across update partitions", "[particl
     settings.sizeOverLifetime = Spot::Curve::Linear(1, 0);
     Spot::ParticleSimulation a(settings), b(settings);
     a.Advance(1);
-    for (int i = 0; i < 60; ++i)
+    for (int i = 0; i < 60; ++i) {
         b.Advance(1.0f / 60);
+    }
     REQUIRE(a.GetParticles().size() == b.GetParticles().size());
     for (std::size_t i = 0; i < a.GetParticles().size(); ++i) {
         CHECK(a.GetParticles()[i].position == b.GetParticles()[i].position);
@@ -68,6 +73,7 @@ TEST_CASE("Particle replay is deterministic across update partitions", "[particl
     b.Advance(std::numeric_limits<float>::infinity());
     CHECK(b.GetTime() == Approx(1));
 }
+
 TEST_CASE("Particle gravity lifetime modules and spaces compose", "[particles]") {
     auto settings = Settings();
     settings.gravity = {0, -2, 0};
@@ -88,6 +94,7 @@ TEST_CASE("Particle gravity lifetime modules and spaces compose", "[particles]")
     local.Emit(1, Spot::Matrix4::Translation({3, 0, 0}));
     CHECK(local.GetParticles()[0].position.x == 0);
 }
+
 TEST_CASE("Particle shapes sample inside their bounds", "[particles]") {
     auto settings = Settings();
     settings.radius = 2;
@@ -97,8 +104,9 @@ TEST_CASE("Particle shapes sample inside their bounds", "[particles]") {
         Spot::ParticleSimulation simulation(settings);
         simulation.Emit(100);
         for (const auto& p : simulation.GetParticles()) {
-            if (shape == Spot::ParticleShape::Sphere)
+            if (shape == Spot::ParticleShape::Sphere) {
                 CHECK(Spot::Length(p.position) <= 2.001f);
+            }
             if (shape == Spot::ParticleShape::Cone) {
                 CHECK(Spot::Length(p.position) <= 2.001f);
                 CHECK(Spot::Normalize(p.velocity).y >= std::cos(settings.coneAngle));
@@ -111,6 +119,7 @@ TEST_CASE("Particle shapes sample inside their bounds", "[particles]") {
         }
     }
 }
+
 TEST_CASE("Particle components simulate lazily and survive scene round trips", "[particles][scene]") {
     Spot::Scene scene;
     auto& entity = scene.CreateEntity();
@@ -139,6 +148,7 @@ TEST_CASE("Particle components simulate lazily and survive scene round trips", "
     scene.Update(0.1f);
     CHECK_FALSE(scene.FindComponent<Spot::ParticleSystem>());
 }
+
 TEST_CASE("Particle settings contain malformed serialized values", "[particles]") {
     auto settings = Settings();
     settings.maxParticles = 0;
@@ -175,6 +185,7 @@ TEST_CASE("Particle batches sort across emitters and preserve alpha order", "[pa
     CHECK(batch.GetDraws()[1].instance.color == Spot::Color::Red);
     CHECK(batch.GetDraws()[2].blend == Spot::ParticleDrawBlend::Additive);
 }
+
 TEST_CASE("Particle billboards stretch rotate and address flipbooks", "[particles][rendering]") {
     Spot::ParticleDrawSettings settings;
     settings.flipbookColumns = 2;

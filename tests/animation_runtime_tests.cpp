@@ -9,6 +9,7 @@ namespace {
 AssetRef<Skeleton> MakeSkeleton() {
     return std::make_shared<const Skeleton>(Skeleton{"Rig", {{"Root", -1, {}}}, {0}, {Matrix4{}}});
 }
+
 AssetRef<AnimationClip> MakeClip(float end) {
     return std::make_shared<const AnimationClip>(AnimationClip{
         "Move", 1, {{0, AnimationPath::Translation, AnimationInterpolation::Linear, {0, 1}, {{}, {end, 0, 0, 0}}}}});

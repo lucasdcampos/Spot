@@ -8,18 +8,23 @@ namespace Spot::Detail {
 namespace {
 QueryFilter Filter(std::span<const ScriptValue> arguments, std::size_t first) {
     QueryFilter filter;
-    if (arguments.size() > first)
+    if (arguments.size() > first) {
         filter.ignore = ReadScriptEntityId(arguments[first]);
-    if (arguments.size() > first + 1)
+    }
+    if (arguments.size() > first + 1) {
         filter.layerMask = Argument<std::uint32_t>(arguments[first + 1]);
-    if (arguments.size() > first + 2)
+    }
+    if (arguments.size() > first + 2) {
         filter.includeTriggers = Argument<bool>(arguments[first + 2]);
+    }
     return filter;
 }
+
 template <typename Hit>
 ScriptValue MakeHit(const std::shared_ptr<ScriptSceneContext>& context, const std::optional<Hit>& hit) {
-    if (!hit)
+    if (!hit) {
         return {};
+    }
     auto record = std::make_shared<ScriptRecord>();
     record->properties.emplace("entity", MakeScriptReference(context, hit->entity));
     record->properties.emplace(
@@ -38,15 +43,18 @@ ScriptValue CallScriptPhysics(Scene& scene, const std::shared_ptr<ScriptSceneCon
     // the origin. Results are hit objects, or null when nothing is met.
     const bool cast = name == "SphereCast" || name == "CircleCast2D";
     const std::size_t required = cast ? 4 : 3;
-    if (arguments.size() < required || arguments.size() > required + 3)
+    if (arguments.size() < required || arguments.size() > required + 3) {
         throw std::runtime_error("Incorrect argument count");
+    }
     const auto filter = Filter(arguments, required);
     const auto distance = Argument<float>(arguments[required - 1]);
-    if (!(distance >= 0))
+    if (!(distance >= 0)) {
         throw std::runtime_error("Query distance cannot be negative");
+    }
     const auto radius = cast ? Argument<float>(arguments[1]) : 0.0f;
-    if (cast && !(radius > 0))
+    if (cast && !(radius > 0)) {
         throw std::runtime_error("Cast radius must be positive");
+    }
     if (name == "Raycast" || name == "SphereCast") {
         auto& physics = scene.GetOrAddSystem<Spot::PhysicsWorld>();
         const auto origin = Argument<Vector3>(arguments[0]);

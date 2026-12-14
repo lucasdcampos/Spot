@@ -172,8 +172,9 @@ TEST_CASE("Consumed controls keep ownership through release after UI closes", "[
     Button(root, "Button", {10, 10});
     auto send = [&](const Spot::Event& event) {
         const bool used = scene.GetOrAddSystem<Spot::UiInputSystem>().HandleUiEvent(event, {800, 600}, &input);
-        if (!used)
+        if (!used) {
             input.OnEvent(event);
+        }
         return used;
     };
     CHECK(send(Spot::KeyPressedEvent{Spot::Key::Enter, false}));

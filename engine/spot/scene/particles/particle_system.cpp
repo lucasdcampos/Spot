@@ -11,56 +11,69 @@
 
 namespace Spot {
 void ParticleSystem::EnsureSystem() {
-    if (!GetScene().GetSystem<ParticleSceneSystem>())
+    if (!GetScene().GetSystem<ParticleSceneSystem>()) {
         GetScene().AddSystem<ParticleSceneSystem>();
+    }
 }
+
 void ParticleSystem::OnEnable() {
     EnsureSystem();
     if (!m_initialized) {
         m_initialized = true;
-        if (GetSettings().playOnStart)
+        if (GetSettings().playOnStart) {
             m_simulation.Play();
-        else
+        } else {
             m_simulation.Stop();
+        }
     }
 }
+
 void ParticleSystem::Play() {
     m_initialized = true;
     EnsureSystem();
     m_simulation.Play();
 }
+
 void ParticleSystem::Restart() {
     m_initialized = true;
     EnsureSystem();
     m_simulation.Restart();
 }
+
 void ParticleSystem::Emit(std::uint32_t count) {
     m_initialized = true;
     EnsureSystem();
     m_simulation.Emit(count, GetEntity().GetTransform().GetWorldMatrix());
 }
+
 void ParticleSystem::Simulate(float seconds) {
     m_simulation.Advance(seconds, GetEntity().GetTransform().GetWorldMatrix());
 }
+
 void ParticleSystem::Seek(float seconds) {
     m_simulation.Seek(seconds, GetEntity().GetTransform().GetWorldMatrix());
 }
+
 void ParticleSystem::Serialize(Archive& archive) {
     auto settings = GetSettings();
     archive.Field("settings", settings);
     archive.Field("texture", m_texture);
     // Saving does not mutate simulation. The inspector loads every frame; reset only on an actual edit.
-    if (archive.IsLoading() && settings != GetSettings())
+    if (archive.IsLoading() && settings != GetSettings()) {
         SetSettings(std::move(settings));
+    }
 }
+
 void ParticleSceneSystem::OnUpdate(float deltaTime) {
     SPOT_PROFILE_SCOPE("ParticleSceneSystem");
+
     // Each system simulates only its own particles, so they run together on the job system's threads, from world
     // transforms read here first, as reading one brings its ancestors' up to date.
     struct Due {
         ParticleSystem* system;
         Matrix4 transform;
     };
+
     std::vector<Due> due;
     GetScene().ForEachComponent<ParticleSystem>([&](ParticleSystem& system) {
         if (system.IsActiveAndEnabled()) {

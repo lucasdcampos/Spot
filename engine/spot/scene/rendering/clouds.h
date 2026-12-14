@@ -10,8 +10,9 @@ namespace Spot {
 // Clouds over the scene's Sky, which the wind carries across it and which change shape as they go. How much of the sky
 // the low ones cover, of what kind they are, how high and how large, how soft their edges are, how much of it the thin
 // layers above them cover and how the wind blows are set on the component, in the scene, like any other: a game only
-// adds it beside its sky. They stay where they are in the world as the camera moves, and can be flown over and, drawn
-// as a volume (Renderer3DConfig::volumetricClouds), through.
+// adds it beside its sky. The low clouds are not all alike: each has its own height, size and base, so some are small
+// and low, a few tower, and their bases are not level. They stay where they are in the world as the camera moves, and
+// can be flown over and, drawn as a volume (Renderer3DConfig::volumetricClouds), through.
 //
 //     auto& sky = scene.CreateEntity("Sky");
 //     sky.AddComponent<Spot::Sky>();
@@ -28,11 +29,12 @@ public:
     float coverage = 0.45f;
     // How opaque their thick parts are, from 0 to 1.
     float density = 0.85f;
-    // In meters: the layer's altitude above the ground (Y 0) and about how wide a cloud is.
-    float height = 1500.0f;
-    float size = 900.0f;
-    // How tall the tallest heaps rise from their altitude, in meters.
-    float thickness = 1500.0f;
+    // In meters: the layer's altitude above the ground (Y 0) and about how wide a cloud is. Each cloud has its own
+    // size and its own base, between the altitude and a share of the thickness above it, so they are not level.
+    float height = 1200.0f;
+    float size = 600.0f;
+    // How tall the tallest heaps rise from their altitude, in meters; most are lower.
+    float thickness = 1000.0f;
     // From 0, crisp edges, to 1, wispy.
     float softness = 0.35f;
     // From 0, flat sheets (stratus and stratocumulus), to 1, separate heaps (cumulus); varies across the sky.

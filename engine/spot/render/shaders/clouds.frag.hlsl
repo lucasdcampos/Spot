@@ -4,12 +4,12 @@
 #include "clouds.hlsl"
 
 // The sky's low clouds as a layer, drawn over the view after its opaque surfaces, where the volume is not drawn. The
-// same shapes as the volume's stand on the layer's altitude as columns as tall as the volume's clouds rise, a
-// heightfield each pixel's ray steps through, wherever the camera is: from below it meets the bases overhead and the
-// sides of the clouds beside them, from above their tops. They are lit as the volume's are: the light reaches the point
-// the viewer sees through the columns between it and the light, and is scattered toward the viewer through as much
-// cloud as the view crosses. The shader gives the depth of that point, so what is nearer hides them, and they hide what
-// is beyond, such as the ground seen from above.
+// same shapes as the volume's stand above the layer's altitude as columns between each cloud's underside and its top,
+// as the volume's clouds rise, a heightfield each pixel's ray steps through, wherever the camera is: from below it
+// meets the bases overhead and the sides of the clouds beside them, from above their tops. They are lit as the volume's
+// are: the light reaches the point the viewer sees through the columns between it and the light, and is scattered
+// toward the viewer through as much cloud as the view crosses. The shader gives the depth of that point, so what is
+// nearer hides them, and they hide what is beyond, such as the ground seen from above.
 
 // render/cloud_noise.h tells what each channel holds.
 Texture2D<float4> cloudNoise : register(t0, space2);
@@ -65,29 +65,44 @@ float GetLayerDistance(float height, float altitude, float mu) {
 // looked for that would shade the one the viewer sees, and how deep that shade is: the relief of a cloud's lumps.
 static const float FineScale = 3.3;
 static const float ReliefReach = 0.06;
-static const float ReliefDepth = 12.0;
+static const float ReliefDepth = 7.0;
 
 // How much of their height the volume's clouds fill before they round off, which the columns stand as tall as, and
 // how far in from the edge of their shapes the volume's billows and swells carve them, which the columns start at.
 static const float DomeHeight = 0.65;
 static const float ColumnErosion = 0.25;
+// How far in from their edge the wisps fray the columns.
+static const float FrayDepth = 0.35;
 
-// How tall, in meters, and how dense the cloud standing at a point of the noise is, for the weather around it: a dome
-// that rises from nothing at its edge, lumpy with billows.
-float GetColumn(float2 uv, inout CloudWeather weather, float level, out float density) {
-    const float shape = GetCloudColumn(cloudNoise, cloudSampler, uv, weather, volume.w, level);
+// How dense the cloud standing at a point of the noise is, for the weather around it, and where its underside and its
+// top are, in meters above the layer's altitude: a dome that rises from nothing at its edge, lumpy with billows, on a
+// base of its own. Without a cloud there the top is at the bottom.
+float GetColumn(float2 uv, inout CloudWeather weather, float level, bool lumpy, out float density,
+                out float bottom) {
+    float shape = GetCloudColumn(cloudNoise, cloudSampler, uv, weather, volume.w, level);
+    bottom = 0.0;
     // An overcast sky is one sheet, as dense in its thin parts as nearly in its thick ones, as the volume's is.
     const float overcast = pow(weather.local, 4.0);
+    // Fine wisps fray their edges, as the volume's billows do.
+    if (shape > 0.0) {
+        const float fray = cloudNoise.SampleLevel(cloudSampler, uv * DetailScale * FineScale + 0.37, level).b;
+        shape = saturate(shape - (1.0 - fray) * FrayDepth * (1.0 - overcast) * (1.0 - shape));
+    }
     const float erosion = ColumnErosion * (1.0 - overcast);
     density = saturate((shape - erosion) / (1.0 - erosion));
     density = shape > 0.0 ? lerp(density, 0.4 + 0.6 * density, overcast) : 0.0;
-    const float dome =
-        GetCloudTop(density, weather.kind, weather.local) * volume.x * DomeHeight * smoothstep(0.0, 0.5, density);
-    if (dome <= 0.0) {
+    if (density <= 0.0) {
         return 0.0;
     }
-    const float billow = cloudNoise.SampleLevel(cloudSampler, uv * DetailScale, level).g;
-    return dome * lerp(0.7, 1.15, billow);
+    const CloudExtent extent = GetCloudExtent(cloudNoise, cloudSampler, uv, density, weather, level, lumpy, false);
+    bottom = extent.bottom * volume.x;
+    return bottom + (extent.top - extent.bottom) * volume.x * DomeHeight * smoothstep(0.0, 0.5, density);
+}
+
+// How far, in meters, a height is inside the cloud between the bottom and the top: negative outside, so the first of a
+// ray's points inside any is where it turns positive.
+float GetMargin(float height, float bottom, float top) {
+    return min(height - bottom, top - height);
 }
 
 // The billows, two octaves deep, so each lump of a cloud is lumpy too, and the wisps of soft ones.
@@ -115,7 +130,7 @@ Output main(Input input) {
         GetCloudWeather(cloudNoise, cloudSampler,
                         (camera.xz + direction.xz * max(slabDistance, 0.0) - cloudMotion.xy) / (size * cloudMotion.z),
                         coverage, volume.z, volume.w);
-    const float tallest = min(GetCloudTop(1.0, weather.kind, weather.local) * DomeHeight * 1.05, 1.0) * volume.x;
+    const float tallest = GetCloudCeiling(weather.local) * volume.x;
     const bool above = !below && camera.y > base + tallest;
     const float distance = below ? GetLayerDistance(camera.y, base, direction.y)
                                  : (above ? GetLayerDistance(camera.y, base + tallest, direction.y) : 0.0);
@@ -149,17 +164,20 @@ Output main(Input input) {
     for (int i = 0; i < COLUMN_STEPS; ++i) {
         const float step = span * i / (COLUMN_STEPS - 1);
         float stepColumn;
-        const float inside =
-            GetColumn(uv + direction.xz * step * toNoise, weather, level, stepColumn) - (entryHeight + rise * step);
+        float stepBottom;
+        const float stepTop =
+            GetColumn(uv + direction.xz * step * toNoise, weather, level, true, stepColumn, stepBottom);
+        const float inside = GetMargin(entryHeight + rise * step, stepBottom, stepTop);
         if (inside > 0.0) {
             along = step;
             if (i > 0) {
                 for (int k = 0; k < 2; ++k) {
                     const float between = lerp(outsideAlong, along, saturate(outside / (outside - inside)));
                     float betweenColumn;
-                    const float betweenInside =
-                        GetColumn(uv + direction.xz * between * toNoise, weather, level, betweenColumn) -
-                        (entryHeight + rise * between);
+                    float betweenBottom;
+                    const float betweenTop = GetColumn(uv + direction.xz * between * toNoise, weather, level, true,
+                                                       betweenColumn, betweenBottom);
+                    const float betweenInside = GetMargin(entryHeight + rise * between, betweenBottom, betweenTop);
                     if (betweenInside > 0.0) {
                         along = between;
                     } else {
@@ -180,17 +198,19 @@ Output main(Input input) {
     }
     along = max(along, 0.0);
     float column;
+    float seenBottom;
     const float2 seen = uv + direction.xz * along * toNoise;
-    const float height = GetColumn(seen, weather, level, column);
-    const float seenHeight = clamp(entryHeight + rise * along, 0.0, height);
+    const float seenTop = GetColumn(seen, weather, level, true, column, seenBottom);
+    const float seenHeight = clamp(entryHeight + rise * along, seenBottom, max(seenTop, seenBottom));
     const float4 detail = GetDetail(seen, dx, dy);
     const float density = GetDensity(column, detail, weather.local, cloudShape.z) * smoothstep(0.05, 0.4, column);
 
     // The cloud the view crosses from there, at a few points beyond it, so thin edges let the sky through and dense
     // middles do not; they move with the point, so they do not show as bands either.
     const float sigma = Extinction * cloudShape.y;
-    const float reachInside = min(max(rise > 0.0 ? tallest - seenHeight : seenHeight, 0.0) / abs(rise) + 50.0,
-                                  MaxCrossing * size / across);
+    const float reachInside =
+        min(max(rise > 0.0 ? seenTop - seenHeight : seenHeight - seenBottom, 0.0) / abs(rise) + 50.0,
+            MaxCrossing * size / across);
     float opticalDepth = 0.0;
     float previousShare = 0.0;
     for (int m = 1; m <= 3; ++m) {
@@ -198,8 +218,10 @@ Output main(Input input) {
         const float beyond = along + reachInside * (previousShare + share) * 0.5;
         const float2 at = uv + direction.xz * beyond * toNoise;
         float atColumn;
-        const float atHeight = GetColumn(at, weather, level, atColumn);
-        const float inside = saturate((atHeight - (entryHeight + rise * beyond)) / max(atHeight * 0.2, 30.0));
+        float atBottom;
+        const float atTop = GetColumn(at, weather, level, false, atColumn, atBottom);
+        const float inside = saturate(GetMargin(entryHeight + rise * beyond, atBottom, atTop) /
+                                      max((atTop - atBottom) * 0.2, 30.0));
         const float4 atDetail = cloudNoise.SampleLevel(cloudSampler, at * DetailScale, level);
         const float atDensity =
             GetDensity(atColumn, atDetail, weather.local, cloudShape.z) * smoothstep(0.05, 0.4, atColumn);
@@ -208,7 +230,10 @@ Output main(Input input) {
     }
     // The billows the view meets make the cloud thicker in some places than others.
     const float averageDepth = sigma * 0.35 * min(volume.x * 0.3 / abs(rise), MaxCrossing * size);
-    const float opacity = lerp(1.0 - exp(-opticalDepth * lerp(0.6, 1.3, detail.g)),
+    // Their edges are thin: the first column the view meets lets the sky through where it is, and more as its billows
+    // carve it, rather than ending at a line.
+    const float rim = lerp(smoothstep(0.0, 0.45, density), 1.0, pow(weather.local, 4.0));
+    const float opacity = lerp((1.0 - exp(-opticalDepth * lerp(0.6, 1.3, detail.g))) * rim,
                                weather.local * (1.0 - exp(-averageDepth)), far);
     if (opacity <= 0.001) {
         discard;
@@ -228,18 +253,22 @@ Output main(Input input) {
         const float farther = reach * (j * j) / (LIGHT_SAMPLES * LIGHT_SAMPLES);
         const float middle = (previous + farther) * 0.5;
         float neighbor;
+        float neighborBottom;
         const float neighborTop =
-            GetColumn(seen + toLight.xz * middle * toNoise, weather, level + 0.5, neighbor);
+            GetColumn(seen + toLight.xz * middle * toNoise, weather, level + 0.5, false, neighbor, neighborBottom);
         const float lifted = seenHeight + toLight.y * middle;
-        // Inside the column while below its top, fading over the last tenth of it rather than ending at a step.
-        lightDepth += neighbor * saturate((neighborTop - lifted) / max(neighborTop * 0.1, 1.0)) * (farther - previous);
+        // Inside the cloud while between its bottom and its top, fading over a third of it, not ending at a step.
+        lightDepth += neighbor *
+                      saturate(GetMargin(lifted, neighborBottom, neighborTop) /
+                               max((neighborTop - neighborBottom) * 0.35, 1.0)) *
+                      (farther - previous);
         previous = farther;
     }
     // A lump toward the light shades the one beside it, which shows the lumps in relief.
     const float sideways = max(length(toLight.xz), 1e-3);
     const float2 toward = toLight.xz / sideways * (ReliefReach / cloudMotion.z);
     const float4 shading = GetDetail(seen + toward, dx, dy);
-    const float upper = height > 0.0 ? saturate(seenHeight / height) : 0.5;
+    const float upper = seenTop > seenBottom ? saturate((seenHeight - seenBottom) / (seenTop - seenBottom)) : 0.5;
     const float relief = max(shading.g - detail.g, 0.0) * ReliefDepth * density * (1.0 - far) * lerp(1.0, 0.7, upper);
     // The billows over the point thin or thicken the cloud the light crosses to it, which mottles their bases, and a
     // little their sunlit sides.

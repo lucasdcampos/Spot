@@ -328,8 +328,9 @@ void ViewportRenderer::Render(RenderContext& context, const ViewportTargets& tar
     } else if (automaticExposure) {
         automaticExposure->Reset();
     }
-    if (pixelPerfect)
+    if (pixelPerfect) {
         tonemapping.dither = false;
+    }
     const GradingSettings grading = look ? look->GetGrading() : options.grading;
     const BloomSettings bloom = look ? look->GetBloom() : options.bloom;
     const Texture* glow = pixelPerfect ? nullptr : m_bloom->Render(context, *hdr, bloom);

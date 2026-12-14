@@ -27,10 +27,15 @@ public:
 
 protected:
     void OnBeforeFixedSteps(float /*deltaTime*/) override { Record("before"); }
+
     void OnFixedUpdate(float /*fixedDeltaTime*/) override { Record("fixed"); }
+
     void OnAfterFixedSteps(float /*deltaTime*/) override { Record("after"); }
+
     void OnUpdate(float /*deltaTime*/) override { Record("update"); }
+
     void OnLateUpdate(float /*deltaTime*/) override { Record("late"); }
+
     void OnBeforeRender() override { Record("render"); }
 
     void Record(const char* hook) { m_calls.push_back(m_label + "." + hook); }
@@ -62,7 +67,9 @@ public:
 
 protected:
     void OnFixedUpdate(float /*fixedDeltaTime*/) override { m_calls.emplace_back("component.fixed"); }
+
     void OnUpdate(float /*deltaTime*/) override { m_calls.emplace_back("component.update"); }
+
     void OnLateUpdate(float /*deltaTime*/) override { m_calls.emplace_back("component.late"); }
 
 private:
@@ -133,8 +140,10 @@ TEST_CASE("Systems are reused by exact type and forward construction arguments",
     class Configured final : public SceneSystem {
     public:
         explicit Configured(std::unique_ptr<int> value) : value(std::move(value)) {}
+
         std::unique_ptr<int> value;
     };
+
     Scene scene;
     auto value = std::make_unique<int>(42);
     auto& first = scene.GetOrAddSystem<Configured>(std::move(value));
@@ -219,9 +228,13 @@ public:
 
 protected:
     void OnComponentAdded(Spot::Component&) override { m_calls.emplace_back("added"); }
+
     void OnComponentRemoved(Spot::Component&) override { m_calls.emplace_back("removed"); }
+
     void OnEntityLayerChanged(Spot::Entity&) override { m_calls.emplace_back("layer"); }
+
     void OnEntityDestroyed(Spot::Entity&) override { m_calls.emplace_back("destroyed"); }
+
     void OnEntityMoved(Spot::Entity& entity, Scene& source, Scene& destination) override {
         REQUIRE(&entity.GetScene() == &GetScene());
         m_calls.emplace_back(&GetScene() == &source ? "leaving" : "entered");

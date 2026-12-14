@@ -278,10 +278,13 @@ TEST_CASE("Luau source modules load imported assets and share the explicit spot 
         std::filesystem::rename(fixture.sources, fixture.temp.GetPath() / "unavailable_sources");
     }
     Spot::Tests::RegisteredAssetManager assets(directory);
+
     struct AssetScope {
         Spot::AssetManager* previous = Spot::Assets::GetManager();
+
         ~AssetScope() { Spot::Detail::SetAssetManager(previous); }
     } scope;
+
     Spot::Detail::SetAssetManager(&assets);
     Spot::Scene scene;
     auto& entity = scene.CreateEntity("Player");
@@ -338,15 +341,19 @@ TEST_CASE("Luau receives registered native engine libraries without adapter spec
     class Combat final : public Spot::ScriptObject {
     public:
         Spot::ScriptValue Call(std::string_view name, std::span<const Spot::ScriptValue> arguments) override {
-            if (name == "damage" && arguments.size() == 2)
+            if (name == "damage" && arguments.size() == 2) {
                 return std::get<double>(arguments[0]) - std::get<double>(arguments[1]);
+            }
             return ScriptObject::Call(name, arguments);
         }
     };
+
     Spot::RegisterScriptLibrary("combat", [] { return std::make_shared<Combat>(); });
+
     struct Cleanup {
         ~Cleanup() { Spot::UnregisterScriptLibrary("combat"); }
     } cleanup;
+
     Console console;
     Spot::Scene scene;
     auto& component = scene.CreateEntity().AddComponent<Spot::ScriptComponent>();
@@ -377,10 +384,13 @@ TEST_CASE("Luau supports file scope modules struct formatting and execution budg
         end
     )");
     Spot::Tests::RegisteredAssetManager assets(fixture.imported);
+
     struct AssetScope {
         Spot::AssetManager* previous = Spot::Assets::GetManager();
+
         ~AssetScope() { Spot::Detail::SetAssetManager(previous); }
     } scope;
+
     Spot::Detail::SetAssetManager(&assets);
 
     Spot::Scene scene;
@@ -496,22 +506,28 @@ TEST_CASE("Luau resolves host property tokens once and keeps values live", "[lua
         mutable int resolutions = 0;
         double value = 0;
         bool persistent = false;
+
         bool IsPersistentReference() const override { return persistent; }
+
         bool HasMethod(std::string_view) const override { return false; }
+
         std::size_t ResolveProperty(std::string_view name) const override {
             ++resolutions;
             REQUIRE(name == "value");
             return 1;
         }
+
         Spot::ScriptValue GetResolved(std::size_t id, std::string_view) const override {
             REQUIRE(id == 1);
             return value;
         }
+
         void SetResolved(std::size_t id, std::string_view, const Spot::ScriptValue& updated) override {
             REQUIRE(id == 1);
             value = std::get<double>(updated);
         }
     };
+
     bool persistent = false;
     SECTION("A script retains a host object") {
     }
@@ -521,9 +537,11 @@ TEST_CASE("Luau resolves host property tokens once and keeps values live", "[lua
     auto counter = std::make_shared<Counter>();
     counter->persistent = persistent;
     Spot::RegisterScriptLibrary("property_counter", [counter] { return counter; });
+
     struct Cleanup {
         ~Cleanup() { Spot::UnregisterScriptLibrary("property_counter"); }
     } cleanup;
+
     Spot::Scene scene;
     auto& script = scene.CreateEntity().AddComponent<Spot::ScriptComponent>();
     script.language = "luau";
@@ -545,8 +563,9 @@ TEST_CASE("Luau resolves host property tokens once and keeps values live", "[lua
         end
     )";
     const int frames = persistent ? 20 : 2;
-    for (int frame = 0; frame < frames; ++frame)
+    for (int frame = 0; frame < frames; ++frame) {
         scene.Update(0.01f);
+    }
     CHECK_FALSE(script.IsFaulted());
     CHECK(counter->value == frames * 100);
     CHECK(counter->resolutions == 1);

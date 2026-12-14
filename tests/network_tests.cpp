@@ -26,7 +26,9 @@ public:
         archive.Field("label", label);
         archive.Field("target", target);
     }
+
     void OnReplicated() override { ++replications; }
+
     void Serialize(Spot::Archive& archive) override { archive.Field("label", label); }
 };
 

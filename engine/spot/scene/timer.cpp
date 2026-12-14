@@ -48,10 +48,13 @@ void TimerQueue::Update(float deltaTime, const std::function<bool()>& shouldCont
         return;
     }
     m_updating = true;
+
     struct Reset {
         bool& updating;
+
         ~Reset() { updating = false; }
     } reset{m_updating};
+
     std::vector<InvokeId> pending;
     pending.reserve(m_timers.size());
     for (auto& timer : m_timers) {

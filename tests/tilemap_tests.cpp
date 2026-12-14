@@ -5,6 +5,7 @@
 #include <spot/scene/physics2d/physics_world_2d.h>
 
 using namespace Spot;
+
 TEST_CASE("Tilemap grids resize preserve cells and reject invalid edits", "[tilemap]") {
     TilemapData data;
     REQUIRE(data.Resize(3, 2));
@@ -21,13 +22,16 @@ TEST_CASE("Tilemap grids resize preserve cells and reject invalid edits", "[tile
     data.cells.push_back(0);
     CHECK_FALSE(data.IsValid());
 }
+
 TEST_CASE("Tilemap collision rectangles merge row runs without filling holes", "[tilemap][physics2d]") {
     TilemapData data;
     data.Resize(4, 3);
     data.definitions = {{0, true}, {1, false}};
-    for (int y = 0; y < 2; ++y)
-        for (int x = 0; x < 3; ++x)
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 3; ++x) {
             data.SetCell(x, y, 0);
+        }
+    }
     data.SetCell(3, 2, 0);
     data.SetCell(0, 2, 1);
     data.cellSize = {2, 3};
@@ -43,14 +47,18 @@ TEST_CASE("Tilemap collision rectangles merge row runs without filling holes", "
     CHECK(boxes.capacity() == capacity);
     data.Resize(256, 256);
     data.cellSize = {1, 1};
-    for (int y = 0; y < 256; ++y)
-        for (int x = 0; x < 256; ++x)
+    for (int y = 0; y < 256; ++y) {
+        for (int x = 0; x < 256; ++x) {
             data.SetCell(x, y, (x + y) % 2 == 0 ? 0 : -1);
+        }
+    }
     data.BuildCollisionBoxes(boxes);
     CHECK(boxes.size() == 32768);
-    for (const auto& box : boxes)
+    for (const auto& box : boxes) {
         CHECK(box.size == Vector2{1, 1});
+    }
 }
+
 TEST_CASE("Tilemap colliders rebuild after painting and follow transforms and activity", "[tilemap][physics2d]") {
     Scene scene;
     auto& entity = scene.CreateEntity("Map");
@@ -89,6 +97,7 @@ TEST_CASE("Tilemap colliders rebuild after painting and follow transforms and ac
     CHECK(restoredMap->GetComponent<Tilemap>()->GetCell(1, 0) == 0);
     CHECK(restored.GetOrAddSystem<Spot::PhysicsWorld2D>().Raycast({0, 4}, {1, 0}, 10));
 }
+
 TEST_CASE("A falling 2D body rests on tiles and falls through erased tiles", "[tilemap][physics2d]") {
     Scene scene;
     auto& floor = scene.CreateEntity();
@@ -96,20 +105,23 @@ TEST_CASE("A falling 2D body rests on tiles and falls through erased tiles", "[t
     auto data = map.GetData();
     data.Resize(4, 1);
     data.definitions[0].solid = true;
-    for (int x = 0; x < 4; ++x)
+    for (int x = 0; x < 4; ++x) {
         data.SetCell(x, 0, 0);
+    }
     REQUIRE(map.SetData(data));
     floor.AddComponent<TilemapCollider2D>();
     auto& ball = scene.CreateEntity();
     ball.GetTransform().SetPosition({1.5f, 3, 5});
     ball.AddComponent<CircleCollider2D>();
     ball.AddComponent<Rigidbody2D>();
-    for (int i = 0; i < 180; ++i)
+    for (int i = 0; i < 180; ++i) {
         scene.Update(Scene::DefaultFixedTimeStep);
+    }
     CHECK(ball.GetTransform().GetWorldPosition().y == Catch::Approx(1.5f).margin(0.04f));
     REQUIRE(map.SetCell(1, 0, -1));
-    for (int i = 0; i < 120; ++i)
+    for (int i = 0; i < 120; ++i) {
         scene.Update(Scene::DefaultFixedTimeStep);
+    }
     CHECK(ball.GetTransform().GetWorldPosition().y < 0);
     CHECK(ball.GetTransform().GetWorldPosition().z == 5);
 }

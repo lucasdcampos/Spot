@@ -8,10 +8,12 @@ Vector3 Apply(const Matrix4& matrix, Vector3 value, float w) {
     const auto result = matrix * Vector4{value.x, value.y, value.z, w};
     return {result.x, result.y, result.z};
 }
+
 Vector4 Pack(Vector3 value, float w = 0) {
     return {value.x, value.y, value.z, w};
 }
 } // namespace
+
 void ParticleBatch::Add(std::span<const Particle> particles, const ParticleDrawSettings& settings,
                         const Camera3D& camera, const Matrix4& emitter, const Texture* texture) {
     const auto cameraRight = camera.GetRight(), cameraUp = camera.GetUp(), forward = camera.GetForward();
@@ -24,13 +26,15 @@ void ParticleBatch::Add(std::span<const Particle> particles, const ParticleDrawS
                           Length(Apply(emitter, {0, 0, 1}, 0))});
     }
     for (const auto& particle : particles) {
-        if (particle.size <= 0 || particle.color.a <= 0)
+        if (particle.size <= 0 || particle.color.a <= 0) {
             continue;
+        }
         const auto position = transformed ? Apply(emitter, particle.position, 1) : particle.position;
         const auto velocity = transformed ? Apply(emitter, particle.velocity, 0) : particle.velocity;
         const float depth = Dot(position - camera.position, forward);
-        if (depth + particle.size * scale < camera.nearPlane || depth - particle.size * scale > camera.farPlane)
+        if (depth + particle.size * scale < camera.nearPlane || depth - particle.size * scale > camera.farPlane) {
             continue;
+        }
         Vector3 right = cameraRight, up = cameraUp;
         if (settings.facing == ParticleDrawFacing::Stretched) {
             const auto projected = velocity - forward * Dot(velocity, forward);
@@ -68,12 +72,15 @@ void ParticleBatch::Add(std::span<const Particle> particles, const ParticleDrawS
                            m_draws.size()});
     }
 }
+
 void ParticleBatch::Sort() {
     std::sort(m_draws.begin(), m_draws.end(), [](const ParticleDraw& a, const ParticleDraw& b) {
-        if (a.blend != b.blend)
+        if (a.blend != b.blend) {
             return a.blend == ParticleDrawBlend::Alpha;
-        if (a.blend == ParticleDrawBlend::Alpha && a.depth != b.depth)
+        }
+        if (a.blend == ParticleDrawBlend::Alpha && a.depth != b.depth) {
             return a.depth > b.depth;
+        }
         return a.sequence < b.sequence;
     });
 }

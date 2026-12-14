@@ -26,6 +26,7 @@ public:
             Log::Error("The network could not be initialized");
         }
     }
+
     ~ENetUser() {
         if (--s_users == 0) {
             enet_deinitialize();

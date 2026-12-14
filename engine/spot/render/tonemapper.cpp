@@ -34,8 +34,7 @@ std::unique_ptr<Tonemapper> Tonemapper::Create(GraphicsDevice& device, TextureFo
         device.UploadToTexture(*tonemapper->m_unitExposure, std::array<std::uint8_t, 4>{255, 255, 255, 255});
     }
     if (!tonemapper->m_pass || !tonemapper->m_sampler || !tonemapper->m_bloomSampler || !tonemapper->m_scaledSampler ||
-        !tonemapper->m_lutSampler ||
-        !tonemapper->m_black || !tonemapper->m_unitExposure) {
+        !tonemapper->m_lutSampler || !tonemapper->m_black || !tonemapper->m_unitExposure) {
         Log::GetEngineLogger().Error("Could not create the tonemapper");
         return nullptr;
     }
@@ -53,12 +52,14 @@ void Tonemapper::Draw(RenderPass& pass, const Texture& hdr, const TonemapSetting
     const Texture* lut = grading.lut && grading.lut->GetWidth() == grading.lut->GetHeight() * grading.lut->GetHeight()
                              ? grading.lut
                              : nullptr;
+
     struct Uniforms {
         Vector4 settings;
         Vector4 balanceAndContrast;
         Vector4 grading;
         Vector4 lutSizeAndBloom;
     };
+
     pass.PushFragmentUniforms(
         0, Uniforms{
                .settings = {std::max(settings.exposure, 0.0f), static_cast<float>(settings.op),

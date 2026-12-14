@@ -33,6 +33,7 @@ TEST_CASE("Selected particle previews replay without running gameplay or changin
     preview.Update(scene, 0.1f);
     CHECK(effect.GetParticles().size() == 3);
 }
+
 TEST_CASE("Particle previews resolve stable component ids after selection changes and reloads", "[editor][particles]") {
     Spot::Scene scene;
     auto& first = scene.CreateEntity();

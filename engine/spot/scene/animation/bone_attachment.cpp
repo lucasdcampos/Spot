@@ -49,9 +49,11 @@ void BoneAttachment::OnEnable() {
         GetScene().AddSystem<AnimationSystem>();
     }
 }
+
 void BoneAttachment::OnDisable() {
     GetEntity().GetTransform().ClearWorldOverride();
 }
+
 void BoneAttachment::OnDestroy() {
     GetEntity().GetTransform().ClearWorldOverride();
 }

@@ -127,6 +127,7 @@ struct DeviceFeatures {
         core.pNext = &vulkan12;
         vulkan12.pNext = &vulkan13;
     }
+
     DeviceFeatures(const DeviceFeatures&) = delete;
     DeviceFeatures& operator=(const DeviceFeatures&) = delete;
 };

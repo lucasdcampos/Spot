@@ -215,10 +215,12 @@ bool ImportModel(ImportContext& context) {
         rig.push_back(
             {node.name, node.parent ? static_cast<std::int32_t>(*node.parent) : -1, Decompose(node.transform)});
     }
+
     struct ImportedClip {
         std::string key;
         AnimationClip clip;
     };
+
     std::vector<ImportedClip> clips;
     for (std::size_t i = 0; i < model->animations.size(); ++i) {
         auto& source = model->animations[i];

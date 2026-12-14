@@ -18,12 +18,14 @@ void AnimatorParameter::Serialize(Archive& archive) {
     archive.Field("type", type, {.enumNames = Types});
     archive.Field("default", defaultValue);
 }
+
 void AnimatorCondition::Serialize(Archive& archive) {
     static constexpr std::array<std::string_view, 4> Comparisons{"Greater", "Less", "Equal", "Not equal"};
     archive.Field("parameter", parameter);
     archive.Field("comparison", comparison, {.enumNames = Comparisons});
     archive.Field("threshold", threshold);
 }
+
 void AnimatorState::Serialize(Archive& archive) {
     archive.Field("name", name);
     archive.Field("clip", clip);
@@ -32,6 +34,7 @@ void AnimatorState::Serialize(Archive& archive) {
     archive.Field("editorPosition", editorPosition, {.hidden = true});
     archive.Field("blendTree", blendTree);
 }
+
 void AnimatorTransition::Serialize(Archive& archive) {
     archive.Field("from", from);
     archive.Field("to", to);
@@ -40,6 +43,7 @@ void AnimatorTransition::Serialize(Archive& archive) {
     archive.Field("duration", duration);
     archive.Field("interruptible", interruptible);
 }
+
 void AnimatorController::Serialize(Archive& archive) {
     archive.Field("parameters", parameters);
     archive.Field("states", states);
@@ -116,6 +120,7 @@ std::string AnimatorController::SaveToString() const {
     copy.Serialize(archive);
     return document.dump(2) + "\n";
 }
+
 std::optional<AnimatorController> AnimatorController::LoadFromString(std::string_view text, AssetManager* assets) {
     auto document = nlohmann::json::parse(text, nullptr, false);
     if (!document.is_object() || !document.contains("version") || document["version"] != 1) {
@@ -137,6 +142,7 @@ void AnimatorControllerRuntime::SetController(AssetRef<AnimatorController> contr
     m_controller = controller && controller->IsValid() ? std::move(controller) : AssetRef<AnimatorController>{};
     Restart();
 }
+
 void AnimatorControllerRuntime::Restart() {
     m_values.clear();
     if (m_controller) {
@@ -150,6 +156,7 @@ void AnimatorControllerRuntime::Restart() {
     m_remainingFade = 0;
     m_interruptible = true;
 }
+
 bool AnimatorControllerRuntime::Set(std::string_view name, double value, AnimatorParameterType type) {
     if (!m_controller || !std::isfinite(value)) {
         return false;
@@ -162,21 +169,27 @@ bool AnimatorControllerRuntime::Set(std::string_view name, double value, Animato
     }
     return false;
 }
+
 bool AnimatorControllerRuntime::SetFloat(std::string_view name, float value) {
     return Set(name, value, AnimatorParameterType::Float);
 }
+
 bool AnimatorControllerRuntime::SetInt(std::string_view name, int value) {
     return Set(name, static_cast<double>(value), AnimatorParameterType::Int);
 }
+
 bool AnimatorControllerRuntime::SetBool(std::string_view name, bool value) {
     return Set(name, value ? 1.0f : 0.0f, AnimatorParameterType::Bool);
 }
+
 bool AnimatorControllerRuntime::SetTrigger(std::string_view name) {
     return Set(name, 1, AnimatorParameterType::Trigger);
 }
+
 bool AnimatorControllerRuntime::ResetTrigger(std::string_view name) {
     return Set(name, 0, AnimatorParameterType::Trigger);
 }
+
 std::optional<double> AnimatorControllerRuntime::GetParameter(std::string_view name) const {
     if (m_controller) {
         for (std::size_t i = 0; i < m_values.size(); ++i) {
@@ -187,6 +200,7 @@ std::optional<double> AnimatorControllerRuntime::GetParameter(std::string_view n
     }
     return std::nullopt;
 }
+
 bool AnimatorControllerRuntime::Matches(const AnimatorCondition& condition) const {
     const auto value = GetParameter(condition.parameter);
     if (!value) {
@@ -209,6 +223,7 @@ bool AnimatorControllerRuntime::Matches(const AnimatorCondition& condition) cons
     }
     return false;
 }
+
 const AnimatorTransition* AnimatorControllerRuntime::Advance(float deltaTime, float clipDuration) {
     if (!m_controller || !std::isfinite(deltaTime) || deltaTime < 0) {
         return nullptr;

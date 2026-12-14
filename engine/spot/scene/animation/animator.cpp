@@ -542,12 +542,14 @@ void Animator::Serialize(Archive& archive) {
 
 void AnimationSystem::OnUpdate(float deltaTime) {
     SPOT_PROFILE_SCOPE("AnimationSystem");
+
     struct Due {
         Animator* animator;
         float elapsed;
         bool finish = false;
         std::exception_ptr error = nullptr;
     };
+
     std::vector<Due> due;
     GetScene().ForEachComponent<Animator>([&](Animator& animator) {
         if (!animator.IsActiveAndEnabled()) {

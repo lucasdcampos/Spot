@@ -104,6 +104,7 @@ bool WriteAssetPak(const std::filesystem::path& path, const std::filesystem::pat
         std::uint64_t size;
         bool compressed;
     };
+
     std::vector<Item> items;
     std::error_code error;
     for (const auto& file : std::filesystem::directory_iterator(importDirectory, error)) {

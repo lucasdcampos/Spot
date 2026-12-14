@@ -27,15 +27,22 @@ public:
 
 protected:
     void OnStart() override { Run("start"); }
+
     void OnEnable() override { Run("enable"); }
+
     void OnDisable() override { Run("disable"); }
+
     void OnFixedUpdate(float /*fixedDeltaTime*/) override { Run("fixed"); }
+
     void OnUpdate(float /*deltaTime*/) override {
         ++updates;
         Run("update");
     }
+
     void OnLateUpdate(float /*deltaTime*/) override { Run("late"); }
+
     void OnDestroy() override { Run("destroy"); }
+
     void OnValidate() override { Run("validate"); }
 
 private:

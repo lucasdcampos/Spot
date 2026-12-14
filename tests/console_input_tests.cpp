@@ -94,6 +94,7 @@ TEST_CASE("Applications route console events before gameplay and toggle platform
             }
         }
     };
+
     class ConsoleApplication final : public Spot::Application {
     public:
         ConsoleApplication() : Application({.graphics = {.enabled = false}}) {
@@ -102,6 +103,7 @@ TEST_CASE("Applications route console events before gameplay and toggle platform
 
     protected:
         void OnStart() override { LoadScene<InputScene>(); }
+
         void OnUpdate(float) override {
             auto* scene = static_cast<InputScene*>(GetScene());
             REQUIRE(scene);
@@ -126,5 +128,6 @@ TEST_CASE("Applications route console events before gameplay and toggle platform
     private:
         Spot::DevToolsModule* m_tools = nullptr;
     } application;
+
     CHECK(application.Run() == EXIT_SUCCESS);
 }

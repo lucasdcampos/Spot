@@ -269,6 +269,7 @@ TEST_CASE("Tangents a glTF file gives stay in mesh space", "[mesh][model]") {
         float uv[2];
         float tangent[4];
     };
+
     const std::array<Vertex, 3> vertices{{
         {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, -1.0f}},
         {{1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}, {0.0f, 1.0f, 0.0f, -1.0f}},

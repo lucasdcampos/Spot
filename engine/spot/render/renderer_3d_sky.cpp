@@ -618,8 +618,9 @@ std::array<Vector4, 3> SkyRenderer::GetCloudShadowUniforms(const SkyData* sky) c
         return {Vector4{}, Vector4{}, Vector4{0.0f, 0.0f, 0.0f, veil}};
     }
     const float size = std::max(clouds.size, 1.0f);
-    // Clouds are densest in the lower part of their layer, which the layer stands for too.
-    const float altitude = std::max(clouds.height, 0.0f) + std::max(clouds.thickness, 1.0f) * 0.2f;
+    // Clouds are densest in the lower part of their layer, where their bases lift to different heights, which the shade
+    // stands for too.
+    const float altitude = std::max(clouds.height, 0.0f) + std::max(clouds.thickness, 1.0f) * 0.3f;
     return {Vector4{std::clamp(clouds.coverage, 0.0f, 1.0f), std::clamp(clouds.density, 0.0f, 1.0f), altitude, size},
             Vector4{clouds.offset.x, clouds.offset.y, static_cast<float>(CloudNoiseTile),
                     std::clamp(clouds.softness, 0.0f, 1.0f)},

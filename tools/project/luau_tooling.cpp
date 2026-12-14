@@ -33,12 +33,15 @@ std::string GetTypeName(const ScriptApi::Type& type) {
 
 // The Luau type of a type ScriptApi names. Objects a method finds can be missing, so they come back optional.
 std::string ToLuauType(std::string_view type, bool optional) {
-    if (type == "bool")
+    if (type == "bool") {
         return "boolean";
-    if (type == "number" || type == "string" || type == "any")
+    }
+    if (type == "number" || type == "string" || type == "any") {
         return std::string(type);
-    if (ScriptApi::FindType(type) && type != ScriptApi::Module)
+    }
+    if (ScriptApi::FindType(type) && type != ScriptApi::Module) {
         return std::string(type) + (optional ? "?" : "");
+    }
     return "any";
 }
 
@@ -58,12 +61,14 @@ std::string MakeFunctionType(const ScriptApi::Type& owner, const ScriptApi::Memb
             });
             std::string name(token.begin(), end);
             // Parameters are named for people, who may call one after a keyword, as StartCoroutine(function).
-            if (std::ranges::find(ReservedWords, name) != ReservedWords.end())
+            if (std::ranges::find(ReservedWords, name) != ReservedWords.end()) {
                 name = name == "function" ? "callback" : name + "_";
-            if (token.find("...") != std::string::npos)
+            }
+            if (token.find("...") != std::string::npos) {
                 parameters += ", ...any";
-            else if (!name.empty())
+            } else if (!name.empty()) {
                 parameters += ", " + name + (optional ? ": any?" : ": any");
+            }
             token.clear();
         };
         for (const char c : method.parameters) {
@@ -94,10 +99,12 @@ bool WriteText(const std::filesystem::path& path, std::string_view text) {
 
 // How the reference writes a type: engine objects link to their section.
 std::string ToReferenceType(std::string_view type) {
-    if (type.empty())
+    if (type.empty()) {
         return "";
-    if (ScriptApi::FindType(type) && type != ScriptApi::Module)
+    }
+    if (ScriptApi::FindType(type) && type != ScriptApi::Module) {
         return "[`" + std::string(type) + "`](#" + ToLower(type) + ")";
+    }
     return "`" + std::string(type) + "`";
 }
 
@@ -111,25 +118,29 @@ void AppendMemberTable(std::string& out, const ScriptApi::Type& type) {
     out += TableHeader;
     for (const auto& member : type.members) {
         // Getters and setters do what their property does; the property stands for them.
-        if (member.hidden || !member.property.empty())
+        if (member.hidden || !member.property.empty()) {
             continue;
-        if (member.kind == ScriptApi::MemberKind::Property)
+        }
+        if (member.kind == ScriptApi::MemberKind::Property) {
             out += MakeReferenceRow(member.name, member.type, member.writable ? "" : "read only");
-        else
+        } else {
             out += MakeReferenceRow(std::string(member.name) + "(" + std::string(member.parameters) + ")", member.type,
                                     "method");
+        }
     }
 }
 
 // Whether a component's method only reads or writes one of its properties, as GetColor() and SetColor() do color.
 bool IsAccessor(const ScriptMemberInfo& method, std::span<const ScriptMemberInfo> members) {
     for (const std::string_view prefix : {"Get", "Set", "Is"}) {
-        if (method.name.size() <= prefix.size() || !method.name.starts_with(prefix))
+        if (method.name.size() <= prefix.size() || !method.name.starts_with(prefix)) {
             continue;
+        }
         std::string property = method.name.substr(prefix.size());
         property[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(property[0])));
-        if (std::ranges::any_of(members, [&](const auto& other) { return !other.method && other.name == property; }))
+        if (std::ranges::any_of(members, [&](const auto& other) { return !other.method && other.name == property; })) {
             return true;
+        }
     }
     return false;
 }
@@ -147,14 +158,16 @@ std::string MakeScriptReference() {
 
     out += "## Hooks\n\nFunctions a script defines for the engine to call, with how many parameters they take.\n\n"
            "| Hook | Parameters |\n|---|---|\n";
-    for (const auto& hook : ScriptApi::Hooks)
+    for (const auto& hook : ScriptApi::Hooks) {
         out += "| `" + std::string(hook.name) + "` | " + std::to_string(hook.parameterCount) + " |\n";
+    }
 
     out += "\n## Globals\n\nValue types, built by functions of the same name.\n\n";
     for (const auto constructor : ScriptApi::ValueConstructors) {
         std::string parameters;
-        for (const auto& member : ScriptApi::FindType(constructor)->members)
+        for (const auto& member : ScriptApi::FindType(constructor)->members) {
             parameters += (parameters.empty() ? "" : ", ") + std::string(member.name);
+        }
         out += "- [`" + std::string(constructor) + "(" + parameters + ")`](#" + ToLower(constructor) + ")\n";
     }
 
@@ -163,8 +176,9 @@ std::string MakeScriptReference() {
 
     out += "\n## Types\n";
     for (const auto& type : ScriptApi::Types) {
-        if (type.name == ScriptApi::Module)
+        if (type.name == ScriptApi::Module) {
             continue;
+        }
         out += "\n### " + std::string(type.name) + "\n\n";
         AppendMemberTable(out, type);
     }
@@ -175,13 +189,15 @@ std::string MakeScriptReference() {
         const auto members = GetComponentScriptMembers(name);
         std::string rows;
         for (const auto& member : members) {
-            if (!member.method)
+            if (!member.method) {
                 rows += MakeReferenceRow(member.name, member.type, member.writable ? "" : "read only");
-            else if (!IsAccessor(member, members))
+            } else if (!IsAccessor(member, members)) {
                 rows += MakeReferenceRow(member.name + "()", member.type, "method");
+            }
         }
-        if (!rows.empty())
+        if (!rows.empty()) {
             out += "\n### " + name + "\n\n" + std::string(TableHeader) + rows;
+        }
     }
     return out;
 }
@@ -192,18 +208,21 @@ std::string MakeLuauModule() {
     for (const auto& type : ScriptApi::Types) {
         out += "export type " + GetTypeName(type) + " = {\n";
         for (const auto& member : type.members) {
-            if (member.hidden)
+            if (member.hidden) {
                 continue;
+            }
             out += "    " + std::string(member.name) + ": ";
-            if (member.kind == ScriptApi::MemberKind::Property)
+            if (member.kind == ScriptApi::MemberKind::Property) {
                 out += ToLuauType(member.type, member.name == "parent");
-            else
+            } else {
                 out += MakeFunctionType(type, member);
+            }
             out += ",\n";
         }
         // Entities reach their components by type name, and components have the members their bindings describe.
-        if (type.name == "Entity" || type.name == ScriptApi::Component)
+        if (type.name == "Entity" || type.name == ScriptApi::Component) {
             out += "    [string]: any,\n";
+        }
         out += "}\n\n";
     }
     out += "return (nil :: any) :: " + std::string(ModuleType) + "\n";
@@ -233,8 +252,9 @@ bool WriteLuauTypes(const Project& project) {
 }
 
 bool WriteLuauTooling(const Project& project) {
-    if (!WriteLuauTypes(project))
+    if (!WriteLuauTypes(project)) {
         return false;
+    }
     const std::filesystem::path path = project.GetDirectory() / ".luaurc";
     std::string module =
         PathToUtf8(std::filesystem::relative(project.GetCacheDirectory() / "luau" / "spot", project.GetDirectory()));
@@ -249,8 +269,9 @@ bool WriteLuauTooling(const Project& project) {
                                      PathToUtf8(path), module);
             return true;
         }
-        if (config.contains("aliases") && config["aliases"].is_object() && config["aliases"].contains("spot"))
+        if (config.contains("aliases") && config["aliases"].is_object() && config["aliases"].contains("spot")) {
             return true;
+        }
     }
     config["aliases"]["spot"] = module;
     return WriteText(path, config.dump(4) + "\n");

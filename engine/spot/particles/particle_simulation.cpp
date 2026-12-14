@@ -11,18 +11,22 @@ Vector3 Apply(const Matrix4& matrix, Vector3 vector, float w) {
     return {result.x, result.y, result.z};
 }
 } // namespace
+
 ParticleSimulation::ParticleSimulation(const ParticleSettings& settings) {
     SetSettings(settings);
 }
+
 void ParticleSimulation::SetSettings(const ParticleSettings& settings) {
     m_settings = settings;
     m_settings.Validate();
     m_particles.clear();
     m_particles.reserve(m_settings.maxParticles);
     Restart();
-    if (!m_settings.playOnStart)
+    if (!m_settings.playOnStart) {
         Stop();
+    }
 }
+
 void ParticleSimulation::Restart() {
     m_particles.clear();
     m_random = m_settings.seed ? m_settings.seed : 1;
@@ -30,20 +34,25 @@ void ParticleSimulation::Restart() {
     m_step = m_dropped = 0;
     m_emitting = true;
 }
+
 void ParticleSimulation::Stop(bool clear) {
     m_emitting = false;
-    if (clear)
+    if (clear) {
         m_particles.clear();
+    }
 }
+
 float ParticleSimulation::Random() {
     m_random ^= m_random << 13;
     m_random ^= m_random >> 17;
     m_random ^= m_random << 5;
     return static_cast<float>(m_random >> 8) * (1.0f / 16777216.0f);
 }
+
 float ParticleSimulation::Sample(ParticleRange range) {
     return Lerp(range.min, range.max, Random());
 }
+
 void ParticleSimulation::Emit(std::uint32_t count, const Matrix4& emitter) {
     const auto available = m_settings.maxParticles - static_cast<std::uint32_t>(m_particles.size());
     m_dropped += count > available ? count - available : 0;
@@ -79,6 +88,7 @@ void ParticleSimulation::Emit(std::uint32_t count, const Matrix4& emitter) {
         m_particles.push_back(particle);
     }
 }
+
 void ParticleSimulation::Integrate(SimulatedParticle& particle, float seconds) {
     particle.age += seconds;
     const float age = std::clamp(particle.age / particle.lifetime, 0.0f, 1.0f);
@@ -94,35 +104,41 @@ void ParticleSimulation::Integrate(SimulatedParticle& particle, float seconds) {
     const auto start = m_settings.startColor;
     particle.color = {start.r * color.r, start.g * color.g, start.b * color.b, start.a * color.a};
 }
+
 void ParticleSimulation::Step(const Matrix4& emitter) {
     const double begin = m_time;
     m_time = static_cast<double>(++m_step) * TimeStep;
-    for (auto& particle : m_particles)
+    for (auto& particle : m_particles) {
         Integrate(particle, static_cast<float>(TimeStep));
+    }
     // Swap removal keeps storage dense; rendering performs its own stable depth ordering.
     for (std::size_t i = 0; i < m_particles.size();) {
         if (m_particles[i].age >= m_particles[i].lifetime) {
             m_particles[i] = m_particles.back();
             m_particles.pop_back();
-        } else
+        } else {
             ++i;
+        }
     }
-    if (!m_emitting)
+    if (!m_emitting) {
         return;
+    }
     const double duration = m_settings.duration;
     const auto cycle = static_cast<std::uint64_t>(std::floor(begin / duration));
     const auto lastCycle = static_cast<std::uint64_t>(std::floor(m_time / duration));
     for (auto current = cycle; current <= lastCycle; ++current) {
-        if (!m_settings.loop && current > 0)
+        if (!m_settings.loop && current > 0) {
             break;
+        }
         const double base = static_cast<double>(current) * duration;
         for (const auto& burst : m_settings.bursts) {
             const double at = base + burst.time;
             if ((at > begin || (m_step == 1 && at == 0)) && at <= m_time) {
                 const auto first = m_particles.size();
                 Emit(burst.count, emitter);
-                for (std::size_t i = first; i < m_particles.size(); ++i)
+                for (std::size_t i = first; i < m_particles.size(); ++i) {
                     Integrate(m_particles[i], static_cast<float>(m_time - at));
+                }
             }
         }
     }
@@ -141,23 +157,28 @@ void ParticleSimulation::Step(const Matrix4& emitter) {
         }
     }
     std::erase_if(m_particles, [](const SimulatedParticle& p) { return p.age >= p.lifetime; });
-    if (!m_settings.loop && m_time >= duration)
+    if (!m_settings.loop && m_time >= duration) {
         m_emitting = false;
+    }
 }
+
 void ParticleSimulation::Advance(float seconds, const Matrix4& emitter) {
     SPOT_PROFILE_SCOPE("ParticleSimulation::Advance");
-    if (!std::isfinite(seconds) || seconds <= 0)
+    if (!std::isfinite(seconds) || seconds <= 0) {
         return;
+    }
     m_pending += std::min(seconds, 1.0f);
     while (m_pending + 1e-9 >= TimeStep) {
         Step(emitter);
         m_pending -= TimeStep;
     }
 }
+
 void ParticleSimulation::Seek(float seconds, const Matrix4& emitter) {
     Restart();
-    if (!std::isfinite(seconds))
+    if (!std::isfinite(seconds)) {
         return;
+    }
     double remaining = std::clamp(static_cast<double>(seconds), 0.0, 60.0);
     while (remaining > 0) {
         const auto step = std::min(remaining, 1.0);

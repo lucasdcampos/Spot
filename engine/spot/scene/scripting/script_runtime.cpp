@@ -21,6 +21,7 @@ struct Language {
     ScriptExportReader exports;
     ScriptSyntaxChecker syntax;
 };
+
 struct Registry {
     std::mutex mutex;
     std::unordered_map<std::string, Language> languages;
@@ -30,8 +31,9 @@ struct Registry {
 std::string Normalize(std::string_view value) {
     std::string result(value);
     for (char& character : result) {
-        if (character >= 'A' && character <= 'Z')
+        if (character >= 'A' && character <= 'Z') {
             character = static_cast<char>(character - 'A' + 'a');
+        }
     }
     return result;
 }
@@ -60,12 +62,14 @@ bool IsIdentifier(std::string_view value) {
 
 void RegisterScriptLanguage(std::string name, std::vector<std::string> extensions, ScriptRuntimeFactory factory) {
     name = Normalize(name);
-    if (!IsIdentifier(name) || !factory)
+    if (!IsIdentifier(name) || !factory) {
         throw std::invalid_argument("A script language needs a valid name and runtime factory");
+    }
     for (auto& extension : extensions) {
         extension = Normalize(extension);
-        if (!extension.starts_with('.') || !IsIdentifier(std::string_view(extension).substr(1)))
+        if (!extension.starts_with('.') || !IsIdentifier(std::string_view(extension).substr(1))) {
             throw std::invalid_argument("Script extensions must start with a dot followed by an identifier");
+        }
     }
     std::ranges::sort(extensions);
     extensions.erase(std::unique(extensions.begin(), extensions.end()), extensions.end());
@@ -73,11 +77,13 @@ void RegisterScriptLanguage(std::string name, std::vector<std::string> extension
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     for (const auto& [otherName, language] : registry.languages) {
-        if (otherName == name)
+        if (otherName == name) {
             continue;
+        }
         for (const auto& extension : extensions) {
-            if (std::ranges::find(language.extensions, extension) != language.extensions.end())
+            if (std::ranges::find(language.extensions, extension) != language.extensions.end()) {
                 throw std::invalid_argument("Script extension '" + extension + "' is already registered");
+            }
         }
     }
     registry.languages.insert_or_assign(std::move(name), Language{std::move(extensions), std::move(factory)});
@@ -93,8 +99,9 @@ void SetScriptExportReader(std::string_view language, ScriptExportReader reader)
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     const auto found = registry.languages.find(Normalize(language));
-    if (found == registry.languages.end())
+    if (found == registry.languages.end()) {
         throw std::runtime_error("Script language '" + std::string(language) + "' is not registered");
+    }
     found->second.exports = std::move(reader);
 }
 
@@ -102,8 +109,9 @@ void SetScriptSyntaxChecker(std::string_view language, ScriptSyntaxChecker check
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     const auto found = registry.languages.find(Normalize(language));
-    if (found == registry.languages.end())
+    if (found == registry.languages.end()) {
         throw std::runtime_error("Script language '" + std::string(language) + "' is not registered");
+    }
     found->second.syntax = std::move(checker);
 }
 
@@ -114,8 +122,9 @@ std::optional<ScriptDiagnostic> CheckScriptSyntax(std::string_view language, std
         auto& registry = Languages();
         const std::lock_guard lock(registry.mutex);
         const auto found = registry.languages.find(Normalize(language));
-        if (found == registry.languages.end())
+        if (found == registry.languages.end()) {
             return std::nullopt;
+        }
         checker = found->second.syntax;
     }
     return checker ? checker(source, sourceName) : std::nullopt;
@@ -128,8 +137,9 @@ std::vector<ScriptExport> GetScriptExports(std::string_view language, std::strin
         auto& registry = Languages();
         const std::lock_guard lock(registry.mutex);
         const auto found = registry.languages.find(Normalize(language));
-        if (found == registry.languages.end())
+        if (found == registry.languages.end()) {
             return {};
+        }
         reader = found->second.exports;
     }
     return reader ? reader(source, sourceName) : std::vector<ScriptExport>{};
@@ -145,8 +155,9 @@ std::string GetScriptLanguageForSource(std::string_view sourceName) {
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     for (const auto& [name, language] : registry.languages) {
-        if (std::ranges::find(language.extensions, extension) != language.extensions.end())
+        if (std::ranges::find(language.extensions, extension) != language.extensions.end()) {
             return name;
+        }
     }
     throw std::runtime_error("No script language is registered for extension '" + extension + "'");
 }
@@ -158,14 +169,16 @@ std::unique_ptr<ScriptRuntime> CreateScriptRuntime(std::string_view language, st
         auto& registry = Languages();
         const std::lock_guard lock(registry.mutex);
         const auto found = registry.languages.find(Normalize(language));
-        if (found == registry.languages.end())
+        if (found == registry.languages.end()) {
             throw std::runtime_error("Script language '" + std::string(language) + "' is not registered");
+        }
         factory = found->second.factory;
     }
     // Factories may use engine services, including the registry; invoke them outside its lock.
     auto runtime = factory(source, sourceName);
-    if (!runtime)
+    if (!runtime) {
         throw std::runtime_error("Script runtime factory returned null");
+    }
     return runtime;
 }
 
@@ -175,6 +188,7 @@ struct ProfileRegistry {
     bool enabled = false;
     std::map<std::tuple<std::string, std::string, std::size_t>, ScriptFunctionProfile> functions;
 };
+
 ProfileRegistry& Profiles() {
     static ProfileRegistry registry;
     return registry;
@@ -188,6 +202,7 @@ struct DebugRegistry {
     std::map<std::string, std::vector<std::size_t>> breakpoints;
     ScriptBreakHandler handler;
 };
+
 DebugRegistry& Debugging() {
     static DebugRegistry registry;
     return registry;
@@ -199,33 +214,39 @@ void SetScriptBreakpoints(std::string sourceName, std::vector<std::size_t> lines
     const std::lock_guard lock(registry.mutex);
     std::ranges::sort(lines);
     lines.erase(std::unique(lines.begin(), lines.end()), lines.end());
-    if (lines.empty())
+    if (lines.empty()) {
         registry.breakpoints.erase(sourceName);
-    else
+    } else {
         registry.breakpoints.insert_or_assign(std::move(sourceName), std::move(lines));
+    }
     ++registry.revision;
 }
+
 std::vector<std::size_t> GetScriptBreakpoints(std::string_view sourceName) {
     auto& registry = Debugging();
     const std::lock_guard lock(registry.mutex);
     const auto found = registry.breakpoints.find(std::string(sourceName));
     return found != registry.breakpoints.end() ? found->second : std::vector<std::size_t>{};
 }
+
 void SetScriptBreakHandler(ScriptBreakHandler handler) {
     auto& registry = Debugging();
     const std::lock_guard lock(registry.mutex);
     registry.handler = std::move(handler);
 }
+
 std::uint64_t Detail::GetScriptDebugRevision() {
     auto& registry = Debugging();
     const std::lock_guard lock(registry.mutex);
     return registry.revision;
 }
+
 std::map<std::string, std::vector<std::size_t>> Detail::GetAllScriptBreakpoints() {
     auto& registry = Debugging();
     const std::lock_guard lock(registry.mutex);
     return registry.breakpoints;
 }
+
 void Detail::ReportScriptBreak(const ScriptBreak& stop) {
     ScriptBreakHandler handler;
     {
@@ -233,8 +254,9 @@ void Detail::ReportScriptBreak(const ScriptBreak& stop) {
         const std::lock_guard lock(registry.mutex);
         handler = registry.handler;
     }
-    if (handler)
+    if (handler) {
         handler(stop);
+    }
 }
 
 void SetScriptProfiling(bool enabled) {
@@ -242,27 +264,32 @@ void SetScriptProfiling(bool enabled) {
     const std::lock_guard lock(registry.mutex);
     registry.enabled = enabled;
 }
+
 bool IsScriptProfiling() {
     auto& registry = Profiles();
     const std::lock_guard lock(registry.mutex);
     return registry.enabled;
 }
+
 std::vector<ScriptFunctionProfile> GetScriptProfile() {
     auto& registry = Profiles();
     std::vector<ScriptFunctionProfile> profile;
     {
         const std::lock_guard lock(registry.mutex);
-        for (const auto& [key, function] : registry.functions)
+        for (const auto& [key, function] : registry.functions) {
             profile.push_back(function);
+        }
     }
     std::ranges::sort(profile, [](const auto& a, const auto& b) { return a.time > b.time; });
     return profile;
 }
+
 void ResetScriptProfile() {
     auto& registry = Profiles();
     const std::lock_guard lock(registry.mutex);
     registry.functions.clear();
 }
+
 void Detail::AddScriptProfile(std::span<const ScriptFunctionProfile> profile) {
     auto& registry = Profiles();
     const std::lock_guard lock(registry.mutex);
@@ -281,29 +308,34 @@ void Detail::AddScriptProfile(std::span<const ScriptFunctionProfile> profile) {
 }
 
 void RegisterScriptLibrary(std::string name, ScriptLibraryFactory factory) {
-    if (name.empty() || name == "spot" || !factory)
+    if (name.empty() || name == "spot" || !factory) {
         throw std::invalid_argument("A script library needs a non-reserved name and factory");
+    }
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     registry.libraries.insert_or_assign(std::move(name), std::move(factory));
 }
+
 void UnregisterScriptLibrary(std::string_view name) {
     auto& registry = Languages();
     const std::lock_guard lock(registry.mutex);
     registry.libraries.erase(std::string(name));
 }
+
 void Detail::BindRegisteredScriptLibraries(ScriptRuntime& runtime) {
     std::vector<std::pair<std::string, ScriptLibraryFactory>> libraries;
     {
         auto& registry = Languages();
         const std::lock_guard lock(registry.mutex);
-        for (const auto& entry : registry.libraries)
+        for (const auto& entry : registry.libraries) {
             libraries.push_back(entry);
+        }
     }
     for (const auto& [name, factory] : libraries) {
         auto library = factory();
-        if (!library)
+        if (!library) {
             throw std::runtime_error("Script library factory returned null");
+        }
         runtime.BindLibrary(name, library);
     }
 }
@@ -318,8 +350,9 @@ std::string Detail::ResolveScriptModulePath(std::string_view request, std::strin
     }
     const auto separator = path.find_last_of("/\\");
     const auto extension = path.find_last_of('.');
-    if (extension == std::string::npos || (separator != std::string::npos && extension < separator))
+    if (extension == std::string::npos || (separator != std::string::npos && extension < separator)) {
         path += defaultExtension;
+    }
     return path;
 }
 

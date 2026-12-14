@@ -31,19 +31,24 @@ float EvaluateEase(Ease ease, float progress) {
 float Interpolate(float from, float to, float progress) {
     return std::lerp(from, to, progress);
 }
+
 Vector2 Interpolate(Vector2 from, Vector2 to, float progress) {
     return from + (to - from) * progress;
 }
+
 Vector3 Interpolate(Vector3 from, Vector3 to, float progress) {
     return from + (to - from) * progress;
 }
+
 Vector4 Interpolate(Vector4 from, Vector4 to, float progress) {
     return from + (to - from) * progress;
 }
+
 Color Interpolate(Color from, Color to, float progress) {
     return {std::lerp(from.r, to.r, progress), std::lerp(from.g, to.g, progress), std::lerp(from.b, to.b, progress),
             std::lerp(from.a, to.a, progress)};
 }
+
 Quaternion Interpolate(const Quaternion& from, const Quaternion& to, float progress) {
     return Slerp(from, to, progress);
 }
@@ -95,6 +100,7 @@ bool TweenPlayer::Cancel(TweenId id) {
 void TweenPlayer::CancelAll() {
     m_playbacks.clear();
 }
+
 bool TweenPlayer::IsPlaying(TweenId id) const {
     return std::ranges::any_of(m_playbacks, [id](const Playback& playback) { return playback.id == id; });
 }
@@ -164,10 +170,13 @@ void TweenPlayer::Update(float deltaTime) {
         return;
     }
     m_updating = true;
+
     struct Reset {
         bool& updating;
+
         ~Reset() { updating = false; }
     } reset{m_updating};
+
     std::vector<TweenId> pending;
     pending.reserve(m_playbacks.size());
     for (const auto& playback : m_playbacks) {

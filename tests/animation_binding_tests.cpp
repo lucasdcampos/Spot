@@ -151,7 +151,11 @@ TEST_CASE("Clips of a human rig play on one named otherwise that rests and faces
     // Swings the arm toward the way the body faces, bends the elbow, and lowers and moves the hips forward.
     clip.channels = {
         {0, AnimationPath::Translation, AnimationInterpolation::Linear, {0, 1}, {{0, 0, 0, 0}, {0, -0.087f, -0.2f, 0}}},
-        {6, AnimationPath::Rotation, AnimationInterpolation::Linear, {0, 1}, {{0, 0, 0, 1}, {swing.x, swing.y, swing.z, swing.w}}},
+        {6,
+         AnimationPath::Rotation,
+         AnimationInterpolation::Linear,
+         {0, 1},
+         {{0, 0, 0, 1}, {swing.x, swing.y, swing.z, swing.w}}},
     };
     CHECK_FALSE(IsClipForSkeleton(clip, *skeleton));
 
@@ -163,17 +167,22 @@ TEST_CASE("Clips of a human rig play on one named otherwise that rests and faces
     REQUIRE(retargeted->events.size() == 1);
 
     // At the clip's rest, the T-pose's arms hang as the clip's do, and its legs stay straight down.
-    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftArm", "mixamorig:LeftForeArm"), {0, -1, 0});
-    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftForeArm", "mixamorig:LeftHand"), {0, -1, 0});
-    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:RightArm", "mixamorig:RightForeArm"), {0, -1, 0});
+    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftArm", "mixamorig:LeftForeArm"),
+                   {0, -1, 0});
+    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftForeArm", "mixamorig:LeftHand"),
+                   {0, -1, 0});
+    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:RightArm", "mixamorig:RightForeArm"),
+                   {0, -1, 0});
     CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftUpLeg", "mixamorig:LeftLeg"), {0, -1, 0});
     // Fingers follow the hand.
-    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftHand", "mixamorig:LeftHandIndex1"), {0, -1, 0});
+    CheckDirection(SampleDirection(*skeleton, *retargeted, 0, "mixamorig:LeftHand", "mixamorig:LeftHandIndex1"),
+                   {0, -1, 0});
 
     // The swing toward the clip's -Z goes toward the +Z this body faces, and the other arm stays.
     const Vector3 down{0, -std::cos(0.6f), std::sin(0.6f)};
     CheckDirection(SampleDirection(*skeleton, *retargeted, 1, "mixamorig:LeftArm", "mixamorig:LeftForeArm"), down);
-    CheckDirection(SampleDirection(*skeleton, *retargeted, 1, "mixamorig:RightArm", "mixamorig:RightForeArm"), {0, -1, 0});
+    CheckDirection(SampleDirection(*skeleton, *retargeted, 1, "mixamorig:RightArm", "mixamorig:RightForeArm"),
+                   {0, -1, 0});
 
     // The hips keep their height, lowered for these legs: 0.86 for the clip's 0.87.
     std::vector<TransformComponents> pose(skeleton->bones.size());

@@ -12,6 +12,7 @@ namespace {
 class NoEntities final : public NetEntityMapper {
 public:
     std::uint64_t ToWire(EntityId /*entity*/) const override { return 0; }
+
     EntityId FromWire(std::uint64_t /*id*/) const override { return EntityId::Invalid; }
 };
 

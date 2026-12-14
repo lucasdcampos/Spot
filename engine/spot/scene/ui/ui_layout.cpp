@@ -13,6 +13,7 @@ namespace {
 float Finite(float value, float fallback = 0) {
     return std::isfinite(value) ? value : fallback;
 }
+
 Vector2 Normalized(Vector2 value) {
     return {std::clamp(Finite(value.x), 0.0f, 1.0f), std::clamp(Finite(value.y), 0.0f, 1.0f)};
 }
@@ -21,9 +22,11 @@ Vector2 Normalized(Vector2 value) {
 bool UiBounds::Contains(Vector2 point) const {
     return !IsEmpty() && point.x >= min.x && point.y >= min.y && point.x <= max.x && point.y <= max.y;
 }
+
 bool UiBounds::IsEmpty() const {
     return max.x <= min.x || max.y <= min.y;
 }
+
 UiBounds IntersectUiBounds(UiBounds a, UiBounds b) {
     const Vector2 min{std::max(a.min.x, b.min.x), std::max(a.min.y, b.min.y)};
     return {min, {std::max(min.x, std::min(a.max.x, b.max.x)), std::max(min.y, std::min(a.max.y, b.max.y))}};
@@ -64,12 +67,14 @@ void UiCanvasSettings::Serialize(Archive& archive) {
     archive.Field("modal", modal);
     static const auto Keys = [] {
         std::array<std::string_view, static_cast<std::size_t>(Key::RightSuper) + 1> names{};
-        for (std::size_t index = 0; index < names.size(); ++index)
+        for (std::size_t index = 0; index < names.size(); ++index) {
             names[index] = GetKeyName(static_cast<Key>(index));
+        }
         return names;
     }();
     archive.Field("dismissKey", dismissKey, {.enumNames = Keys});
 }
+
 void UiRectLayout::Serialize(Archive& archive) {
     archive.Field("anchorMin", anchorMin, {.min = 0.0f, .max = 1.0f});
     archive.Field("anchorMax", anchorMax, {.min = 0.0f, .max = 1.0f});

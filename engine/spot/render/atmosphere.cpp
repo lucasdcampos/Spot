@@ -279,6 +279,7 @@ std::shared_ptr<const AtmosphereTables> Atmosphere::GetTables() const {
         Vector3 tint;
         std::shared_ptr<const Tables> tables;
     };
+
     static std::mutex mutex;
     static std::vector<Entry> cache;
     const Vector3 tint = {skyTint.r, skyTint.g, skyTint.b};

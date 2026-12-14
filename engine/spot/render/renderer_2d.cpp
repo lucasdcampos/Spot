@@ -117,8 +117,9 @@ void Renderer2D::DrawQuad(Vector2 position, Vector2 size, const Texture& texture
 
 void Renderer2D::DrawRotatedQuad(Vector2 position, Vector2 size, float rotation, Color color) {
     SPOT_ASSERT(m_pass, "Draw calls must come between Begin() and End()");
-    if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid())
+    if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid()) {
         position = m_pixelPerfect.SnapQuad(position, size);
+    }
     color.a *= m_opacity;
     m_batch.AddQuad(position, size, rotation, nullptr, color);
 }
@@ -126,8 +127,9 @@ void Renderer2D::DrawRotatedQuad(Vector2 position, Vector2 size, float rotation,
 void Renderer2D::DrawRotatedQuad(Vector2 position, Vector2 size, float rotation, const Texture& texture, Color tint,
                                  const TextureRegion& region) {
     SPOT_ASSERT(m_pass, "Draw calls must come between Begin() and End()");
-    if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid())
+    if (m_pixelPerfect.enabled && m_pixelPerfect.IsValid()) {
         position = m_pixelPerfect.SnapQuad(position, size);
+    }
     tint.a *= m_opacity;
     m_batch.AddQuad(position, size, rotation, &texture, tint, region);
 }
@@ -151,8 +153,9 @@ void Renderer2D::DrawGlyphs(const Font& font, std::span<const GlyphQuad> glyphs,
 void Renderer2D::SetScissor(const ScissorRect& rect) {
     SPOT_ASSERT(m_pass, "Scissor calls must come between Begin() and End()");
     if (m_scissor && m_scissor->x == rect.x && m_scissor->y == rect.y && m_scissor->width == rect.width &&
-        m_scissor->height == rect.height)
+        m_scissor->height == rect.height) {
         return;
+    }
     Flush();
     m_batch.Clear();
     m_pass->SetScissor(rect);

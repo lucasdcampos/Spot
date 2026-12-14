@@ -25,9 +25,11 @@ line.
 
 ## Status
 
-- **Done:** B1-B4, C1-C3, D1-D5, R1-R5, S1-S6, E1 and E4-E6, and S12 for the scene and the terrain and water.
-- **Waiting:** the sky session's files, `renderer_3d_sky.cpp` (its `Smoothstep`) and `cloud_noise.cpp`; S7, S8,
-  S10 and S12's network part; Phase 6.
+- **Done:** B1-B4, C1-C3, D1-D5, R1-R5, S1-S6, S12, E1, E4-E6, and Phase 6. Phase 6 inserts braces everywhere
+  (`InsertBraces` in `.clang-format`) and separates the definitions of source files once; keeping
+  `SeparateDefinitionBlocks` in the configuration would also split the one-line getters that headers group.
+- **Waiting:** the sky session's files, `renderer_3d_sky.cpp` (its `Smoothstep`), `cloud_noise.cpp`, `clouds.h`,
+  `ragdoll.cpp` and `gpu_tests.cpp`, which Phase 6 left unformatted; S7, S8 and S10.
 - **Dropped after a closer look:**
   - S9: only one archive backend stubs its fields, so a base class would move the stubs, not remove them.
   - S11: renaming the header churns includes, Rabble's too, for little.

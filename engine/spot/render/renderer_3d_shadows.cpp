@@ -45,6 +45,7 @@ public:
         m_value =
             std::rotl(m_value ^ (word * 0x9E3779B97F4A7C15ull), 27) * 0xC2B2AE3D27D4EB4Full + 0x165667B19E3779F9ull;
     }
+
     void Add(const void* data, std::size_t size) {
         const auto* bytes = static_cast<const std::byte*>(data);
         for (std::size_t i = 0; i < size; i += sizeof(std::uint64_t)) {
@@ -53,6 +54,7 @@ public:
             Add(word);
         }
     }
+
     void Add(const void* pointer) { Add(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pointer))); }
 
     // The shape of the command's mesh it casts, and how; its transform is the instance's.

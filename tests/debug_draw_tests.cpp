@@ -14,6 +14,7 @@ namespace {
 // Starts every test from an empty queue, and leaves it empty.
 struct CleanQueue {
     CleanQueue() { DebugDraw::Clear(); }
+
     ~CleanQueue() { DebugDraw::Clear(); }
 };
 

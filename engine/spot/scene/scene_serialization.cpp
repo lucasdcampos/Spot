@@ -147,27 +147,34 @@ struct UnregisteredComponents {
         std::vector<std::string> entities;
         bool kept = false;
     };
+
     std::map<std::string, Type> types;
 };
+
 thread_local UnregisteredComponents* t_unregistered = nullptr;
 
 class UnregisteredScope {
 public:
     UnregisteredScope() : m_owner(!t_unregistered) {
-        if (m_owner)
+        if (m_owner) {
             t_unregistered = &m_components;
+        }
     }
+
     ~UnregisteredScope() {
-        if (!m_owner)
+        if (!m_owner) {
             return;
+        }
         t_unregistered = nullptr;
         for (const auto& [type, found] : m_components.types) {
             std::string names;
             constexpr std::size_t Listed = 3;
-            for (std::size_t i = 0; i < std::min(Listed, found.entities.size()); ++i)
+            for (std::size_t i = 0; i < std::min(Listed, found.entities.size()); ++i) {
                 names += (i == 0 ? "'" : ", '") + found.entities[i] + "'";
-            if (found.entities.size() > Listed)
+            }
+            if (found.entities.size() > Listed) {
                 names += " and " + std::to_string(found.entities.size() - Listed) + " more";
+            }
             // Kept components lose nothing: whoever keeps them, such as the editor before the game's code loads,
             // expects types it does not know yet, so only skipped ones are worth a warning.
             if (found.kept) {
@@ -181,6 +188,7 @@ public:
             }
         }
     }
+
     UnregisteredScope(const UnregisteredScope&) = delete;
     UnregisteredScope& operator=(const UnregisteredScope&) = delete;
 
@@ -204,8 +212,9 @@ void ReportUnregistered(const std::string& entity, const std::string& type, bool
     auto& found = t_unregistered->types[type];
     ++found.count;
     found.kept = kept;
-    if (std::ranges::find(found.entities, entity) == found.entities.end())
+    if (std::ranges::find(found.entities, entity) == found.entities.end()) {
         found.entities.push_back(entity);
+    }
 }
 
 } // namespace
@@ -215,6 +224,7 @@ namespace Detail {
 void SceneSerializer::Serialize(Component& component, Archive& archive) {
     component.Serialize(archive);
 }
+
 void SceneSerializer::Validate(Component& component) {
     component.InvokeHook("OnValidate", [&component] { component.OnValidate(); });
 }

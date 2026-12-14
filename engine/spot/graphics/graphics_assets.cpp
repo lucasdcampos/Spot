@@ -52,10 +52,12 @@ void RegisterGraphicsAssets(AssetManager& assets, GraphicsDevice* device) {
                                                          .format = *texture.compressedFormat,
                                                          .mipmaps = texture.levels.size() > 1,
                                                          .normalVariance = texture.normalVariance});
-                    if (!result)
+                    if (!result) {
                         return nullptr;
-                    for (std::uint32_t i = 0; i < texture.levels.size() && i < result->GetMipLevelCount(); ++i)
+                    }
+                    for (std::uint32_t i = 0; i < texture.levels.size() && i < result->GetMipLevelCount(); ++i) {
                         device->UploadToTextureLevel(*result, i, texture.levels[i]);
+                    }
                     return std::shared_ptr<Texture>(std::move(result));
                 }
                 return std::shared_ptr<Texture>(device->CreateTexture(

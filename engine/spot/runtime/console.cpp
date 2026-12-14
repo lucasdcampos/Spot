@@ -18,6 +18,7 @@ struct ConsoleState {
         std::function<std::string()> get;
         std::function<bool(std::string_view)> set;
     };
+
     std::map<std::string, Entry, std::less<>> entries;
     std::uint64_t nextId = 1;
 };
@@ -27,12 +28,15 @@ ConsoleRegistration::ConsoleRegistration(std::shared_ptr<Detail::ConsoleState> s
                                          std::uint64_t id)
     : m_state(std::move(state)), m_name(std::move(name)), m_id(id) {
 }
+
 ConsoleRegistration::~ConsoleRegistration() {
     Reset();
 }
+
 ConsoleRegistration::ConsoleRegistration(ConsoleRegistration&& other) noexcept
     : m_state(std::move(other.m_state)), m_name(std::move(other.m_name)), m_id(std::exchange(other.m_id, 0)) {
 }
+
 ConsoleRegistration& ConsoleRegistration::operator=(ConsoleRegistration&& other) noexcept {
     if (this != &other) {
         Reset();
@@ -42,6 +46,7 @@ ConsoleRegistration& ConsoleRegistration::operator=(ConsoleRegistration&& other)
     }
     return *this;
 }
+
 bool ConsoleRegistration::IsRegistered() const {
     auto state = m_state.lock();
     if (!state) {
@@ -50,6 +55,7 @@ bool ConsoleRegistration::IsRegistered() const {
     auto entry = state->entries.find(m_name);
     return entry != state->entries.end() && entry->second.id == m_id;
 }
+
 void ConsoleRegistration::Reset() {
     if (auto state = m_state.lock(); state && IsRegistered()) {
         state->entries.erase(m_name);
@@ -60,7 +66,9 @@ void ConsoleRegistration::Reset() {
 
 Console::Console() : m_state(std::make_shared<Detail::ConsoleState>()) {
 }
+
 Console::~Console() = default;
+
 Console& Console::Get() {
     static Console console;
     return console;

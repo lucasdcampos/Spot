@@ -9,6 +9,7 @@ namespace Spot {
 const Texture* SpriteRenderer::GetDrawTexture() const {
     return m_atlas ? m_atlas->texture.Get() : m_texture.Get();
 }
+
 TextureRegion SpriteRenderer::GetRegion() const {
     return m_atlas ? m_atlas->GetRegion(m_frame) : TextureRegion{};
 }

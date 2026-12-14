@@ -116,9 +116,9 @@ SceneView::DrawResult SceneView::Draw(EditorContext& context, ViewportRenderer* 
         m_gameView = true;
     }
     auto& preview = m_document.GetParticlePreview();
-    if (playing)
+    if (playing) {
         preview.Clear(m_document.GetScene());
-    else {
+    } else {
         preview.Select(m_document.GetScene(), m_document.GetSelection().GetPrimary(), {},
                        m_document.GetSceneRevision());
         preview.Update(m_document.GetScene(), ImGui::GetIO().DeltaTime);
@@ -244,9 +244,10 @@ void SceneView::DrawViewport(EditorContext& context, ViewportRenderer* renderer)
     const auto* primary = m_shown->GetScene().GetEntity(m_shown->GetSelection().GetPrimary());
     const bool uiSelected =
         m_options.drawUi && primary && (primary->GetComponent<UiRect>() || primary->GetComponent<Canvas>());
-    if (!uiSelected)
+    if (!uiSelected) {
         m_gizmo.Draw(*m_shown, m_camera.GetCamera(), origin, size, context.GetSettings().GetGizmo(), GetGizmoId(),
                      areaId, m_camera.Is2D());
+    }
     // A click on the gizmo's handles drags them instead of selecting.
     if (clicked && !uiPointer && !TransformGizmo::WantsMouse()) {
         ImGui::SetWindowFocus();
@@ -506,8 +507,9 @@ void SceneView::AddMeshes(const Entity& entity, std::vector<MeshInstance>& meshe
         }
     }
     for (const auto* map : entity.GetComponents<Tilemap>()) {
-        if (!map->IsActiveAndEnabled() || !m_plane)
+        if (!map->IsActiveAndEnabled() || !m_plane) {
             continue;
+        }
         const auto& data = map->GetData();
         const Vector3 size{static_cast<float>(data.width) * data.cellSize.x,
                            static_cast<float>(data.height) * data.cellSize.y, 1};
@@ -644,8 +646,9 @@ void SceneView::DrawOverlay(const ImVec2& origin) {
     }
     ImGui::PopStyleColor();
     ImGui::SetItemTooltip("Preview screen-space canvases and edit their rectangles");
-    if (m_options.drawUi)
+    if (m_options.drawUi) {
         m_uiRectGizmo.DrawAnchorMenu(*m_shown, {static_cast<float>(m_width), static_cast<float>(m_height)});
+    }
     // Only 3D views fly.
     if (!view2D) {
         ImGui::SameLine();
@@ -723,10 +726,11 @@ void SceneView::Render(RenderContext& context, ViewportRenderer& renderer) {
         const auto revision = scene.IsLoaded() ? Application::Get().GetRenderingRevision() : 0;
         if (!m_gameRenderer || m_gameRenderingRevision != revision) {
             SceneRendererConfig config{.targetFormat = ViewportRenderer::ColorFormat};
-            if (scene.IsLoaded())
+            if (scene.IsLoaded()) {
                 Application::Get().GetRenderingSettings().Apply(config);
-            else
+            } else {
                 m_rendering.Apply(config);
+            }
             m_gameRenderer = std::make_unique<SceneRenderer>(renderer.GetDevice(), config);
             m_gameRenderingRevision = revision;
         }
@@ -780,8 +784,9 @@ void SceneView::Render(RenderContext& context, ViewportRenderer& renderer) {
                 }
             }
             for (const auto* map : entity.GetComponents<Tilemap>()) {
-                if (!map->IsActiveAndEnabled() || !m_plane)
+                if (!map->IsActiveAndEnabled() || !m_plane) {
                     continue;
+                }
                 const auto& data = map->GetData();
                 const Vector3 size{static_cast<float>(data.width) * data.cellSize.x,
                                    static_cast<float>(data.height) * data.cellSize.y, 1};

@@ -64,12 +64,14 @@ CodeEditorPanel::CodeEditorPanel(EditorContext& context)
     SetOpen(false);
     // Breaks come in the middle of the game's frame: keep the first until Continue and pause the game after it.
     SetScriptBreakHandler([this](const ScriptBreak& stop) {
-        if (m_break || stop.frames.empty())
+        if (m_break || stop.frames.empty()) {
             return;
+        }
         m_break = stop;
         m_showBreak = true;
-        if (SceneWorkspace* workspace = m_context.GetWorkspace(); workspace && workspace->GetPlaySession())
+        if (SceneWorkspace* workspace = m_context.GetWorkspace(); workspace && workspace->GetPlaySession()) {
             workspace->GetPlaySession()->SetPaused(true);
+        }
     });
 }
 
@@ -177,13 +179,16 @@ void CodeEditorPanel::UpdateDiagnostic(Document& document) {
     // Parsing is cheap but not free: wait until typing pauses before checking again.
     constexpr double Delay = 0.3;
     const auto text = GetEditorText(document.editor);
-    if (text == document.checkedText)
+    if (text == document.checkedText) {
         return;
+    }
     const double now = ImGui::GetTime();
-    if (document.changedAt < 0)
+    if (document.changedAt < 0) {
         document.changedAt = now;
-    if (now - document.changedAt < Delay && !document.checkedText.empty())
+    }
+    if (now - document.changedAt < Delay && !document.checkedText.empty()) {
         return;
+    }
     document.changedAt = -1;
     document.checkedText = text;
     document.diagnostic.reset();
@@ -198,9 +203,10 @@ void CodeEditorPanel::UpdateDiagnostic(Document& document) {
 void CodeEditorPanel::RefreshMarkers(Document& document) {
     document.editor.ClearMarkers();
     if (const auto found = m_breakpoints.find(document.path); found != m_breakpoints.end()) {
-        for (const auto line : found->second)
+        for (const auto line : found->second) {
             document.editor.AddMarker(line - 1, ImGui::GetColorU32(ImVec4{0.85f, 0.2f, 0.2f, 1.0f}), 0, "Breakpoint",
                                       {});
+        }
     }
     if (m_break && m_break->frames.front().sourceName == document.path) {
         document.editor.AddMarker(m_break->frames.front().line - 1, ImGui::GetColorU32(EditorColors::Warning),
@@ -216,17 +222,20 @@ void CodeEditorPanel::RefreshMarkers(Document& document) {
 
 void CodeEditorPanel::ToggleBreakpoint(Document& document, std::size_t line) {
     auto& lines = m_breakpoints[document.path];
-    if (!lines.erase(line))
+    if (!lines.erase(line)) {
         lines.insert(line);
+    }
     SetScriptBreakpoints(document.path, {lines.begin(), lines.end()});
-    if (lines.empty())
+    if (lines.empty()) {
         m_breakpoints.erase(document.path);
+    }
     RefreshMarkers(document);
 }
 
 void CodeEditorPanel::DrawBreak() {
-    if (!m_break)
+    if (!m_break) {
         return;
+    }
     const auto& top = m_break->frames.front();
     if (m_showBreak) {
         // Show the script it stopped in, at its line, once.
@@ -262,10 +271,12 @@ void CodeEditorPanel::DrawBreak() {
         const auto& frame = m_break->frames[i];
         const auto label = std::format("{} ({}:{})##frame{}", frame.function, frame.sourceName, frame.line, i);
         if (ImGui::TreeNodeEx(label.c_str(), i == 0 ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None)) {
-            for (const auto& [name, value] : frame.locals)
+            for (const auto& [name, value] : frame.locals) {
                 ImGui::BulletText("%s = %s", name.c_str(), value.c_str());
-            if (frame.locals.empty())
+            }
+            if (frame.locals.empty()) {
                 ImGui::TextDisabled("No locals");
+            }
             ImGui::TreePop();
         }
     }
@@ -273,11 +284,13 @@ void CodeEditorPanel::DrawBreak() {
     if (resume) {
         const auto path = top.sourceName;
         m_break.reset();
-        if (play)
+        if (play) {
             play->SetPaused(false);
+        }
         for (auto& document : m_documents) {
-            if (document->path == path)
+            if (document->path == path) {
                 RefreshMarkers(*document);
+            }
         }
     }
 }
@@ -487,16 +500,19 @@ void CodeEditorPanel::OnDraw() {
                     if (ImGui::Button("Reload from Disk")) {
                         const AssetId asset = document->asset;
                         Confirm({asset}, [this, asset] {
-                            if (Document* found = Find(asset))
+                            if (Document* found = Find(asset)) {
                                 Reload(*found);
+                            }
                         });
                     }
                     RecordItem("Reload");
                     ImGui::SameLine();
-                    if (ImGui::Button("Breakpoint"))
+                    if (ImGui::Button("Breakpoint")) {
                         ToggleBreakpoint(*document, document->editor.GetMainCursorPosition().line + 1);
-                    if (ImGui::IsItemHovered())
+                    }
+                    if (ImGui::IsItemHovered()) {
                         ImGui::SetTooltip("Stops scripts at the cursor's line while playing (F9)");
+                    }
                     RecordItem("Breakpoint");
                     ImGui::SameLine();
                     ImGui::TextDisabled("%s%s", document->path.c_str(), dirty ? " *" : "");
@@ -550,8 +566,9 @@ void CodeEditorPanel::OnDraw() {
         }
         if (!close.empty()) {
             Confirm(close, [this, close] {
-                for (AssetId asset : close)
+                for (AssetId asset : close) {
                     Remove(asset);
+                }
             });
         }
     }

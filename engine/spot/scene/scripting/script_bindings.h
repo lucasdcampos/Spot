@@ -64,11 +64,13 @@ template <typename T>
 ScriptValue ToScriptValue(const T& value) {
     if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
         const double number = static_cast<double>(value);
-        if (!std::isfinite(number))
+        if (!std::isfinite(number)) {
             throw std::runtime_error("Number is outside the script value range");
+        }
         if constexpr (std::is_integral_v<T>) {
-            if (std::abs(number) > 9007199254740991.0)
+            if (std::abs(number) > 9007199254740991.0) {
                 throw std::runtime_error("Integer is outside the exact script value range");
+            }
         }
         return number;
     } else {
@@ -80,30 +82,37 @@ template <typename T>
 T FromScriptValue(const ScriptValue& value) {
     if constexpr (std::is_arithmetic_v<T> && !std::is_same_v<T, bool>) {
         const auto* number = std::get_if<double>(&value);
-        if (!number || !std::isfinite(*number))
+        if (!number || !std::isfinite(*number)) {
             throw std::runtime_error("Expected a finite number");
+        }
         if constexpr (std::is_integral_v<T>) {
-            if (std::trunc(*number) != *number || std::abs(*number) > 9007199254740991.0)
+            if (std::trunc(*number) != *number || std::abs(*number) > 9007199254740991.0) {
                 throw std::runtime_error("Expected an exactly representable integer");
+            }
         }
         if (static_cast<long double>(*number) < static_cast<long double>(std::numeric_limits<T>::lowest()) ||
-            static_cast<long double>(*number) > static_cast<long double>(std::numeric_limits<T>::max()))
+            static_cast<long double>(*number) > static_cast<long double>(std::numeric_limits<T>::max())) {
             throw std::runtime_error("Number is out of range");
+        }
         return static_cast<T>(*number);
     } else {
         const auto* typed = std::get_if<T>(&value);
-        if (!typed)
+        if (!typed) {
             throw std::runtime_error("Incorrect script value type");
+        }
         if constexpr (std::is_same_v<T, Vector2>) {
-            if (!std::isfinite(typed->x) || !std::isfinite(typed->y))
+            if (!std::isfinite(typed->x) || !std::isfinite(typed->y)) {
                 throw std::runtime_error("Expected finite vector coordinates");
+            }
         } else if constexpr (std::is_same_v<T, Vector3>) {
-            if (!std::isfinite(typed->x) || !std::isfinite(typed->y) || !std::isfinite(typed->z))
+            if (!std::isfinite(typed->x) || !std::isfinite(typed->y) || !std::isfinite(typed->z)) {
                 throw std::runtime_error("Expected finite vector coordinates");
+            }
         } else if constexpr (std::is_same_v<T, Color>) {
             if (!std::isfinite(typed->r) || !std::isfinite(typed->g) || !std::isfinite(typed->b) ||
-                !std::isfinite(typed->a))
+                !std::isfinite(typed->a)) {
                 throw std::runtime_error("Expected finite color channels");
+            }
         }
         return *typed;
     }
@@ -118,22 +127,23 @@ std::string FormatScriptValue(const ScriptValue& value, std::string_view nullLit
 // The name ScriptApi gives a value type, as tools show it: "number", "Vector3", or "any" for host references.
 template <typename T>
 constexpr std::string_view GetScriptValueTypeName() {
-    if constexpr (std::is_void_v<T>)
+    if constexpr (std::is_void_v<T>) {
         return {};
-    else if constexpr (std::is_same_v<T, bool>)
+    } else if constexpr (std::is_same_v<T, bool>) {
         return "bool";
-    else if constexpr (std::is_arithmetic_v<T>)
+    } else if constexpr (std::is_arithmetic_v<T>) {
         return "number";
-    else if constexpr (std::is_same_v<T, std::string>)
+    } else if constexpr (std::is_same_v<T, std::string>) {
         return "string";
-    else if constexpr (std::is_same_v<T, Vector2>)
+    } else if constexpr (std::is_same_v<T, Vector2>) {
         return "Vector2";
-    else if constexpr (std::is_same_v<T, Vector3>)
+    } else if constexpr (std::is_same_v<T, Vector3>) {
         return "Vector3";
-    else if constexpr (std::is_same_v<T, Color>)
+    } else if constexpr (std::is_same_v<T, Color>) {
         return "Color";
-    else
+    } else {
         return "any";
+    }
 }
 
 struct ScriptProperty {
@@ -162,8 +172,9 @@ bool HasScriptProperty(const Component& component, std::string_view name);
 template <typename T, typename R, typename... Args, typename Method, std::size_t... I>
 ScriptValue InvokeScriptMethod(T& component, Method method, std::span<const ScriptValue> arguments,
                                std::index_sequence<I...>) {
-    if (arguments.size() != sizeof...(Args))
+    if (arguments.size() != sizeof...(Args)) {
         throw std::runtime_error("Incorrect method argument count");
+    }
     if constexpr (std::is_void_v<R>) {
         std::invoke(method, component, FromScriptValue<std::remove_cvref_t<Args>>(arguments[I])...);
         return {};

@@ -520,17 +520,20 @@ TEST_CASE("Curve and gradient key times commit before reordering", "[editor][ins
             ImGui::GetStateStorage()->SetInt(ImGui::GetID((pointer + "/keys").c_str()), 1);
             ImGui::PopID();
             Spot::Archive archive(backend);
-            if (editGradient)
+            if (editGradient) {
                 archive.Field(name, gradient);
-            else
+            } else {
                 archive.Field(name, curve);
+            }
             Spot::Editor::Widgets::EndProperties();
             for (const auto& rect : backend.GetFieldRects()) {
-                if (rect.pointer == pointer + "/keys/1/time")
+                if (rect.pointer == pointer + "/keys/1/time") {
                     timeField = {(rect.min.x + rect.max.x) * 0.5f, (rect.min.y + rect.max.y) * 0.5f};
+                }
             }
-            for (const auto& path : backend.GetChanged())
+            for (const auto& path : backend.GetChanged()) {
                 changed.push_back(path);
+            }
         }
         ImGui::End();
     });

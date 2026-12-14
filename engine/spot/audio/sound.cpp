@@ -60,7 +60,9 @@ public:
     }
 
     std::uint32_t GetSampleRate() const override { return m_wav.sampleRate; }
+
     std::uint32_t GetChannelCount() const override { return m_wav.channels; }
+
     std::uint64_t GetFrameCount() const override { return m_wav.totalPCMFrameCount; }
 
     std::size_t Decode(std::span<float> output) override {
@@ -96,7 +98,9 @@ public:
     }
 
     std::uint32_t GetSampleRate() const override { return m_info.sample_rate; }
+
     std::uint32_t GetChannelCount() const override { return static_cast<std::uint32_t>(m_info.channels); }
+
     std::uint64_t GetFrameCount() const override { return m_frameCount; }
 
     std::size_t Decode(std::span<float> output) override {

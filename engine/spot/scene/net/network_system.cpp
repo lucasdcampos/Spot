@@ -39,12 +39,15 @@ void CollectObjects(Entity& entity, std::vector<NetworkObject*>& objects) {
 // An independently attached prefab is spawned separately from its parent's original parts. This also applies
 // when a saved hierarchy restores both prefabs before the first replication update.
 void CollectSpawnObjects(Entity& entity, EntityId prefabRoot, std::vector<NetworkObject*>& objects) {
-    if (entity.GetPrefabRootId() != prefabRoot && entity.GetPrefabAssetId().IsValid())
+    if (entity.GetPrefabRootId() != prefabRoot && entity.GetPrefabAssetId().IsValid()) {
         return;
-    for (NetworkObject* object : entity.GetComponents<NetworkObject>())
+    }
+    for (NetworkObject* object : entity.GetComponents<NetworkObject>()) {
         objects.push_back(object);
-    for (Entity* child : entity.GetChildren())
+    }
+    for (Entity* child : entity.GetChildren()) {
         CollectSpawnObjects(*child, prefabRoot, objects);
+    }
 }
 
 // The components that make up the object's state: the Replicated ones on its entity and below it, down to the next
@@ -180,6 +183,7 @@ public:
         : m_mapper(mapper), m_unresolved(unresolved) {}
 
     std::uint64_t ToWire(EntityId entity) const override { return m_mapper.ToWire(entity); }
+
     EntityId FromWire(std::uint64_t id) const override {
         const EntityId entity = m_mapper.FromWire(id);
         if (id != 0 && entity == EntityId::Invalid) {
@@ -245,17 +249,20 @@ struct NetworkSystem::Peer {
         // Seconds since it was last sent to this client, by the snapshots' time.
         float sinceSent = 1000.0f;
     };
+
     struct Despawn {
         bool byKey = false;
         std::uint64_t value = 0;
 
         friend bool operator==(const Despawn&, const Despawn&) = default;
     };
+
     struct Sent {
         NetworkId id = NetworkId::Invalid;
         std::uint8_t owned = 0;
         std::uint64_t revision = 0;
     };
+
     struct Snapshot {
         std::uint32_t sequence = 0;
         bool acknowledged = false;
@@ -941,6 +948,14 @@ void NetworkSystem::ServerSend(float deltaTime) {
     }
 
     const double time = GetStateTime();
+    struct Candidate {
+        NetworkId id;
+        float accumulator;
+    };
+
+    // Shared by the clients, so a send allocates them once rather than for each client.
+    std::vector<Candidate> candidates;
+    std::unordered_set<NetworkId> written;
     for (auto& [peerId, peer] : m_state->peers) {
         if (!peer.ready || !m_session->GetHost().IsConnected(peerId)) {
             continue;
@@ -948,11 +963,7 @@ void NetworkSystem::ServerSend(float deltaTime) {
         const Entity* focus = GetScene().GetEntity(peer.focus);
         const float resendAfter =
             std::clamp(m_session->GetHost().GetStats(peerId).roundTrip * 1.5f, interval * 2.0f, 0.5f);
-        struct Candidate {
-            NetworkId id;
-            float accumulator;
-        };
-        std::vector<Candidate> candidates;
+        candidates.clear();
         for (auto& [id, entry] : m_state->objects) {
             if (!entry.object) {
                 continue;
@@ -1007,7 +1018,7 @@ void NetworkSystem::ServerSend(float deltaTime) {
 
         BitWriter entries;
         std::size_t count = 0;
-        std::unordered_set<NetworkId> written;
+        written.clear();
         for (const Candidate& candidate : candidates) {
             if (entries.GetBitCount() / 8 >= budget) {
                 break;
@@ -1242,6 +1253,7 @@ void NetworkSystem::ClientReceiveSnapshot(BitReader& reader) {
         std::vector<std::byte> state;
         double time;
     };
+
     std::vector<Pending> pending;
     const double now = m_session->GetTime();
     const std::uint64_t count = reader.ReadVarUInt();
@@ -1345,6 +1357,7 @@ void NetworkSystem::ClientResolveReferences() {
         std::vector<std::byte> state;
         double time;
     };
+
     std::vector<Pending> pending;
     for (const auto& [id, entry] : m_state->objects) {
         if (entry.object && !entry.unresolved.empty() &&

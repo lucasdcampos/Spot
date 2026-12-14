@@ -118,6 +118,7 @@ struct Baseline {
     AssetRef<Prefab> prefab;
     std::shared_ptr<const json> entities;
 };
+
 std::mutex s_baselineMutex;
 std::list<Baseline> s_baselines;
 

@@ -11,8 +11,9 @@ void RegisterRenderingScriptBindings() {
         .Property("color", &SpriteRenderer::GetColor, &SpriteRenderer::SetColor)
         .Property("size", &SpriteRenderer::GetSize,
                   [](SpriteRenderer& sprite, Vector2 value) {
-                      if (value.x < 0 || value.y < 0)
+                      if (value.x < 0 || value.y < 0) {
                           throw std::runtime_error("Sprite size cannot be negative");
+                      }
                       sprite.SetSize(value);
                   })
         .Property("frame", &SpriteRenderer::GetFrame, &SpriteRenderer::SetFrame)
@@ -27,33 +28,38 @@ void RegisterRenderingScriptBindings() {
                                                                                            : "Orthographic");
             },
             [](Camera& camera, const std::string& value) {
-                if (value != "Perspective" && value != "Orthographic")
+                if (value != "Perspective" && value != "Orthographic") {
                     throw std::runtime_error("Unknown camera projection");
+                }
                 camera.SetProjection(value == "Perspective" ? CameraProjection::Perspective
                                                             : CameraProjection::Orthographic);
             })
         .Property("fieldOfView", &Camera::GetFieldOfView,
                   [](Camera& camera, float value) {
-                      if (value <= 0 || value >= ToRadians(180.0f))
+                      if (value <= 0 || value >= ToRadians(180.0f)) {
                           throw std::runtime_error("Field of view must be between 0 and pi radians");
+                      }
                       camera.SetFieldOfView(value);
                   })
         .Property("orthographicSize", &Camera::GetOrthographicSize,
                   [](Camera& camera, float value) {
-                      if (value <= 0)
+                      if (value <= 0) {
                           throw std::runtime_error("Orthographic size must be positive");
+                      }
                       camera.SetOrthographicSize(value);
                   })
         .Property("nearPlane", &Camera::GetNearPlane,
                   [](Camera& camera, float value) {
-                      if (value <= 0 || value >= camera.GetFarPlane())
+                      if (value <= 0 || value >= camera.GetFarPlane()) {
                           throw std::runtime_error("Near plane must be positive and below far plane");
+                      }
                       camera.SetNearPlane(value);
                   })
         .Property("farPlane", &Camera::GetFarPlane,
                   [](Camera& camera, float value) {
-                      if (value <= camera.GetNearPlane())
+                      if (value <= camera.GetNearPlane()) {
                           throw std::runtime_error("Far plane must exceed near plane");
+                      }
                       camera.SetFarPlane(value);
                   })
         .Property("background", &Camera::GetBackground, &Camera::SetBackground);
