@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <concepts>
 
@@ -176,6 +177,12 @@ T Normalize(T v) {
 
 constexpr float Lerp(float a, float b, float t) {
     return a + (b - a) * t;
+}
+
+// 0 up to from, 1 from to on, and a smooth S between, as shaders' smoothstep(); a step at from when they are equal.
+constexpr float Smoothstep(float from, float to, float x) {
+    const float t = from == to ? (x < from ? 0.0f : 1.0f) : std::clamp((x - from) / (to - from), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
 }
 
 template <VectorType T>

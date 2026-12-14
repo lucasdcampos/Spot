@@ -43,7 +43,7 @@ add_executable(spot_tests
     image_tests.cpp
     installation_tests.cpp
     job_system_tests.cpp
-    memory_tests.cpp
+    file_io_tests.cpp
     input_tests.cpp
     input_action_tests.cpp
     log_capture.h

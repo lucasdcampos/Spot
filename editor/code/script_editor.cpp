@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <limits>
 
 namespace Spot::Editor {
@@ -124,9 +123,7 @@ const EditorScriptLanguage* FindEditorScriptLanguage(std::string_view path) {
     const std::size_t dot = fileName.find_last_of('.');
     if (dot == std::string_view::npos || dot == 0)
         return nullptr;
-    std::string extension(fileName.substr(dot));
-    std::ranges::transform(extension, extension.begin(),
-                           [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    const std::string extension = ToLower(fileName.substr(dot));
     for (const EditorScriptLanguage& language : Languages) {
         if (language.extension == extension)
             return &language;

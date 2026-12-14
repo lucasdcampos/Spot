@@ -58,13 +58,10 @@ std::string EllipsizeStart(std::string_view text, float maxWidth) {
     }
     constexpr std::string_view Ellipsis = "...";
     const float available = maxWidth - width(Ellipsis);
-    // Drops whole characters from the start until the rest fits; UTF-8 continuation bytes are 10xxxxxx.
+    // Drops whole characters from the start until the rest fits.
     std::size_t start = 0;
     while (start < text.size() && width(text.substr(start)) > available) {
-        ++start;
-        while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) {
-            ++start;
-        }
+        start = GetNextCharacter(text, start);
     }
     return std::string(Ellipsis) + std::string(text.substr(start));
 }

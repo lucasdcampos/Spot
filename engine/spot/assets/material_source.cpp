@@ -12,7 +12,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <fstream>
 
 namespace Spot {
 
@@ -114,13 +113,11 @@ std::string MaterialSource::SaveToString() const {
     Archive archive(state);
     MaterialSource copy = *this;
     copy.Serialize(archive);
-    return document.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    return Detail::DumpJson(document) + "\n";
 }
 
 bool MaterialSource::SaveToFile(const std::filesystem::path& path) const {
-    std::ofstream file(path, std::ios::binary);
-    file << SaveToString();
-    if (!file) {
+    if (!WriteFileText(path, SaveToString())) {
         Log::GetEngineLogger().Error("Could not write material '{}'", PathToUtf8(path));
         return false;
     }
@@ -148,7 +145,7 @@ std::optional<MaterialSource> MaterialSource::LoadFromString(std::string_view te
 }
 
 std::optional<MaterialSource> MaterialSource::LoadFromFile(const std::filesystem::path& path) {
-    const auto bytes = Detail::ReadFileBytes(path);
+    const auto bytes = ReadFileBytes(path);
     if (!bytes) {
         Log::GetEngineLogger().Error("Could not open material '{}'", PathToUtf8(path));
         return std::nullopt;

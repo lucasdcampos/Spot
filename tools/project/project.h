@@ -34,6 +34,9 @@ public:
 
     // Returns null, after logging why, when the file cannot be read or is not a project.
     static std::optional<Project> Load(const std::filesystem::path& file);
+    // The project file a path stands for: the path itself when it is not a folder, or the first project file in the
+    // folder; nothing for a folder without one.
+    static std::optional<std::filesystem::path> FindFile(const std::filesystem::path& path);
     // Makes a project file named after the project in the folder, which is created if needed, with an empty assets
     // folder. Returns null, after logging why, when they cannot be written.
     static std::optional<Project> Create(const std::filesystem::path& directory, ProjectSettings settings);

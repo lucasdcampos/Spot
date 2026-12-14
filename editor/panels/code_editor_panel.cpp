@@ -16,8 +16,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -27,49 +25,6 @@ namespace {
 
 constexpr const char* SavePrompt = "Save script changes?###CodeSavePrompt";
 constexpr std::string_view Utf8Bom = "\xef\xbb\xbf";
-
-std::optional<std::string> ReadSource(const std::filesystem::path& file) {
-    std::ifstream stream(file, std::ios::binary);
-    if (!stream) {
-        return std::nullopt;
-    }
-    std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    return stream.bad() ? std::nullopt : std::optional(std::move(text));
-}
-
-bool WriteSource(const std::filesystem::path& file, std::string_view text) {
-    const std::string suffix = ".spot-" + AssetId::Generate().ToString();
-    const std::filesystem::path temporary =
-        file.parent_path() / (file.filename().native() + Utf8ToPath(suffix + ".tmp").native());
-    const std::filesystem::path backup =
-        file.parent_path() / (file.filename().native() + Utf8ToPath(suffix + ".bak").native());
-    std::ofstream stream(temporary, std::ios::binary);
-    stream.write(text.data(), static_cast<std::streamsize>(text.size()));
-    stream.close();
-    std::error_code error;
-    if (!stream) {
-        std::filesystem::remove(temporary, error);
-        return false;
-    }
-    std::filesystem::rename(temporary, file, error);
-    if (!error) {
-        return true;
-    }
-    // Windows cannot rename over an existing file. Keep a backup until its replacement succeeds.
-    std::filesystem::rename(file, backup, error);
-    if (error) {
-        std::filesystem::remove(temporary, error);
-        return false;
-    }
-    std::filesystem::rename(temporary, file, error);
-    if (error) {
-        std::filesystem::rename(backup, file, error);
-        std::filesystem::remove(temporary, error);
-        return false;
-    }
-    std::filesystem::remove(backup, error);
-    return true;
-}
 
 } // namespace
 
@@ -168,7 +123,7 @@ bool CodeEditorPanel::OpenScript(AssetId asset) {
         return Fail("Only a script asset in the current project can be opened in the code editor.");
     }
     if (!Find(asset)) {
-        auto source = ReadSource(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path));
+        auto source = ReadFileText(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path));
         if (!source) {
             return Fail(std::format("Could not read script '{}'.", info->path));
         }
@@ -203,7 +158,7 @@ void CodeEditorPanel::SyncWithAssets() {
             document->path = info->path;
             ConfigureScriptEditor(document->editor, info->path);
         }
-        auto source = ReadSource(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path));
+        auto source = ReadFileText(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path));
         if (!source) {
             document->missing = true;
         } else if (*source != document->diskText) {
@@ -336,7 +291,7 @@ bool CodeEditorPanel::Save(Document& document) {
     }
     document.path = info->path;
     const auto file = project->GetProject().GetAssetsDirectory() / Utf8ToPath(document.path);
-    const auto disk = ReadSource(file);
+    const auto disk = ReadFileText(file);
     if (!disk) {
         return Fail(std::format("Could not read script '{}' before saving. Its text has been kept in the editor.",
                                 document.path));
@@ -357,7 +312,7 @@ bool CodeEditorPanel::Save(Document& document) {
         }
         encoded += character;
     }
-    if (!WriteSource(file, encoded)) {
+    if (!WriteFileText(file, encoded)) {
         return Fail(std::format("Could not save script '{}'. Its text has been kept in the editor.", document.path));
     }
     document.savedText = text;
@@ -390,7 +345,7 @@ bool CodeEditorPanel::Reload(Document& document) {
     EditorProject* project = m_context.GetProject();
     const AssetInfo* info = project ? project->GetAssetDatabase().Find(document.asset) : nullptr;
     const auto source =
-        info ? ReadSource(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path)) : std::nullopt;
+        info ? ReadFileText(project->GetProject().GetAssetsDirectory() / Utf8ToPath(info->path)) : std::nullopt;
     if (!source) {
         return Fail(std::format("Could not reload script '{}'. Its text has been kept in the editor.", document.path));
     }

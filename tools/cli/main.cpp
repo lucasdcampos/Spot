@@ -95,17 +95,11 @@ std::filesystem::path ToPath(const std::string& argument) {
 
 // A project's folder stands for its project file.
 std::optional<std::filesystem::path> FindProjectFile(const std::filesystem::path& path) {
-    std::error_code error;
-    if (!std::filesystem::is_directory(path, error)) {
-        return path;
+    auto file = Spot::Project::FindFile(path);
+    if (!file) {
+        Spot::GetToolsLogger().Error("'{}' has no project file", Spot::PathToUtf8(path));
     }
-    for (const auto& entry : std::filesystem::directory_iterator(path, error)) {
-        if (entry.path().extension() == Spot::Project::FileExtension) {
-            return entry.path();
-        }
-    }
-    Spot::GetToolsLogger().Error("'{}' has no project file", Spot::PathToUtf8(path));
-    return std::nullopt;
+    return file;
 }
 
 std::optional<Spot::Project> LoadProject(const Arguments& arguments) {

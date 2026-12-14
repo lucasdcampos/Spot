@@ -3,12 +3,11 @@
 #include "spot/audio/sound_decoder.h"
 #include "spot/core/debug/assert.h"
 #include "spot/core/debug/log.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 
 #include <algorithm>
 #include <array>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <utility>
@@ -45,18 +44,6 @@ constexpr std::array<std::byte, 4> OggSignature{std::byte{'O'}, std::byte{'g'}, 
 
 bool IsOgg(std::span<const std::byte> data) {
     return data.size() >= OggSignature.size() && std::ranges::equal(data.first(OggSignature.size()), OggSignature);
-}
-
-std::optional<std::vector<std::byte>> ReadFile(const std::filesystem::path& path) {
-    // Read through std::ifstream rather than the decoders' own file access, which mishandles non-ASCII paths on
-    // Windows.
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
-        return std::nullopt;
-    }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    const auto view = std::as_bytes(std::span(bytes));
-    return std::vector<std::byte>(view.begin(), view.end());
 }
 
 class WavDecoder final : public Detail::SoundDecoder {
@@ -228,7 +215,7 @@ Sound::Sound(std::uint32_t sampleRate, std::uint32_t channelCount, std::uint64_t
 }
 
 std::shared_ptr<Sound> Sound::LoadStream(const std::filesystem::path& path) {
-    auto bytes = ReadFile(path);
+    auto bytes = ReadFileBytes(path);
     if (!bytes) {
         Log::GetEngineLogger().Error("Could not open sound '{}'", PathToUtf8(path));
         return nullptr;
@@ -255,7 +242,7 @@ std::shared_ptr<Sound> Sound::CreateStream(std::vector<std::byte> encoded) {
 }
 
 std::shared_ptr<Sound> Sound::Load(const std::filesystem::path& path) {
-    const auto bytes = ReadFile(path);
+    const auto bytes = ReadFileBytes(path);
     if (!bytes) {
         Log::GetEngineLogger().Error("Could not open sound '{}'", PathToUtf8(path));
         return nullptr;

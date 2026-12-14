@@ -2,7 +2,6 @@
 #include "inspector/asset_inspector.h"
 #include "inspector/inspector_backend.h"
 #include "project/editor_project.h"
-#include <fstream>
 
 namespace Spot::Editor {
 namespace {
@@ -10,12 +9,8 @@ bool WriteAtlas(EditorProject& project, AssetId id, const std::string& text) {
     const auto* info = project.GetAssetDatabase().Find(id);
     if (!info || info->type != AssetType::SpriteAtlas || !SpriteAtlas::LoadFromString(text, &project.GetAssets()))
         return false;
-    std::ofstream file(project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path), std::ios::binary);
-    file << text;
-    file.close();
-    if (!file)
-        return false;
-    return project.Reimport(id);
+    return WriteFileText(project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path), text) &&
+           project.Reimport(id);
 }
 class EditAtlasCommand final : public Command {
 public:

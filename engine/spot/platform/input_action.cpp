@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <utility>
 
 namespace Spot {
@@ -385,7 +384,7 @@ std::string InputActionMap::SaveRebindsToString() const {
     Detail::ArchiveState state{.loading = false, .nodes = {&document}};
     Archive archive(state);
     archive.Field("actions", rebinds);
-    return document.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
+    return Detail::DumpJson(document) + "\n";
 }
 
 bool InputActionMap::LoadRebindsFromString(std::string_view text) {
@@ -410,9 +409,7 @@ bool InputActionMap::LoadRebindsFromString(std::string_view text) {
 }
 
 bool InputActionMap::SaveRebinds(const std::filesystem::path& file) const {
-    std::ofstream stream(file, std::ios::binary);
-    stream << SaveRebindsToString();
-    if (!stream) {
+    if (!WriteFileText(file, SaveRebindsToString())) {
         Log::GetEngineLogger().Error("Could not write the input rebinds '{}'", PathToUtf8(file));
         return false;
     }
@@ -424,8 +421,8 @@ bool InputActionMap::LoadRebinds(const std::filesystem::path& file) {
     if (!std::filesystem::exists(file, error)) {
         return true;
     }
-    const auto bytes = Detail::ReadFileBytes(file);
-    if (!bytes || !LoadRebindsFromString({reinterpret_cast<const char*>(bytes->data()), bytes->size()})) {
+    const auto text = ReadFileText(file);
+    if (!text || !LoadRebindsFromString(*text)) {
         Log::GetEngineLogger().Error("Could not read the input rebinds '{}'", PathToUtf8(file));
         return false;
     }

@@ -4,23 +4,12 @@
 #include "core/editor_log.h"
 #include "project/editor_project.h"
 
-#include <fstream>
-#include <iterator>
-
 namespace Spot::Editor {
 
 namespace {
 
-std::string Read(const std::filesystem::path& file) {
-    std::ifstream input(file, std::ios::binary);
-    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-}
-
 bool Write(const std::filesystem::path& file, std::string_view text) {
-    std::ofstream output(file, std::ios::binary | std::ios::trunc);
-    output.write(text.data(), static_cast<std::streamsize>(text.size()));
-    output.close();
-    if (!output) {
+    if (!WriteFileText(file, text)) {
         GetEditorLogger().Error("Could not write prefab '{}'", PathToUtf8(file));
         return false;
     }
@@ -66,8 +55,9 @@ PrefabCommand::PrefabCommand(SceneDocument& document, EditorProject& project, En
     }
     if (action == PrefabAction::Apply) {
         const AssetInfo* info = project.GetAssetDatabase().Find(m_asset);
-        m_sourceBefore =
-            info ? Read(project.GetAssetDatabase().GetSourceDirectory() / Utf8ToPath(info->path)) : std::string();
+        m_sourceBefore = info ? ReadFileText(project.GetAssetDatabase().GetSourceDirectory() / Utf8ToPath(info->path))
+                                    .value_or(std::string())
+                              : std::string();
         if (m_sourceBefore.empty()) {
             return;
         }

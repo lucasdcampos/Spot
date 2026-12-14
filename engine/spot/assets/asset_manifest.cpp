@@ -2,13 +2,13 @@
 
 #include "spot/assets/asset_file.h"
 #include "spot/core/debug/log.h"
+#include "spot/core/io/archive_state.h"
 #include "spot/core/io/paths.h"
 
 #include <nlohmann/json.hpp>
 
 #include <charconv>
 #include <format>
-#include <fstream>
 
 namespace Spot::Detail {
 
@@ -55,9 +55,7 @@ bool Manifest::SaveToFile(const std::filesystem::path& path) const {
     }
     const json document = {{"version", ManifestVersion}, {"assets", std::move(assets)}};
 
-    std::ofstream file(path, std::ios::binary);
-    file << document.dump(2, ' ', false, json::error_handler_t::replace) << '\n';
-    if (!file) {
+    if (!WriteFileText(path, Detail::DumpJson(document) + '\n')) {
         Log::GetEngineLogger().Error("Could not write the asset manifest '{}'", PathToUtf8(path));
         return false;
     }

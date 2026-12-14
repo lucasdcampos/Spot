@@ -8,8 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <fstream>
-#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -35,9 +33,7 @@ void EditorSettings::Load() {
     if (m_file.empty() || !std::filesystem::exists(m_file)) {
         return;
     }
-    std::ifstream stream(m_file, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    const json document = json::parse(text, nullptr, false);
+    const json document = json::parse(ReadFileText(m_file).value_or(std::string()), nullptr, false);
     if (!document.is_object()) {
         GetEditorLogger().Warning("The editor settings in '{}' are not valid JSON; using defaults", PathToUtf8(m_file));
         return;
@@ -125,9 +121,7 @@ bool EditorSettings::Save() const {
 
     std::error_code error;
     std::filesystem::create_directories(m_file.parent_path(), error);
-    std::ofstream stream(m_file, std::ios::binary);
-    stream << document.dump(2, ' ', false, json::error_handler_t::replace) << '\n';
-    if (!stream) {
+    if (!WriteFileText(m_file, document.dump(2, ' ', false, json::error_handler_t::replace) + '\n')) {
         GetEditorLogger().Error("Could not save the editor settings to '{}'", PathToUtf8(m_file));
         return false;
     }

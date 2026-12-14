@@ -26,8 +26,6 @@
 #include <cfloat>
 #include <cmath>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <system_error>
 
 namespace Spot::Editor {
@@ -95,11 +93,7 @@ std::string EllipsizeEnd(const std::string& text, float width) {
     const float available = width - ImGui::CalcTextSize("...").x;
     std::size_t end = text.size();
     while (end > 0 && ImGui::CalcTextSize(text.data(), text.data() + end).x > available) {
-        --end;
-        // UTF-8 continuation bytes are 10xxxxxx; a character is cut whole.
-        while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) {
-            --end;
-        }
+        end = GetPreviousCharacter(text, end);
     }
     return text.substr(0, end) + "...";
 }
@@ -1128,10 +1122,8 @@ void AssetBrowserPanel::CommitRename(EditorProject& project) {
     const EditorScriptLanguage* scriptLanguage = nullptr;
     if (root == BrowserRoot::Assets && !item->folder && item->type == AssetType::Script) {
         if (const EditorScriptLanguage* language = FindEditorScriptLanguage(from); language && language->makeTemplate) {
-            std::ifstream file(directory / Utf8ToPath(from), std::ios::binary);
-            const std::string source{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
             // Keep the generated header in sync while the template is untouched, preserving any user-written code.
-            if (source == language->makeTemplate(GetFileName(from))) {
+            if (ReadFileText(directory / Utf8ToPath(from)) == language->makeTemplate(GetFileName(from))) {
                 scriptLanguage = language;
             }
         }
@@ -1140,9 +1132,7 @@ void AssetBrowserPanel::CommitRename(EditorProject& project) {
     m_renameError.reset();
     if (WithFiles(project, root, [&](auto& files) { return files.Move(from, path); })) {
         if (scriptLanguage) {
-            std::ofstream file(directory / Utf8ToPath(path), std::ios::binary);
-            file << scriptLanguage->makeTemplate(name);
-            if (!file) {
+            if (!WriteFileText(directory / Utf8ToPath(path), scriptLanguage->makeTemplate(name))) {
                 GetEditorLogger().Error("Could not update the script header in '{}'", path);
             }
         }
@@ -1193,9 +1183,7 @@ void AssetBrowserPanel::Create(EditorProject& project, NewAsset kind) {
         atlas.sprites = {{"Sprite", {}, atlas.textureSize}};
         atlas.animations = {{"Idle", true, {{0, 0.1f}}}};
         path = project.GetAssetDatabase().GetFreePath(JoinPath(m_folder, "New Atlas.atlas"));
-        std::ofstream file(assets / Utf8ToPath(path), std::ios::binary);
-        file << atlas.SaveToString();
-        created = static_cast<bool>(file);
+        created = WriteFileText(assets / Utf8ToPath(path), atlas.SaveToString());
         break;
     }
     case NewAsset::AnimatorController: {
@@ -1232,9 +1220,7 @@ void AssetBrowserPanel::Create(EditorProject& project, NewAsset kind) {
             }
             controller.states.push_back({name, project.GetAssets().Load<AnimationClip>(chosen[i])});
         }
-        std::ofstream file(assets / Utf8ToPath(path), std::ios::binary);
-        file << controller.SaveToString();
-        created = static_cast<bool>(file);
+        created = WriteFileText(assets / Utf8ToPath(path), controller.SaveToString());
         break;
     }
     case NewAsset::Material:
@@ -1247,9 +1233,7 @@ void AssetBrowserPanel::Create(EditorProject& project, NewAsset kind) {
             return;
         }
         path = project.GetAssetDatabase().GetFreePath(JoinPath(m_folder, std::string(language->defaultFileName)));
-        std::ofstream file(assets / Utf8ToPath(path), std::ios::binary);
-        file << language->makeTemplate(GetFileName(path));
-        created = static_cast<bool>(file);
+        created = WriteFileText(assets / Utf8ToPath(path), language->makeTemplate(GetFileName(path)));
         break;
     }
     }

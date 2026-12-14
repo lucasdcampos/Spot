@@ -4,6 +4,7 @@
 #include "spot/core/debug/log.h"
 #include "spot/core/io/archive.h"
 #include "spot/core/io/archive_state.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 #include "spot/scene/component_registry.h"
 #include "spot/scene/component_serialization.h"
@@ -14,8 +15,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -120,11 +119,6 @@ json MakeDocument() {
     return {{"format", Format}, {"version", FormatVersion}, {"entities", json::array()}};
 }
 
-std::string Dump(const json& document) {
-    // Invalid UTF-8 in names or fields is replaced rather than failing the whole save.
-    return document.dump(2, ' ', false, json::error_handler_t::replace);
-}
-
 // Unlike json::value(), these never throw when the field has another type.
 std::string GetString(const json& object, std::string_view key) {
     const auto found = object.find(key);
@@ -181,8 +175,9 @@ public:
                                              "as it is (on {})",
                                              found.count, found.count == 1 ? "" : "s", type, names);
             } else {
-                Log::GetEngineLogger().Warning("{} component{} of type '{}', which is not registered, are skipped (on {})",
-                                               found.count, found.count == 1 ? "" : "s", type, names);
+                Log::GetEngineLogger().Warning(
+                    "{} component{} of type '{}', which is not registered, are skipped (on {})", found.count,
+                    found.count == 1 ? "" : "s", type, names);
             }
         }
     }
@@ -637,7 +632,7 @@ std::string Scene::SaveToString(bool expandPrefabs) const {
             Detail::SceneSerializer::SaveTree(*root, document["entities"], prefabs, localIds);
         }
     }
-    return Dump(document);
+    return Detail::DumpJson(document);
 }
 
 std::string Scene::SaveEntitiesToString(std::span<Entity* const> entities, bool expandPrefabs) const {
@@ -657,12 +652,11 @@ std::string Scene::SaveEntitiesToString(std::span<Entity* const> entities, bool 
             Detail::SceneSerializer::SaveTree(*entity, document["entities"], prefabs, localIds);
         }
     }
-    return Dump(document);
+    return Detail::DumpJson(document);
 }
 
 bool Scene::SaveToFile(const std::filesystem::path& path) const {
-    std::ofstream file(path, std::ios::binary);
-    if (!file || !(file << SaveToString())) {
+    if (!WriteFileText(path, SaveToString())) {
         Log::GetEngineLogger().Warning("Could not save the scene to '{}'", PathToUtf8(path));
         return false;
     }
@@ -679,13 +673,12 @@ bool Scene::LoadFromString(std::string_view text, AssetManager* assets) {
 }
 
 bool Scene::LoadFromFile(const std::filesystem::path& path, AssetManager* assets) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const auto text = ReadFileText(path);
+    if (!text) {
         Log::GetEngineLogger().Warning("Could not open the scene file '{}'", PathToUtf8(path));
         return false;
     }
-    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    return LoadFromString(text, assets);
+    return LoadFromString(*text, assets);
 }
 
 std::vector<Entity*> Scene::Instantiate(std::string_view text, const InstantiateOptions& options) {
@@ -702,7 +695,7 @@ std::string Entity::SaveToString(bool expandPrefabs) const {
     }
     std::unordered_map<EntityId, Detail::SceneSerializer::IdMap> localIds;
     Detail::SceneSerializer::SaveTree(*this, document["entities"], prefabs, localIds);
-    return Dump(document);
+    return Detail::DumpJson(document);
 }
 
 void SerializeComponent(Component& component, Archive& archive) {
@@ -715,7 +708,7 @@ void ValidateComponent(Component& component) {
 
 std::string SaveComponentToString(const Component& component) {
     const auto saved = Detail::SceneSerializer::SaveComponent(component);
-    return saved ? Dump(*saved) : std::string();
+    return saved ? Detail::DumpJson(*saved) : std::string();
 }
 
 bool LoadComponentFromString(Component& component, std::string_view text, AssetManager* assets) {

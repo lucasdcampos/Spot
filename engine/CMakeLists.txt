@@ -145,6 +145,8 @@ add_library(spot_objects OBJECT
     spot/scene/timer.cpp
     spot/scene/tween.h
     spot/scene/tween.cpp
+    spot/core/io/text.h
+    spot/core/io/text.cpp
     spot/core/io/utf8.h
     spot/core/io/utf8.cpp
     spot/platform/event.h

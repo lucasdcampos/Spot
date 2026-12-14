@@ -14,8 +14,6 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <cctype>
-#include <fstream>
 #include <memory>
 #include <utility>
 
@@ -29,13 +27,9 @@ bool WriteMaterial(EditorProject& project, AssetId material, const std::string& 
     if (!info) {
         return false;
     }
-    {
-        std::ofstream file(project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path), std::ios::binary);
-        file << text;
-        if (!file) {
-            GetEditorLogger().Error("Could not save the material '{}'", info->path);
-            return false;
-        }
+    if (!WriteFileText(project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path), text)) {
+        GetEditorLogger().Error("Could not save the material '{}'", info->path);
+        return false;
     }
     // Imported at once, whether or not the file's time of change tells it apart from the last save.
     project.Reimport(material);
@@ -70,10 +64,7 @@ std::string GetSiblingFolder(const AssetInfo& info, std::string_view name) {
 }
 
 bool HoldsTextures(const AssetInfo& info) {
-    std::string extension = PathToUtf8(Utf8ToPath(info.path).extension());
-    std::ranges::transform(extension, extension.begin(),
-                           [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return extension == ".fbx";
+    return ToLower(PathToUtf8(Utf8ToPath(info.path).extension())) == ".fbx";
 }
 
 } // namespace

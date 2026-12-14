@@ -39,22 +39,6 @@ void Fill(Renderer2D& renderer, UiBounds bounds, Color color, const UiControlSty
     for (const auto& quad : BuildUiNineSlice(bounds, size, style.borders, scale))
         renderer.DrawQuad(quad.bounds.GetCenter(), quad.bounds.GetSize(), *style.texture, color, quad.region);
 }
-std::size_t Previous(std::string_view text, std::size_t caret) {
-    if (caret == 0)
-        return 0;
-    --caret;
-    while (caret && (static_cast<unsigned char>(text[caret]) & 0xC0) == 0x80)
-        --caret;
-    return caret;
-}
-std::size_t Next(std::string_view text, std::size_t caret) {
-    if (caret >= text.size())
-        return text.size();
-    ++caret;
-    while (caret < text.size() && (static_cast<unsigned char>(text[caret]) & 0xC0) == 0x80)
-        ++caret;
-    return caret;
-}
 std::string CleanText(std::string_view text, int maxLength) {
     std::string result;
     int count = 0;
@@ -63,21 +47,7 @@ std::string CleanText(std::string_view text, int maxLength) {
             continue;
         if (count++ >= std::max(0, maxLength))
             break;
-        if (point < 0x80)
-            result.push_back(static_cast<char>(point));
-        else if (point < 0x800) {
-            result.push_back(static_cast<char>(0xC0 | (point >> 6)));
-            result.push_back(static_cast<char>(0x80 | (point & 0x3F)));
-        } else if (point < 0x10000) {
-            result.push_back(static_cast<char>(0xE0 | (point >> 12)));
-            result.push_back(static_cast<char>(0x80 | ((point >> 6) & 0x3F)));
-            result.push_back(static_cast<char>(0x80 | (point & 0x3F)));
-        } else {
-            result.push_back(static_cast<char>(0xF0 | (point >> 18)));
-            result.push_back(static_cast<char>(0x80 | ((point >> 12) & 0x3F)));
-            result.push_back(static_cast<char>(0x80 | ((point >> 6) & 0x3F)));
-            result.push_back(static_cast<char>(0x80 | (point & 0x3F)));
-        }
+        AppendUtf8(result, point);
     }
     return result;
 }
@@ -290,11 +260,11 @@ void UiInputField::OnUiEvent(const UiEvent& event) {
         return;
     }
     if (event.type == UiEventType::Left) {
-        m_caret = Previous(m_text, m_caret);
+        m_caret = GetPreviousCharacter(m_text, m_caret);
         return;
     }
     if (event.type == UiEventType::Right) {
-        m_caret = Next(m_text, m_caret);
+        m_caret = GetNextCharacter(m_text, m_caret);
         return;
     }
     if (event.type == UiEventType::Home) {
@@ -313,11 +283,11 @@ void UiInputField::OnUiEvent(const UiEvent& event) {
         changed.insert(caret, inserted);
         caret += inserted.size();
     } else if (event.type == UiEventType::Backspace && caret) {
-        const auto start = Previous(changed, caret);
+        const auto start = GetPreviousCharacter(changed, caret);
         changed.erase(start, caret - start);
         caret = start;
     } else if (event.type == UiEventType::Delete) {
-        changed.erase(caret, Next(changed, caret) - caret);
+        changed.erase(caret, GetNextCharacter(changed, caret) - caret);
     } else
         return;
     SetText(std::move(changed), true);

@@ -1,7 +1,9 @@
 #include "spot/assets/asset_type.h"
 
+#include "spot/core/io/paths.h"
+#include "spot/core/io/text.h"
+
 #include <array>
-#include <cctype>
 #include <string>
 #include <utility>
 
@@ -70,11 +72,7 @@ std::optional<AssetType> ParseAssetType(std::string_view name) {
 }
 
 std::optional<AssetType> GetSourceAssetType(const std::filesystem::path& path) {
-    const std::u8string utf8 = path.extension().u8string();
-    std::string extension;
-    for (const char8_t c : utf8) {
-        extension.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
+    const std::string extension = ToLower(PathToUtf8(path.extension()));
     for (const auto& [candidate, type] : Extensions) {
         if (candidate == extension) {
             return type;

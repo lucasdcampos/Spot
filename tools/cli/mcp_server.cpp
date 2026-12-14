@@ -17,7 +17,6 @@
 #include <array>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -53,27 +52,28 @@ std::array<float, 3> QuaternionToEulerDegrees(float x, float y, float z, float w
     return {ToDegrees(euler.x), ToDegrees(euler.y), ToDegrees(euler.z)};
 }
 
+// The file's JSON; discarded when it cannot be read or is not JSON.
+json ReadJson(const std::filesystem::path& path) {
+    const auto text = ReadFileText(path);
+    return text ? json::parse(*text, nullptr, false) : json(json::value_t::discarded);
+}
+
+bool WriteJson(const std::filesystem::path& path, const json& document) {
+    return WriteFileText(path, document.dump(2) + '\n');
+}
+
 std::optional<std::filesystem::path> LocateProjectFile(const std::optional<std::filesystem::path>& explicitPath) {
-    if (explicitPath) {
-        if (std::filesystem::is_regular_file(*explicitPath)) {
-            return *explicitPath;
-        }
-        if (std::filesystem::is_directory(*explicitPath)) {
-            for (const auto& entry : std::filesystem::directory_iterator(*explicitPath)) {
-                if (entry.path().extension() == Project::FileExtension) {
-                    return entry.path();
-                }
-            }
+    std::error_code ec;
+    if (explicitPath && std::filesystem::exists(*explicitPath, ec)) {
+        if (auto file = Project::FindFile(*explicitPath)) {
+            return file;
         }
     }
 
     std::filesystem::path dir = std::filesystem::current_path();
     for (int i = 0; i < 4; ++i) {
-        std::error_code ec;
-        for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-            if (!ec && entry.path().extension() == Project::FileExtension) {
-                return entry.path();
-            }
+        if (auto file = Project::FindFile(dir)) {
+            return file;
         }
         if (!dir.has_parent_path() || dir == dir.parent_path()) {
             break;
@@ -95,12 +95,9 @@ std::optional<std::filesystem::path> FindStartupSceneFile(const Project& project
         if (entry.path().extension() == ".meta") {
             const auto stem = entry.path().stem();
             if (stem.extension() == ".scene") {
-                std::ifstream stream(entry.path());
-                if (stream) {
-                    json meta = json::parse(stream, nullptr, false);
-                    if (meta.is_object() && meta.value("id", "") == targetId) {
-                        return entry.path().parent_path() / stem;
-                    }
+                const json meta = ReadJson(entry.path());
+                if (meta.is_object() && meta.value("id", "") == targetId) {
+                    return entry.path().parent_path() / stem;
                 }
             }
         }
@@ -136,6 +133,21 @@ std::filesystem::path ResolveScenePath(const Project& project, const std::string
 
 json MakeToolResult(const std::string& text, bool isError = false) {
     return {{"content", json::array({json{{"type", "text"}, {"text", text}}})}, {"isError", isError}};
+}
+
+// The scene file's document, or nothing after setting the tool's error result when it is missing or not a scene.
+std::optional<json> ReadScene(const std::filesystem::path& path, json& error) {
+    const auto text = ReadFileText(path);
+    if (!text) {
+        error = MakeToolResult(std::format("Scene file not found: {}", path.generic_string()), true);
+        return std::nullopt;
+    }
+    json document = json::parse(*text, nullptr, false);
+    if (document.is_discarded() || !document.is_object() || !document.contains("entities")) {
+        error = MakeToolResult(std::format("Invalid scene JSON in: {}", path.generic_string()), true);
+        return std::nullopt;
+    }
+    return document;
 }
 
 json GetToolDefinitions() {
@@ -304,15 +316,9 @@ json HandleListAssets(const Project& project, const json& args) {
             std::string assetType = "Unknown";
             std::string assetId = "";
 
-            if (std::filesystem::exists(metaPath, ec)) {
-                std::ifstream metaStream(metaPath);
-                if (metaStream) {
-                    json metaJson = json::parse(metaStream, nullptr, false);
-                    if (metaJson.is_object()) {
-                        assetType = metaJson.value("type", "Unknown");
-                        assetId = metaJson.value("id", "");
-                    }
-                }
+            if (const json metaJson = ReadJson(metaPath); metaJson.is_object()) {
+                assetType = metaJson.value("type", "Unknown");
+                assetId = metaJson.value("id", "");
             }
 
             const std::string ext = entry.path().extension().string();
@@ -365,15 +371,12 @@ json HandleInspectScene(const Project& project, const json& args) {
     const std::string sceneArg = args.value("scene_path", "");
     const auto scenePath = ResolveScenePath(project, sceneArg);
 
-    std::ifstream stream(scenePath);
-    if (!stream) {
-        return MakeToolResult(std::format("Scene file not found: {}", scenePath.generic_string()), true);
+    json error;
+    const auto scene = ReadScene(scenePath, error);
+    if (!scene) {
+        return error;
     }
-
-    json doc = json::parse(stream, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || !doc.contains("entities")) {
-        return MakeToolResult(std::format("Invalid scene JSON in: {}", scenePath.generic_string()), true);
-    }
+    const json& doc = *scene;
 
     std::ostringstream ss;
     const auto relPath = std::filesystem::relative(scenePath, project.GetDirectory()).generic_string();
@@ -435,14 +438,12 @@ json HandleAddEntity(const Project& project, const json& args) {
     const std::string sceneArg = args.value("scene_path", "");
     const auto scenePath = ResolveScenePath(project, sceneArg);
 
-    std::ifstream in(scenePath);
-    if (!in) {
-        return MakeToolResult(std::format("Scene file not found: {}", scenePath.generic_string()), true);
+    json error;
+    auto scene = ReadScene(scenePath, error);
+    if (!scene) {
+        return error;
     }
-    json doc = json::parse(in, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || !doc.contains("entities")) {
-        return MakeToolResult(std::format("Invalid scene JSON in: {}", scenePath.generic_string()), true);
-    }
+    json& doc = *scene;
 
     auto& entities = doc["entities"];
     uint64_t maxId = 0;
@@ -506,11 +507,9 @@ json HandleAddEntity(const Project& project, const json& args) {
 
     entities.push_back(std::move(newEntity));
 
-    std::ofstream out(scenePath);
-    if (!out) {
+    if (!WriteJson(scenePath, doc)) {
         return MakeToolResult(std::format("Failed to write to scene file: {}", scenePath.generic_string()), true);
     }
-    out << doc.dump(2) << '\n';
 
     return MakeToolResult(
         std::format("Successfully added entity '{}' (id: {}) to scene '{}'.", name, newId, scenePath.generic_string()));
@@ -520,14 +519,12 @@ json HandleModifyEntity(const Project& project, const json& args) {
     const std::string sceneArg = args.value("scene_path", "");
     const auto scenePath = ResolveScenePath(project, sceneArg);
 
-    std::ifstream in(scenePath);
-    if (!in) {
-        return MakeToolResult(std::format("Scene file not found: {}", scenePath.generic_string()), true);
+    json error;
+    auto scene = ReadScene(scenePath, error);
+    if (!scene) {
+        return error;
     }
-    json doc = json::parse(in, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || !doc.contains("entities")) {
-        return MakeToolResult(std::format("Invalid scene JSON in: {}", scenePath.generic_string()), true);
-    }
+    json& doc = *scene;
 
     const std::string target = args.value("name_or_id", "");
     auto& entities = doc["entities"];
@@ -562,11 +559,9 @@ json HandleModifyEntity(const Project& project, const json& args) {
         (*found)["scale"] = args["scale"];
     }
 
-    std::ofstream out(scenePath);
-    if (!out) {
+    if (!WriteJson(scenePath, doc)) {
         return MakeToolResult(std::format("Failed to save scene file: {}", scenePath.generic_string()), true);
     }
-    out << doc.dump(2) << '\n';
 
     return MakeToolResult(
         std::format("Successfully modified entity '{}' in scene '{}'.", target, scenePath.generic_string()));
@@ -576,14 +571,12 @@ json HandleRemoveEntity(const Project& project, const json& args) {
     const std::string sceneArg = args.value("scene_path", "");
     const auto scenePath = ResolveScenePath(project, sceneArg);
 
-    std::ifstream in(scenePath);
-    if (!in) {
-        return MakeToolResult(std::format("Scene file not found: {}", scenePath.generic_string()), true);
+    json error;
+    auto scene = ReadScene(scenePath, error);
+    if (!scene) {
+        return error;
     }
-    json doc = json::parse(in, nullptr, false);
-    if (doc.is_discarded() || !doc.is_object() || !doc.contains("entities")) {
-        return MakeToolResult(std::format("Invalid scene JSON in: {}", scenePath.generic_string()), true);
-    }
+    json& doc = *scene;
 
     const std::string target = args.value("name_or_id", "");
     auto& entities = doc["entities"];
@@ -628,11 +621,9 @@ json HandleRemoveEntity(const Project& project, const json& args) {
     }
     doc["entities"] = std::move(newEntities);
 
-    std::ofstream out(scenePath);
-    if (!out) {
+    if (!WriteJson(scenePath, doc)) {
         return MakeToolResult(std::format("Failed to save scene file: {}", scenePath.generic_string()), true);
     }
-    out << doc.dump(2) << '\n';
 
     return MakeToolResult(std::format("Removed entity '{}' and {} descendant(s) from scene '{}'.", target,
                                       idsToRemove.size() - 1, scenePath.generic_string()));
@@ -686,21 +677,12 @@ json HandleCreateScene(const Project& project, const json& args) {
         {"entities", std::move(entities)},
     };
 
-    std::ofstream outScene(scenePath);
-    if (!outScene) {
+    if (!WriteJson(scenePath, doc)) {
         return MakeToolResult(std::format("Failed to create scene file: {}", scenePath.generic_string()), true);
     }
-    outScene << doc.dump(2) << '\n';
 
-    const auto metaPath = std::filesystem::path(scenePath.string() + ".meta");
-    json meta = {
-        {"id", AssetId::Generate().ToString()},
-        {"type", "Scene"},
-    };
-    std::ofstream outMeta(metaPath);
-    if (outMeta) {
-        outMeta << meta.dump(2) << '\n';
-    }
+    const auto metaPath = AssetMeta::GetMetaPath(scenePath);
+    AssetMeta{.id = AssetId::Generate(), .type = AssetType::Scene}.SaveToFile(metaPath);
 
     return MakeToolResult(
         std::format("Created scene '{}' and metadata '{}'.", scenePath.generic_string(), metaPath.generic_string()));

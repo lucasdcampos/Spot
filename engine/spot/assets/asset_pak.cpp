@@ -161,6 +161,8 @@ bool WriteAssetPak(const std::filesystem::path& path, const std::filesystem::pat
     for (const Item& item : items) {
         file.write(reinterpret_cast<const char*>(item.stored.data()), static_cast<std::streamsize>(item.stored.size()));
     }
+    // Closed before checking, since what is still buffered can fail to write too.
+    file.close();
     if (!file) {
         Log::GetEngineLogger().Error("Could not write the asset pak '{}'", PathToUtf8(path));
         return false;

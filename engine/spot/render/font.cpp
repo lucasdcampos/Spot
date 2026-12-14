@@ -1,26 +1,23 @@
 #include "spot/render/font.h"
 
 #include "spot/core/debug/log.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 #include "spot/graphics/graphics_device.h"
 #include "spot/render/text_layout.h"
 
-#include <fstream>
-#include <iterator>
 #include <utility>
 #include <vector>
 
 namespace Spot {
 
 std::unique_ptr<Font> Font::Load(GraphicsDevice& device, const std::filesystem::path& path, float pixelSize) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const auto bytes = ReadFileBytes(path);
+    if (!bytes) {
         Log::GetEngineLogger().Error("Could not open font '{}'", PathToUtf8(path));
         return nullptr;
     }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-
-    auto font = LoadFromMemory(device, std::as_bytes(std::span(bytes)), pixelSize);
+    auto font = LoadFromMemory(device, *bytes, pixelSize);
     if (!font) {
         Log::GetEngineLogger().Error("Could not load font '{}'", PathToUtf8(path));
     }

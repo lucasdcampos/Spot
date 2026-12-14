@@ -10,7 +10,6 @@
 #include <format>
 #include <fstream>
 #include <initializer_list>
-#include <iterator>
 #include <system_error>
 #include <vector>
 
@@ -244,9 +243,7 @@ std::string MakeIdentifier(std::string_view name) {
 bool WriteText(const std::filesystem::path& path, std::string_view text) {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream file(path, std::ios::binary);
-    file << text;
-    return static_cast<bool>(file);
+    return WriteFileText(path, text);
 }
 
 // Writes the build script, main.cpp and the file with SPOT_GAME_MODULE() into the folder of the project's code, each
@@ -362,11 +359,7 @@ bool UpdateProjectLayout(const Project& project) {
 
     // The build script went into the code folder, where the paths of the code are relative to it.
     if (std::filesystem::is_regular_file(oldScript, error) && !std::filesystem::exists(newScript, error)) {
-        std::string text;
-        {
-            std::ifstream file(oldScript, std::ios::binary);
-            text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-        }
+        std::string text = ReadFileText(oldScript).value_or(std::string());
         for (const std::string_view prefix : {"${CMAKE_CURRENT_SOURCE_DIR}/src/", "src/"}) {
             for (std::size_t at = text.find(prefix); at != std::string::npos; at = text.find(prefix, at)) {
                 text.erase(at, prefix.size());
@@ -382,11 +375,7 @@ bool UpdateProjectLayout(const Project& project) {
     }
 
     // Games have an executable of their own, which projects made before had no code or build for.
-    std::string script;
-    {
-        std::ifstream file(newScript, std::ios::binary);
-        script.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
+    std::string script = ReadFileText(newScript).value_or(std::string());
     if (const std::size_t at = script.find(OldModuleCall); at != std::string::npos) {
         script.replace(at, OldModuleCall.size(), GameCall);
         if (!WriteText(newScript, script)) {
@@ -410,9 +399,7 @@ bool UpdateProjectLayout(const Project& project) {
 
     const std::filesystem::path ignore = directory / ".gitignore";
     if (std::filesystem::is_regular_file(ignore, error)) {
-        std::ifstream file(ignore, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-        file.close();
+        const std::string text = ReadFileText(ignore).value_or(std::string());
         if (text.find("/builds/") == std::string::npos) {
             std::ofstream(ignore, std::ios::binary | std::ios::app)
                 << (text.empty() || text.ends_with('\n') ? "" : "\n")
@@ -485,7 +472,7 @@ std::optional<std::filesystem::path> CreateProject(const std::filesystem::path& 
     if (!project) {
         return std::nullopt;
     }
-    std::ofstream(directory / ".gitignore", std::ios::binary) << GitIgnore;
+    WriteFileText(directory / ".gitignore", GitIgnore);
 
     if (code == ProjectCode::Cpp &&
         !WriteCodeFiles(*project, kind == ProjectTemplate::Code3D ? GameCode : ModuleCode)) {

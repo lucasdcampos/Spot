@@ -65,16 +65,7 @@ ApplicationConfig MakeConfig(const EditorOptions& options) {
 
 // A project's folder stands for its project file, so a folder can be opened as easily as the file.
 std::filesystem::path FindProjectFile(const std::filesystem::path& path) {
-    std::error_code error;
-    if (!std::filesystem::is_directory(path, error)) {
-        return path;
-    }
-    for (const auto& entry : std::filesystem::directory_iterator(path, error)) {
-        if (entry.path().extension() == Project::FileExtension) {
-            return entry.path();
-        }
-    }
-    return path;
+    return Project::FindFile(path).value_or(path);
 }
 
 std::string GetShortcutName(ImGuiKeyChord chord) {

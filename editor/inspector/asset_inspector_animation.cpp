@@ -5,7 +5,6 @@
 #include "scene/scene_workspace.h"
 
 #include <algorithm>
-#include <fstream>
 
 namespace Spot::Editor {
 
@@ -17,13 +16,9 @@ bool WriteController(EditorProject& project, AssetId id, const std::string& text
         return false;
     }
     const auto path = project.GetProject().GetAssetsDirectory() / Utf8ToPath(info->path);
-    {
-        std::ofstream file(path, std::ios::binary);
-        file << text;
-        if (!file) {
-            GetEditorLogger().Error("Could not save animator controller '{}'", PathToUtf8(path));
-            return false;
-        }
+    if (!WriteFileText(path, text)) {
+        GetEditorLogger().Error("Could not save animator controller '{}'", PathToUtf8(path));
+        return false;
     }
     return project.Reimport(id);
 }

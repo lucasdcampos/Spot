@@ -1,6 +1,7 @@
 #include "spot/runtime/console_input.h"
 
 #include "spot/core/debug/log.h"
+#include "spot/core/io/utf8.h"
 #include "spot/runtime/console.h"
 
 #include <algorithm>
@@ -115,13 +116,7 @@ bool ConsoleInput::OnEvent(const Event& event) {
             BrowseHistory(1);
             break;
         case Key::Backspace:
-            if (!m_line.empty()) {
-                auto last = m_line.size() - 1;
-                while (last > 0 && (static_cast<unsigned char>(m_line[last]) & 0xC0) == 0x80) {
-                    --last;
-                }
-                m_line.resize(last);
-            }
+            m_line.resize(GetPreviousCharacter(m_line, m_line.size()));
             break;
         default:
             break;

@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <format>
-#include <fstream>
-#include <iterator>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -40,11 +38,6 @@ std::string_view TrimProject(std::string_view line) {
         }
     }
     return line;
-}
-
-std::string ReadFile(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 } // namespace
@@ -173,8 +166,8 @@ bool CodeBuild::Update() {
     m_process.reset();
 
     if (*exitCode == 0 && m_step == Step::Configure) {
-        std::ofstream(m_build / ToolchainFile, std::ios::binary) << GetConfigurationKey();
-        std::ofstream(m_build / SourcesFile, std::ios::binary) << StampSources();
+        WriteFileText(m_build / ToolchainFile, GetConfigurationKey());
+        WriteFileText(m_build / SourcesFile, StampSources());
         StartStep(Step::Build);
         return false;
     }
@@ -198,11 +191,11 @@ void CodeBuild::Wait() {
 bool CodeBuild::IsConfigured() const {
     std::error_code error;
     return std::filesystem::exists(m_build / "CMakeCache.txt", error) &&
-           ReadFile(m_build / ToolchainFile) == GetConfigurationKey();
+           ReadFileText(m_build / ToolchainFile) == GetConfigurationKey();
 }
 
 bool CodeBuild::NeedsReconfigure() const {
-    return ReadFile(m_build / SourcesFile) != StampSources();
+    return ReadFileText(m_build / SourcesFile) != StampSources();
 }
 
 std::string CodeBuild::StampSources() const {

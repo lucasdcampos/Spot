@@ -1,6 +1,7 @@
 #include "prefabs/prefab_editing.h"
 
 #include <spot/core/debug/log.h>
+#include <spot/core/io/archive_state.h>
 #include <spot/scene/prefab.h>
 #include <spot/scene/prefab_document.h>
 
@@ -22,10 +23,6 @@ using IdSet = std::unordered_set<std::uint64_t>;
 
 json MakeDocument(json entities = json::array()) {
     return {{"format", "spot-scene"}, {"version", 2}, {"entities", std::move(entities)}};
-}
-
-std::string Dump(const json& document) {
-    return document.dump(2, ' ', false, json::error_handler_t::replace);
 }
 
 std::uint64_t GetId(const json& node, std::string_view key) {
@@ -318,8 +315,8 @@ std::optional<std::string> Relink(json document, std::string_view source, AssetM
         }
     }
     Scene after;
-    const auto roots =
-        after.Instantiate(Dump(document), {.keepIds = true, .assets = assets, .keepUnknownComponents = true});
+    const auto roots = after.Instantiate(Detail::DumpJson(document),
+                                         {.keepIds = true, .assets = assets, .keepUnknownComponents = true});
     if (roots.size() != 1) {
         return std::nullopt;
     }
@@ -329,11 +326,11 @@ std::optional<std::string> Relink(json document, std::string_view source, AssetM
 } // namespace
 
 std::string SaveSceneSource(const Scene& scene, AssetManager* assets) {
-    return Dump(Compact(json::parse(scene.SaveToString()), scene, assets));
+    return Detail::DumpJson(Compact(json::parse(scene.SaveToString()), scene, assets));
 }
 
 std::string SaveEntitySource(const Entity& entity, AssetManager* assets) {
-    return Dump(Compact(json::parse(entity.SaveToString()), entity.GetScene(), assets));
+    return Detail::DumpJson(Compact(json::parse(entity.SaveToString()), entity.GetScene(), assets));
 }
 
 std::vector<PrefabOverride> GetPrefabOverrides(const Entity& root, AssetManager* assets) {
@@ -419,7 +416,7 @@ std::optional<PrefabEdit> PreparePrefabEdit(const Entity& root, const PrefabOver
     *found = record;
     std::erase_if(document["entities"].get_ref<json::array_t&>(),
                   [&](const json& node) { return additions.contains(GetId(node, "id")); });
-    PrefabEdit edit{.sceneText = Dump(document), .prefabText = {}};
+    PrefabEdit edit{.sceneText = Detail::DumpJson(document), .prefabText = {}};
     if (!apply) {
         return edit;
     }
@@ -445,7 +442,7 @@ std::optional<PrefabEdit> PreparePrefabEdit(const Entity& root, const PrefabOver
     json entities = json::array({std::move(applied)});
     entities.insert(entities.end(), added.begin(), added.end());
     const AssetRef<Prefab>& prefab = root.GetPrefabAsset();
-    const auto combined = Prefab::FromString(Dump(MakeDocument(std::move(entities))));
+    const auto combined = Prefab::FromString(Detail::DumpJson(MakeDocument(std::move(entities))));
     const auto flat = combined ? combined->Flatten([&](AssetId id) {
         return id == prefab.GetId() ? prefab : assets ? assets->Load<Prefab>(id) : AssetRef<Prefab>();
     })
@@ -471,7 +468,7 @@ std::optional<PrefabEdit> PreparePrefabEdit(const Entity& root, const PrefabOver
             (*current)["entityIds"][std::to_string(static_cast<std::uint64_t>(local))] = static_cast<std::uint64_t>(id);
         }
     }
-    edit.sceneText = Dump(document);
+    edit.sceneText = Detail::DumpJson(document);
     const auto text = Relink(json::parse(scratch.SaveToString()), prefabSource, assets);
     const auto result = text ? Prefab::FromString(*text) : std::nullopt;
     if (!result) {
@@ -487,7 +484,7 @@ std::optional<std::string> UnpackPrefabToString(const Entity& root) {
     }
     json document = json::parse(root.GetScene().SaveToString());
     Unlink(document["entities"], static_cast<std::uint64_t>(root.GetId()));
-    return Dump(document);
+    return Detail::DumpJson(document);
 }
 
 } // namespace Spot

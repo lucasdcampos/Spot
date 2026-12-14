@@ -164,11 +164,11 @@ success, missing or malformed files, unsupported versions, invalid names, I/O fa
 with the version and an explanatory message. The store does not log errors automatically, so the game chooses
 how to present them.
 
-Serialization finishes in memory before the file is touched. A temporary file is written and closed before replacing
-the slot. Where standard rename cannot replace a file (Windows), the previous file is moved to a backup and restored
-if replacement fails; a failed rollback reports the backup's location. Successful writes remove the backup and
-temporary files. This is a single-writer store; on Windows, a process interruption during the rename sequence can
-leave a backup for recovery. Loading callbacks should read into temporary game data before applying changes if
+Serialization finishes in memory before the file is touched, then `WriteFileText()` (`core/io/file_io.h`) writes a
+temporary file, closes it and renames it over the slot. Where renaming cannot replace a file, the previous file
+steps aside and comes back if the new one cannot take its place; a failed restore is logged with where the previous
+file is. Successful writes leave no temporary files. This is a single-writer store; an interruption during the
+rename sequence can leave the previous file beside the slot for recovery. Loading callbacks should read into temporary game data before applying changes if
 they need transactional changes to live objects.
 
 Games can use recorded firearm shots and weapon-specific reload sequences. Reload events can follow magazine seating and action release animation timings.

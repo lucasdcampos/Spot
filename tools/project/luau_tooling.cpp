@@ -10,8 +10,6 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <system_error>
@@ -81,31 +79,17 @@ std::string MakeFunctionType(const ScriptApi::Type& owner, const ScriptApi::Memb
     return "(" + parameters + ") -> " + (method.type.empty() ? "()" : ToLuauType(method.type, true));
 }
 
-std::optional<std::string> ReadText(const std::filesystem::path& path) {
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(path, error))
-        return std::nullopt;
-    std::ifstream file(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-}
-
-std::string LowerCase(std::string_view text) {
-    std::string lower(text);
-    for (char& c : lower)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return lower;
-}
-
 bool WriteText(const std::filesystem::path& path, std::string_view text) {
-    if (ReadText(path) == text)
+    if (ReadFileText(path) == text) {
         return true;
+    }
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
-    std::ofstream file(path, std::ios::binary);
-    file << text;
-    if (!file)
+    if (!WriteFileText(path, text)) {
         GetToolsLogger().Error("Could not write '{}'", PathToUtf8(path));
-    return static_cast<bool>(file);
+        return false;
+    }
+    return true;
 }
 
 // How the reference writes a type: engine objects link to their section.
@@ -113,7 +97,7 @@ std::string ToReferenceType(std::string_view type) {
     if (type.empty())
         return "";
     if (ScriptApi::FindType(type) && type != ScriptApi::Module)
-        return "[`" + std::string(type) + "`](#" + LowerCase(type) + ")";
+        return "[`" + std::string(type) + "`](#" + ToLower(type) + ")";
     return "`" + std::string(type) + "`";
 }
 
@@ -171,7 +155,7 @@ std::string MakeScriptReference() {
         std::string parameters;
         for (const auto& member : ScriptApi::FindType(constructor)->members)
             parameters += (parameters.empty() ? "" : ", ") + std::string(member.name);
-        out += "- [`" + std::string(constructor) + "(" + parameters + ")`](#" + LowerCase(constructor) + ")\n";
+        out += "- [`" + std::string(constructor) + "(" + parameters + ")`](#" + ToLower(constructor) + ")\n";
     }
 
     out += "\n## The `spot` module\n\nWhat `local spot = require(\"@spot\")` gives.\n\n";
@@ -258,7 +242,7 @@ bool WriteLuauTooling(const Project& project) {
     // Scripts' global functions are what the engine and other scripts call, so none is unused for being unused in
     // its own file.
     json config = {{"languageMode", "nonstrict"}, {"lint", {{"FunctionUnused", false}}}};
-    if (const auto text = ReadText(path)) {
+    if (const auto text = ReadFileText(path)) {
         config = json::parse(*text, nullptr, false);
         if (!config.is_object()) {
             GetToolsLogger().Warning("Left '{}' as it is, as it is not plain JSON; give it the alias \"spot\": \"{}\"",

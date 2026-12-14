@@ -378,7 +378,7 @@ bool Prefab::IsFlat() const {
 }
 
 std::string Prefab::GetEntityText() const {
-    return m_document->document.dump(2, ' ', false, json::error_handler_t::replace);
+    return Detail::DumpJson(m_document->document);
 }
 
 std::span<const AssetId> Prefab::GetDependencies() const {

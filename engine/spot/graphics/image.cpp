@@ -2,11 +2,10 @@
 
 #include "spot/core/debug/assert.h"
 #include "spot/core/debug/log.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -73,15 +72,13 @@ Image Image::CreateChecker(std::uint32_t size) {
 }
 
 std::optional<Image> Image::Load(const std::filesystem::path& path) {
-    // Read through std::ifstream rather than stb's own file access, which mishandles non-ASCII paths on Windows.
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    // Read here rather than through stb's own file access, which mishandles non-ASCII paths on Windows.
+    const auto bytes = ReadFileBytes(path);
+    if (!bytes) {
         Log::GetEngineLogger().Error("Could not open image '{}'", PathToUtf8(path));
         return std::nullopt;
     }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-
-    auto image = LoadFromMemory(std::as_bytes(std::span(bytes)));
+    auto image = LoadFromMemory(*bytes);
     if (!image) {
         Log::GetEngineLogger().Error("Could not decode image '{}'", PathToUtf8(path));
     }
@@ -102,10 +99,7 @@ std::vector<std::byte> Image::EncodePng() const {
 
 bool Image::SavePng(const std::filesystem::path& path) const {
     const std::vector<std::byte> encoded = EncodePng();
-    // Written through std::ofstream, like images are read, so non-ASCII paths work on Windows.
-    std::ofstream file(path, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
-    if (encoded.empty() || !file) {
+    if (encoded.empty() || !WriteFileBytes(path, encoded)) {
         Log::GetEngineLogger().Error("Could not write image '{}'", PathToUtf8(path));
         return false;
     }

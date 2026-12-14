@@ -12,13 +12,6 @@ namespace Spot::Editor {
 
 namespace {
 
-std::string ToLower(std::string_view text) {
-    std::string lower(text);
-    std::ranges::transform(lower, lower.begin(),
-                           [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-    return lower;
-}
-
 void SortByName(std::vector<BrowserItem>& items) {
     std::ranges::stable_sort(items, [](const BrowserItem& a, const BrowserItem& b) {
         if (a.folder != b.folder) {

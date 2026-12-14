@@ -1,16 +1,17 @@
 #include "spot/import/importers/fbx_reader.h"
 
 #include "spot/core/debug/log.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
+#include "spot/core/io/text.h"
 
 #include <ufbx.h>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
-#include <fstream>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -136,10 +137,7 @@ std::filesystem::path FindTextureFile(const ufbx_texture& texture, const std::fi
 
 // Tools name the one animation they export after themselves rather than after what it does.
 bool IsGenericClipName(std::string_view name) {
-    std::string lower;
-    for (const char c : name) {
-        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
+    const std::string lower = ToLower(name);
     return lower.empty() || lower == "mixamo.com" || lower.starts_with("take ") || lower == "take" ||
            lower == "unreal take" || lower == "default take" || lower.starts_with("armature|");
 }
@@ -644,10 +642,8 @@ std::vector<std::filesystem::path> ExtractFbxTextures(const std::filesystem::pat
             continue;
         }
         std::filesystem::create_directories(folder, error);
-        std::ofstream file(target, std::ios::binary);
-        file.write(static_cast<const char*>(texture->content.data),
-                   static_cast<std::streamsize>(texture->content.size));
-        if (file) {
+        if (WriteFileBytes(target, std::as_bytes(std::span(static_cast<const char*>(texture->content.data),
+                                                           texture->content.size)))) {
             written.push_back(target);
         } else {
             Log::GetEngineLogger().Error("Could not write texture '{}'", PathToUtf8(target));

@@ -1,11 +1,11 @@
 #include "spot/animation/animation_binding.h"
 
 #include "spot/animation/pose.h"
+#include "spot/core/io/text.h"
 #include "spot/core/math/angles.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <mutex>
 #include <vector>
@@ -13,12 +13,6 @@
 namespace Spot {
 
 namespace {
-
-bool EqualIgnoringCase(std::string_view a, std::string_view b) {
-    return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) {
-               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
-           });
-}
 
 bool Near(Vector3 a, Vector3 b) {
     return Length(a - b) <= 1e-4f * std::max(1.0f, Length(a));
@@ -44,7 +38,7 @@ std::optional<std::size_t> FindTarget(const Skeleton& skeleton, std::string_view
     }
     const std::string_view base = GetBoneBaseName(name);
     for (std::size_t i = 0; i < skeleton.bones.size(); ++i) {
-        if (EqualIgnoringCase(GetBoneBaseName(skeleton.bones[i].name), base)) {
+        if (EqualsIgnoringCase(GetBoneBaseName(skeleton.bones[i].name), base)) {
             return i;
         }
     }
@@ -117,8 +111,8 @@ bool SameBoneNames(const AnimationClip& clip, const Skeleton& skeleton, const Hu
                    const HumanBones& target) {
     for (std::size_t part = 0; part < HumanBoneCount; ++part) {
         if (source[part] && target[part] &&
-            !EqualIgnoringCase(GetBoneBaseName(clip.rig[*source[part]].name),
-                               GetBoneBaseName(skeleton.bones[*target[part]].name))) {
+            !EqualsIgnoringCase(GetBoneBaseName(clip.rig[*source[part]].name),
+                                GetBoneBaseName(skeleton.bones[*target[part]].name))) {
             return false;
         }
     }
@@ -203,9 +197,8 @@ AnimationClip RetargetHumanClip(const AnimationClip& clip, const Skeleton& skele
                rest[*bones[static_cast<std::size_t>(HumanBone::LeftFoot)]].translation.y;
     };
     const float sourceHeight = legHeight(sourceRest, source), targetHeight = legHeight(targetRest, target);
-    const float hipScale = clip.retargetTranslations && sourceHeight > 1e-4f && targetHeight > 1e-4f
-                               ? targetHeight / sourceHeight
-                               : 1.0f;
+    const float hipScale =
+        clip.retargetTranslations && sourceHeight > 1e-4f && targetHeight > 1e-4f ? targetHeight / sourceHeight : 1.0f;
 
     // The clip's keys, so what it does between them is what it did.
     std::vector<float> times = {0.0f};
@@ -237,8 +230,11 @@ AnimationClip RetargetHumanClip(const AnimationClip& clip, const Skeleton& skele
                                        {}});
         }
     }
-    AnimationChannel hipsChannel{
-        static_cast<std::uint32_t>(*target[hips]), AnimationPath::Translation, AnimationInterpolation::Linear, times, {}};
+    AnimationChannel hipsChannel{static_cast<std::uint32_t>(*target[hips]),
+                                 AnimationPath::Translation,
+                                 AnimationInterpolation::Linear,
+                                 times,
+                                 {}};
 
     std::vector<Quaternion> rotations(skeleton.bones.size());
     for (const float time : times) {
@@ -293,7 +289,7 @@ std::optional<std::size_t> FindHumanBone(std::span<const SkeletonBone> bones, Hu
     }
     for (const std::string_view name : HumanBoneNames[index]) {
         for (std::size_t bone = 0; !name.empty() && bone < bones.size(); ++bone) {
-            if (EqualIgnoringCase(GetBoneBaseName(bones[bone].name), name)) {
+            if (EqualsIgnoringCase(GetBoneBaseName(bones[bone].name), name)) {
                 return bone;
             }
         }

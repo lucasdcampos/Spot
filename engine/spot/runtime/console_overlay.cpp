@@ -1,5 +1,6 @@
 #include "spot/runtime/console_overlay.h"
 
+#include "spot/core/io/utf8.h"
 #include "spot/render/font.h"
 #include "spot/render/renderer_2d.h"
 #include "spot/runtime/console.h"
@@ -14,11 +15,7 @@ namespace {
 std::string FitLine(const Font& font, std::string_view text, float width, float scale) {
     std::string line(text);
     while (!line.empty() && font.MeasureText(line).x * scale > width) {
-        auto last = line.size() - 1;
-        while (last > 0 && (static_cast<unsigned char>(line[last]) & 0xC0) == 0x80) {
-            --last;
-        }
-        line.resize(last);
+        line.resize(GetPreviousCharacter(line, line.size()));
     }
     return line;
 }

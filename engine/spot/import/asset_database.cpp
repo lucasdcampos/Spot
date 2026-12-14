@@ -482,7 +482,7 @@ std::uint64_t AssetDatabase::HashSource(const Source& source, const std::vector<
                                         std::uint32_t importerVersion) const {
     Detail::Hasher hasher;
     const auto addFile = [&](const std::filesystem::path& path) {
-        if (const auto bytes = Detail::ReadFileBytes(path)) {
+        if (const auto bytes = ReadFileBytes(path)) {
             hasher.Add(*bytes);
         } else {
             hasher.Add("missing");

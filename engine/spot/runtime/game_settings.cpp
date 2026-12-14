@@ -1,13 +1,11 @@
 #include "spot/runtime/game_settings.h"
 
-#include "spot/assets/asset_file.h"
 #include "spot/core/debug/log.h"
 #include "spot/core/io/archive.h"
 #include "spot/core/io/archive_state.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 #include "version.h"
-
-#include <fstream>
 
 namespace Spot {
 
@@ -68,7 +66,7 @@ bool SettingsSections::LoadFromString(std::string_view text) {
 }
 
 std::string SettingsSections::SaveToString() const {
-    return SaveSections(*this).dump(2, ' ', false, json::error_handler_t::replace);
+    return Detail::DumpJson(SaveSections(*this));
 }
 
 void SettingsSections::Apply(Scene& scene) const {
@@ -119,12 +117,12 @@ std::optional<GameSettings> GameSettings::LoadFromString(std::string_view text) 
 }
 
 std::optional<GameSettings> GameSettings::LoadFromFile(const std::filesystem::path& file) {
-    const auto bytes = Detail::ReadFileBytes(file);
-    if (!bytes) {
+    const auto text = ReadFileText(file);
+    if (!text) {
         Log::GetEngineLogger().Error("Could not open the game settings '{}'", PathToUtf8(file));
         return std::nullopt;
     }
-    auto settings = LoadFromString({reinterpret_cast<const char*>(bytes->data()), bytes->size()});
+    auto settings = LoadFromString(*text);
     if (!settings) {
         Log::GetEngineLogger().Error("Could not read the game settings '{}'", PathToUtf8(file));
     }
@@ -139,13 +137,11 @@ std::string GameSettings::SaveToString() const {
     GameSettings copy = *this;
     copy.Serialize(archive);
     document[SectionsKey] = SaveSections(sections);
-    return document.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    return Detail::DumpJson(document) + "\n";
 }
 
 bool GameSettings::SaveToFile(const std::filesystem::path& file) const {
-    std::ofstream stream(file, std::ios::binary);
-    stream << SaveToString();
-    if (!stream) {
+    if (!WriteFileText(file, SaveToString())) {
         Log::GetEngineLogger().Error("Could not write the game settings '{}'", PathToUtf8(file));
         return false;
     }

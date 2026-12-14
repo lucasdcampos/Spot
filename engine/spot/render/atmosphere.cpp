@@ -69,11 +69,6 @@ Vector3 GetStepIntegral(Vector3 extinction, float length) {
     return {integral(extinction.x), integral(extinction.y), integral(extinction.z)};
 }
 
-float Smoothstep(float from, float to, float x) {
-    const float t = std::clamp((x - from) / (to - from), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
 Color ToColor(Vector3 v) {
     return {v.x, v.y, v.z, 1.0f};
 }

@@ -8,8 +8,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <fstream>
-#include <iterator>
 #include <utility>
 
 namespace Spot::Editor {
@@ -92,9 +90,8 @@ std::unique_ptr<SceneDocument> SceneDocument::Open(const std::filesystem::path& 
     auto document = std::make_unique<SceneDocument>(PathToUtf8(file.stem()));
     document->m_prefabMode = file.extension() == ".prefab";
     bool loaded = false;
+    const std::string text = ReadFileText(file).value_or(std::string());
     if (document->m_prefabMode) {
-        std::ifstream input(file, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         if (const auto prefab = Prefab::FromString(text)) {
             loaded = !document->m_scene
                           ->Instantiate(prefab->GetEntityText(),
@@ -103,8 +100,6 @@ std::unique_ptr<SceneDocument> SceneDocument::Open(const std::filesystem::path& 
                      document->m_scene->GetRootEntities().size() == 1;
         }
     } else {
-        std::ifstream input(file, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
         // Missing game components cannot remap their references until the module loads.
         document->m_assets = assets;
         loaded = document->ReplaceSceneText(text);
@@ -130,7 +125,7 @@ void SceneDocument::SetFile(std::filesystem::path file, AssetId asset) {
 
 bool SceneDocument::Save() {
     SPOT_ASSERT(!m_file.empty(), "The scene has no file yet; save it with SaveAs()");
-    bool saved = false;
+    std::string text;
     if (m_prefabMode) {
         const auto roots = m_scene->GetRootEntities();
         const auto prefab =
@@ -139,17 +134,11 @@ bool SceneDocument::Save() {
             GetEditorLogger().Error("A prefab must contain exactly one entity tree");
             return false;
         }
-        std::ofstream output(m_file, std::ios::binary | std::ios::trunc);
-        output << prefab->GetEntityText();
-        output.close();
-        saved = static_cast<bool>(output);
+        text = prefab->GetEntityText();
     } else {
-        std::ofstream output(m_file, std::ios::binary | std::ios::trunc);
-        output << SaveSceneSource(*m_scene, m_assets);
-        output.close();
-        saved = static_cast<bool>(output);
+        text = SaveSceneSource(*m_scene, m_assets);
     }
-    if (!saved) {
+    if (!WriteFileText(m_file, text)) {
         GetEditorLogger().Error("Could not save the scene '{}'", PathToUtf8(m_file));
         return false;
     }
@@ -187,9 +176,7 @@ void SceneDocument::Redo() {
 bool SceneDocument::RefreshPrefabs(std::span<const AssetId> changed) {
     if (m_prefabMode && !IsDirty() && m_asset.IsValid() && std::ranges::find(changed, m_asset) != changed.end()) {
         // The source keeps the prefabs nested in it, which the imported prefab has expanded.
-        std::ifstream input(m_file, std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        if (const auto prefab = Prefab::FromString(text)) {
+        if (const auto prefab = Prefab::FromString(ReadFileText(m_file).value_or(std::string()))) {
             return ReplaceSceneText(prefab->GetEntityText());
         }
     }

@@ -2,10 +2,10 @@
 
 #include "tools_log.h"
 
+#include <spot/core/io/archive_state.h>
+
 #include <nlohmann/json.hpp>
 
-#include <fstream>
-#include <iterator>
 #include <system_error>
 #include <utility>
 
@@ -64,17 +64,29 @@ std::string Project::SaveSettingsToString(const ProjectSettings& settings) {
         {"version", settings.version},
         {"startupScene", settings.startupScene.IsValid() ? json(settings.startupScene.ToString()) : json(nullptr)},
         {"sections", json::parse(settings.sections.SaveToString())}};
-    return document.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
+    return Detail::DumpJson(document) + "\n";
+}
+
+std::optional<std::filesystem::path> Project::FindFile(const std::filesystem::path& path) {
+    std::error_code error;
+    if (!std::filesystem::is_directory(path, error)) {
+        return path;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(path, error)) {
+        if (entry.path().extension() == FileExtension) {
+            return entry.path();
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<Project> Project::Load(const std::filesystem::path& file) {
-    std::ifstream stream(file, std::ios::binary);
-    if (!stream) {
+    const auto text = ReadFileText(file);
+    if (!text) {
         GetToolsLogger().Error("Could not open project '{}'", PathToUtf8(file));
         return std::nullopt;
     }
-    const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
-    auto settings = LoadSettingsFromString(text);
+    auto settings = LoadSettingsFromString(*text);
     if (!settings) {
         GetToolsLogger().Error("Could not read project '{}'", PathToUtf8(file));
         return std::nullopt;
@@ -102,9 +114,7 @@ std::optional<Project> Project::Create(const std::filesystem::path& directory, P
 }
 
 bool Project::Save() const {
-    std::ofstream file(m_file, std::ios::binary);
-    file << SaveSettingsToString(m_settings);
-    if (!file) {
+    if (!WriteFileText(m_file, SaveSettingsToString(m_settings))) {
         GetToolsLogger().Error("Could not write project '{}'", PathToUtf8(m_file));
         return false;
     }

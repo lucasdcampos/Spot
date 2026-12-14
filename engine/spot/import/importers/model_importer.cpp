@@ -3,6 +3,7 @@
 #include "spot/assets/asset_formats.h"
 #include "spot/core/debug/log.h"
 #include "spot/core/io/paths.h"
+#include "spot/core/io/text.h"
 #include "spot/graphics/texture_asset_format.h"
 #include "spot/import/importers/fbx_reader.h"
 #include "spot/import/importers/importer.h"
@@ -73,10 +74,7 @@ void AddGltfDependencies(ImportContext& context) {
 }
 
 bool IsReadByUfbx(const std::filesystem::path& path) {
-    std::string extension = PathToUtf8(path.extension());
-    for (char& c : extension) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
+    const std::string extension = ToLower(PathToUtf8(path.extension()));
     return extension == ".fbx" || extension == ".obj";
 }
 

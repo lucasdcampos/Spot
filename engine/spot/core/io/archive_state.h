@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,5 +38,11 @@ struct ArchiveState {
 nlohmann::json* FindArchiveField(ArchiveState& state, std::string_view name);
 nlohmann::json& AddArchiveField(ArchiveState& state, std::string_view name);
 void WarnArchiveFieldType(std::string_view name, const char* expected);
+
+// The document as the engine's files hold it: indented by two spaces, with invalid UTF-8 in names or values replaced
+// rather than failing the whole save.
+inline std::string DumpJson(const nlohmann::json& document) {
+    return document.dump(2, ' ', false, nlohmann::json::error_handler_t::replace);
+}
 
 } // namespace Spot::Detail

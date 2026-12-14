@@ -3,10 +3,9 @@
 #include "spot/core/debug/log.h"
 #include "spot/core/io/archive.h"
 #include "spot/core/io/archive_state.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 
-#include <fstream>
-#include <iterator>
 #include <utility>
 
 namespace Spot {
@@ -14,10 +13,6 @@ namespace Spot {
 using nlohmann::json;
 
 namespace {
-
-std::string Dump(const json& document) {
-    return document.dump(2, ' ', false, json::error_handler_t::replace) + "\n";
-}
 
 // Writes the settings of the type into the archive, under "settings" when the name is set.
 void SerializeSettings(AssetMeta& meta, Archive& archive, std::string_view name) {
@@ -130,13 +125,11 @@ std::string AssetMeta::SaveToString() const {
     if (!copy.subAssets.empty()) {
         archive.Field("subAssets", copy.subAssets);
     }
-    return Dump(document);
+    return Detail::DumpJson(document) + "\n";
 }
 
 bool AssetMeta::SaveToFile(const std::filesystem::path& path) const {
-    std::ofstream file(path, std::ios::binary);
-    file << SaveToString();
-    if (!file) {
+    if (!WriteFileText(path, SaveToString())) {
         Log::GetEngineLogger().Error("Could not write meta file '{}'", PathToUtf8(path));
         return false;
     }
@@ -168,13 +161,12 @@ std::optional<AssetMeta> AssetMeta::LoadFromString(std::string_view text) {
 }
 
 std::optional<AssetMeta> AssetMeta::LoadFromFile(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const auto text = ReadFileText(path);
+    if (!text) {
         Log::GetEngineLogger().Error("Could not open meta file '{}'", PathToUtf8(path));
         return std::nullopt;
     }
-    const std::string text{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-    auto meta = LoadFromString(text);
+    auto meta = LoadFromString(*text);
     if (!meta) {
         Log::GetEngineLogger().Error("Could not read meta file '{}'", PathToUtf8(path));
     }

@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <fstream>
 #include <iterator>
 #include <system_error>
 #include <utility>
@@ -307,9 +306,7 @@ void SceneWorkspace::BackUp() {
         };
         std::error_code error;
         std::filesystem::create_directories(backup->second.parent_path(), error);
-        std::ofstream stream(backup->second, std::ios::binary);
-        stream << content.dump(-1, ' ', false, json::error_handler_t::replace);
-        if (!stream) {
+        if (!WriteFileText(backup->second, content.dump(-1, ' ', false, json::error_handler_t::replace))) {
             GetEditorLogger().Warning("Could not back up the scene '{}' to '{}'", document.GetName(),
                                       PathToUtf8(backup->second));
         }
@@ -324,9 +321,7 @@ std::vector<SceneBackup> SceneWorkspace::FindBackups() const {
     }
     std::error_code error;
     for (const auto& entry : std::filesystem::directory_iterator(GetBackupDirectory(), error)) {
-        std::ifstream stream(entry.path(), std::ios::binary);
-        const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-        const json content = json::parse(text, nullptr, false);
+        const json content = json::parse(ReadFileText(entry.path()).value_or(std::string()), nullptr, false);
         if (!content.is_object() || content.value("format", std::string()) != BackupFormat ||
             !content.contains("scene") || !content["scene"].is_string()) {
             continue;
@@ -484,9 +479,7 @@ void SceneWorkspace::RestoreState() {
     if (!project) {
         return;
     }
-    std::ifstream stream(GetStateFile(), std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    const json state = json::parse(text, nullptr, false);
+    const json state = json::parse(ReadFileText(GetStateFile()).value_or(std::string()), nullptr, false);
     const auto scenes = state.is_object() ? state.find("scenes") : state.end();
     if (!state.is_object() || scenes == state.end() || !scenes->is_array() || scenes->empty()) {
         if (const AssetId startup = project->GetProject().GetSettings().startupScene; startup.IsValid()) {
@@ -556,7 +549,7 @@ void SceneWorkspace::SaveState() const {
     }
     std::error_code error;
     std::filesystem::create_directories(file.parent_path(), error);
-    std::ofstream(file, std::ios::binary) << state.dump(2) << '\n';
+    WriteFileText(file, state.dump(2) + '\n');
 }
 
 void SceneWorkspace::SyncWithAssets() {

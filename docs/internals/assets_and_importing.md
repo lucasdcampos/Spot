@@ -18,6 +18,11 @@ Every source asset has a `.meta` file beside it, committed with it. It holds the
 changes, and its import settings. References between assets and from scenes go through ids, so files can be moved
 and renamed without breaking anything. Never edit ids in `.meta` files by hand.
 
+The engine, the editor and the tools save every file through `WriteFileText()` and `WriteFileBytes()`
+(`engine/spot/core/io/file_io.h`). They write a temporary file beside the target, close and check it, then rename it
+over the target, so a write that fails, as on a full disk, leaves the previous file whole rather than a truncated
+scene or a `.meta` file without its ids.
+
 Files are recognized by extension (`GetSourceAssetType()` in `engine/spot/assets/asset_type.h`):
 
 | Type | Extensions |

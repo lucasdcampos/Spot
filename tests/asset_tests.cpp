@@ -1457,7 +1457,7 @@ TEST_CASE("Paks hold the imported assets in one file, which the asset manager lo
     const auto texture = database.FindByPath("pixels.png");
     const auto sound = database.FindByPath("sine.ogg");
     REQUIRE((texture && sound));
-    const auto loose = Spot::Detail::ReadFileBytes(Spot::Detail::GetImportedAssetPath(imported, *texture));
+    const auto loose = Spot::ReadFileBytes(Spot::Detail::GetImportedAssetPath(imported, *texture));
     REQUIRE(loose.has_value());
 
     REQUIRE(Spot::Detail::WriteAssetPak(imported / Spot::Detail::AssetPakFileName, imported));

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <fstream>
 
 namespace Spot::Detail {
 
@@ -62,11 +61,9 @@ bool WriteAssetFile(const std::filesystem::path& path, AssetType type, std::span
     header.Write(AssetFileVersion);
     header.Write(static_cast<std::uint32_t>(type));
 
-    std::ofstream file(path, std::ios::binary);
-    file.write(reinterpret_cast<const char*>(header.GetData().data()),
-               static_cast<std::streamsize>(header.GetData().size()));
-    file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-    if (!file) {
+    std::vector<std::byte> file(header.GetData().begin(), header.GetData().end());
+    file.insert(file.end(), data.begin(), data.end());
+    if (!WriteFileBytes(path, file)) {
         Log::GetEngineLogger().Error("Could not write imported asset '{}'", PathToUtf8(path));
         return false;
     }

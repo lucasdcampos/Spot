@@ -1,6 +1,7 @@
 #include "spot/render/model_data.h"
 
 #include "spot/core/debug/log.h"
+#include "spot/core/io/file_io.h"
 #include "spot/core/io/paths.h"
 #include "spot/core/math/matrix.h"
 
@@ -10,8 +11,6 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
-#include <iterator>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -23,21 +22,19 @@ namespace Spot {
 
 namespace {
 
-// Reads files through std::ifstream rather than cgltf's own file access, which mishandles non-ASCII paths on Windows.
+// Reads files here rather than through cgltf's own file access, which mishandles non-ASCII paths on Windows.
 cgltf_result ReadFile(const cgltf_memory_options*, const cgltf_file_options*, const char* path, cgltf_size* size,
                       void** data) {
-    std::ifstream file(Utf8ToPath(path), std::ios::binary);
-    if (!file) {
+    const auto bytes = ReadFileBytes(Utf8ToPath(path));
+    if (!bytes) {
         return cgltf_result_file_not_found;
     }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-
-    void* copy = std::malloc(bytes.empty() ? 1 : bytes.size());
+    void* copy = std::malloc(bytes->empty() ? 1 : bytes->size());
     if (!copy) {
         return cgltf_result_out_of_memory;
     }
-    std::memcpy(copy, bytes.data(), bytes.size());
-    *size = bytes.size();
+    std::memcpy(copy, bytes->data(), bytes->size());
+    *size = bytes->size();
     *data = copy;
     return cgltf_result_success;
 }
@@ -506,14 +503,12 @@ std::optional<ModelData> Import(std::span<const std::byte> bytes, const std::fil
 } // namespace
 
 std::optional<ModelData> ModelData::Load(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) {
+    const auto bytes = ReadFileBytes(path);
+    if (!bytes) {
         Log::GetEngineLogger().Error("Could not open model '{}'", PathToUtf8(path));
         return std::nullopt;
     }
-    const std::vector<char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-
-    auto model = Import(std::as_bytes(std::span(bytes)), &path);
+    auto model = Import(*bytes, &path);
     if (!model) {
         Log::GetEngineLogger().Error("Could not load model '{}'", PathToUtf8(path));
     }
