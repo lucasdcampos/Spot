@@ -193,24 +193,26 @@ void SceneWorkspace::BrowseForScene() {
         false, project->GetProject().GetAssetsDirectory());
 }
 
-void SceneWorkspace::Save(SceneDocument& document) {
+bool SceneWorkspace::Save(SceneDocument& document) {
     if (m_play && &document == m_play->GetDocument()) {
         GetEditorLogger().Warning("Stop playing to save '{}'; what changes while playing is undone when it stops",
                                   document.GetName());
-        return;
+        return false;
     }
     if (document.GetFile().empty()) {
         SaveAs(document);
-        return;
+        return false;
     }
-    if (document.Save()) {
-        DropBackup(document);
-        if (EditorProject* project = m_context.GetProject()) {
-            project->Refresh();
-            SyncWithAssets();
-        }
-        GetEditorLogger().Info("Saved scene '{}'", document.GetName());
+    if (!document.Save()) {
+        return false;
     }
+    DropBackup(document);
+    if (EditorProject* project = m_context.GetProject()) {
+        project->Refresh();
+        SyncWithAssets();
+    }
+    GetEditorLogger().Info("Saved scene '{}'", document.GetName());
+    return true;
 }
 
 void SceneWorkspace::SaveAs(SceneDocument& document, std::function<void(bool saved)> done) {
@@ -728,6 +730,9 @@ void SceneWorkspace::DrawSavePrompt() {
     ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
     ImGui::TextUnformatted(std::format("Do you want to save the changes to {}?", JoinNames(names)).c_str());
     ImGui::TextColored(EditorColors::TextMuted, "Changes that are not saved will be lost.");
+    if (m_promptSaveFailed) {
+        ImGui::TextColored(EditorColors::Warning, "Some could not be saved; the console tells why.");
+    }
     ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
@@ -743,34 +748,33 @@ void SceneWorkspace::DrawSavePrompt() {
     ImGui::SameLine();
     const bool cancel = ImGui::Button("Cancel", {buttonWidth, 0.0f}) || ImGui::IsKeyPressed(ImGuiKey_Escape);
 
-    if (save || discard || cancel) {
+    // Scenes with a file save at once. While any of them fails the prompt stays, so their changes are never dropped.
+    bool saved = save;
+    if (save) {
+        for (SceneDocument* document : documents) {
+            if (!document->GetFile().empty()) {
+                saved = Save(*document) && saved;
+            }
+        }
+        m_promptSaveFailed = !saved;
+    }
+    if (saved || discard || cancel) {
         ImGui::CloseCurrentPopup();
+        m_promptSaveFailed = false;
         std::function<void()> proceed = std::exchange(m_afterPrompt, {});
         const std::vector<std::uint64_t> prompted = std::exchange(m_prompted, {});
-        if (discard) {
+        const auto untitled =
+            std::ranges::find_if(documents, [](const SceneDocument* document) { return document->GetFile().empty(); });
+        if (discard || (saved && untitled == documents.end())) {
             proceed();
-        } else if (save) {
-            // Scenes with a file save at once; a new one asks where first, then the question comes back for the rest.
-            const auto untitled = std::ranges::find_if(
-                documents, [](const SceneDocument* document) { return document->GetFile().empty(); });
-            if (untitled == documents.end()) {
-                for (SceneDocument* document : documents) {
-                    Save(*document);
+        } else if (saved) {
+            // A new scene asks where to go first, then the question comes back for the rest.
+            SaveAs(**untitled, [self = std::weak_ptr(m_self), prompted, proceed](bool savedAs) {
+                const auto workspace = self.lock();
+                if (savedAs && workspace && *workspace) {
+                    (*workspace)->ConfirmUnsavedChanges(prompted, proceed);
                 }
-                proceed();
-            } else {
-                for (SceneDocument* document : documents) {
-                    if (!document->GetFile().empty()) {
-                        Save(*document);
-                    }
-                }
-                SaveAs(**untitled, [self = std::weak_ptr(m_self), prompted, proceed](bool saved) {
-                    const auto workspace = self.lock();
-                    if (saved && workspace && *workspace) {
-                        (*workspace)->ConfirmUnsavedChanges(prompted, proceed);
-                    }
-                });
-            }
+            });
         }
     }
     ImGui::EndPopup();

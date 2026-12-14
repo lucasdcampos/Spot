@@ -730,6 +730,31 @@ TEST_CASE("Saving when asked writes the scene and then goes on", "[editor][works
     CHECK(saved.FindEntity("Renamed Sun"));
 }
 
+TEST_CASE("A scene that fails to save when asked stays open with its changes", "[editor][workspace]") {
+    WorkspaceFixture fixture;
+    fixture.workspace->RestoreState();
+    Spot::Editor::SceneDocument& document = *fixture.workspace->GetActiveDocument();
+    const std::filesystem::path file = document.GetFile();
+    fixture.Rename(document);
+    // A folder where the scene's file was cannot be written over.
+    REQUIRE(std::filesystem::remove(file));
+    REQUIRE(std::filesystem::create_directory(file));
+
+    fixture.workspace->Close(document);
+    fixture.Frame();
+    fixture.Press(ImGuiKey_Enter);
+    CHECK(fixture.workspace->GetDocumentCount() == 1);
+    CHECK(document.IsDirty());
+
+    // Once the file can be written, saving again goes on and closes it.
+    REQUIRE(std::filesystem::remove(file));
+    fixture.Press(ImGuiKey_Enter);
+    CHECK(fixture.workspace->GetDocumentCount() == 0);
+    Spot::Scene saved;
+    REQUIRE(saved.LoadFromFile(file));
+    CHECK(saved.FindEntity("Renamed Sun"));
+}
+
 TEST_CASE("Unchanged scenes close without asking, and new ones count as changed", "[editor][workspace]") {
     WorkspaceFixture fixture;
     fixture.workspace->RestoreState();

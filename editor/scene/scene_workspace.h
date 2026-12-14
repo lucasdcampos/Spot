@@ -62,8 +62,9 @@ public:
     SceneDocument* OpenScene(AssetId scene);
     // Opens a scene picked with the OS's dialog.
     void BrowseForScene();
-    // Saves to the document's file, or asks for one when it has none.
-    void Save(SceneDocument& document);
+    // Saves to the document's file, or asks for one when it has none. Whether it saved to its file: false when it
+    // could not, or asks for a file instead, which answers later.
+    bool Save(SceneDocument& document);
     // Asks where to save, inside the project's assets. Calls done with whether it saved.
     void SaveAs(SceneDocument& document, std::function<void(bool saved)> done = {});
     void SaveAll();
@@ -147,6 +148,8 @@ private:
     std::vector<std::uint64_t> m_prompted;
     std::function<void()> m_afterPrompt;
     bool m_openPrompt = false;
+    // A save the prompt asked for failed, so it stays open rather than going on without the changes.
+    bool m_promptSaveFailed = false;
     // The backup file of each document backed up, by document id.
     std::vector<std::pair<std::uint64_t, std::filesystem::path>> m_backups;
     // Backups left behind wait for the user to say what to do with them, and none are made meanwhile.
