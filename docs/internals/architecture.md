@@ -28,7 +28,7 @@ depend on each other only where they need to.
 
 | Folders | Header |
 |---|---|
-| `core/`: logging, memory, files, math, time, jobs, archives, ids, the profiler | `<spot/core.h>` |
+| `core/`: logging, files, math, time, jobs, archives, ids, the profiler | `<spot/core.h>` |
 | `platform/`: windows, events, input, processes, shared libraries, crashes | `<spot/platform.h>` |
 | `assets/`: loading imported assets | `<spot/assets.h>` |
 | `graphics/`: the graphics API and its backends, images and meshes | `<spot/graphics.h>` |

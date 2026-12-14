@@ -16,7 +16,6 @@ library with a loop of its own ([`own_loop`](../../examples/own_loop/main.cpp)),
 | Page | What it covers |
 |---|---|
 | [Architecture](architecture.md) | The levels, `Application` and `Module`, the three rendering levels and the graphics contract |
-| [Memory](memory.md) | Linear and pool allocators, and memory counted by what it is for |
 | [Job system](job_system.md) | Worker threads, jobs, counters and parallel loops, shared by every layer |
 | [Application and scenes](application_and_scenes.md) | The application loop, scenes, the update order, scene systems, settings sections, game modules |
 | [Entities and components](entities_and_components.md) | Entities, the hierarchy, components and their hooks, failures, saving and registering components |
@@ -59,7 +58,7 @@ leaves it out. A module header compiles on its own (`tests/module_headers/`).
 
 | Folder | Header | What it holds |
 |---|---|---|
-| `core/` | `<spot/core.h>` | Logging, assertions, memory, files, math, time, jobs, archives (`Archive`), the profiler, ids, asset references, bounds, colors, curves |
+| `core/` | `<spot/core.h>` | Logging, assertions, files, math, time, jobs, archives (`Archive`), the profiler, ids, asset references, bounds, colors, curves |
 | `platform/` | `<spot/platform.h>` | Windows, events, the input state and actions, file dialogs, message boxes, processes, shared libraries, the crash handler, RenderDoc capture; SDL3 behind `platform/sdl3/` |
 | `assets/` | `<spot/assets.h>` | Loading imported assets, the built-in assets and their primitive meshes (`PrimitiveMeshes`) |
 | `graphics/` | `<spot/graphics.h>` | The graphics API and its backends (rendering level 1), and the CPU data it uploads: images and meshes (`MeshData`) |

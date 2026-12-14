@@ -49,8 +49,6 @@ add_library(spot_objects OBJECT
     spot/core/io/file_io.cpp
     spot/core/jobs/job_system.h
     spot/core/jobs/job_system.cpp
-    spot/core/memory/memory.h
-    spot/core/memory/memory.cpp
     spot/assets/asset_manifest.h
     spot/assets/asset_pak.h
     spot/assets/asset_manifest.cpp

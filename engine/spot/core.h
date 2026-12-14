@@ -1,6 +1,6 @@
 #pragma once
 
-// Logging, assertions, memory, files, math, time, jobs, archives, ids and the profiler.
+// Logging, assertions, files, math, time, jobs, archives, ids and the profiler.
 
 #include "spot/core/debug/assert.h"
 #include "spot/core/debug/log.h"
@@ -23,5 +23,4 @@
 #include "spot/core/math/noise.h"
 #include "spot/core/math/quaternion.h"
 #include "spot/core/math/vector.h"
-#include "spot/core/memory/memory.h"
 #include "spot/core/time/time.h"
