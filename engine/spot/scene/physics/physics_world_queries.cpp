@@ -143,7 +143,7 @@ void PhysicsWorld::OnBeforeRender() {
     }
     if (HasFlag(m_debugFlags, PhysicsDebugFlags::Contacts)) {
         const DebugDrawOptions options{.color = {1.0f, 0.2f, 0.2f, 1.0f}, .depthTest = false};
-        for (const PairContact& contact : m_previous) {
+        for (const Touching::Contact& contact : m_touching.GetTouching()) {
             for (const Vector3 point : contact.collision.GetPoints()) {
                 lines.Cross(point, 0.1f, options);
                 // Toward the first entity of the pair, the way it is pushed.

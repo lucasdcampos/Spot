@@ -35,30 +35,18 @@ bool IsSameScale(Vector3 a, Vector3 b) {
 } // namespace
 
 PhysicsWorld::PhysicsWorld() : SceneSystem(SystemOrder::Physics) {
-    m_layerMasks.fill(0xffffffffu);
     m_layerNames[0] = "Default";
 }
 
-bool PhysicsWorld::GetLayerCollision(int a, int b) const {
-    return ((GetLayerMask(a) >> b) & 1u) != 0;
-}
-
 void PhysicsWorld::SetLayerCollision(int a, int b, bool collides) {
-    std::uint32_t mask = GetLayerMask(a);
-    mask = collides ? mask | (1u << b) : mask & ~(1u << b);
-    SetLayerMask(a, mask);
+    if (m_layers.Set(a, b, collides) && m_simulation) {
+        m_simulation->SetLayerMasks(m_layers.GetMasks());
+    }
 }
 
 void PhysicsWorld::SetLayerMask(int layer, std::uint32_t mask) {
-    SPOT_ASSERT(layer >= 0 && layer < Entity::LayerCount, "Layers go from 0 to Entity::LayerCount - 1");
-    for (int other = 0; other < Entity::LayerCount; ++other) {
-        const std::uint32_t bit = 1u << layer;
-        std::uint32_t& otherMask = m_layerMasks[static_cast<std::size_t>(other)];
-        otherMask = ((mask >> other) & 1u) != 0 ? otherMask | bit : otherMask & ~bit;
-    }
-    m_layerMasks[static_cast<std::size_t>(layer)] = mask;
-    if (m_simulation) {
-        m_simulation->SetLayerMasks(m_layerMasks);
+    if (m_layers.SetMask(layer, mask) && m_simulation) {
+        m_simulation->SetLayerMasks(m_layers.GetMasks());
     }
 }
 
@@ -157,7 +145,7 @@ Physics3D& PhysicsWorld::GetSimulation() {
     if (!m_simulation) {
         m_simulation = std::make_unique<Physics3D>();
         m_simulation->SetGravity(m_gravity);
-        m_simulation->SetLayerMasks(m_layerMasks);
+        m_simulation->SetLayerMasks(m_layers.GetMasks());
     }
     return *m_simulation;
 }

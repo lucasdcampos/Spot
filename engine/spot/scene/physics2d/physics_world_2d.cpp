@@ -7,7 +7,6 @@
 
 namespace Spot {
 PhysicsWorld2D::PhysicsWorld2D() : SceneSystem(SystemOrder::Physics) {
-    m_masks.fill(0xffffffffu);
 }
 void PhysicsWorld2D::SetGravity(Vector2 gravity) {
     if (!std::isfinite(gravity.x) || !std::isfinite(gravity.y))
@@ -15,26 +14,15 @@ void PhysicsWorld2D::SetGravity(Vector2 gravity) {
     m_gravity = gravity;
     m_simulation.SetGravity(gravity);
 }
-bool PhysicsWorld2D::GetLayerCollision(int a, int b) const {
-    return a >= 0 && a < 32 && b >= 0 && b < 32 && (m_masks[static_cast<std::size_t>(a)] & (1u << b)) != 0;
-}
-std::uint32_t PhysicsWorld2D::GetLayerMask(int layer) const {
-    return layer >= 0 && layer < 32 ? m_masks[static_cast<std::size_t>(layer)] : 0u;
-}
 void PhysicsWorld2D::SetLayerCollision(int a, int b, bool collides) {
-    if (a < 0 || a >= 32 || b < 0 || b >= 32)
-        return;
-    for (auto [layer, other] : {std::pair{a, b}, std::pair{b, a}}) {
-        auto& mask = m_masks[static_cast<std::size_t>(layer)];
-        mask = collides ? mask | (1u << other) : mask & ~(1u << other);
+    if (m_layers.Set(a, b, collides)) {
+        m_simulation.SetLayerMasks(m_layers.GetMasks());
     }
-    m_simulation.SetLayerMasks(m_masks);
 }
 void PhysicsWorld2D::SetLayerMask(int layer, std::uint32_t mask) {
-    if (layer < 0 || layer >= 32)
-        return;
-    for (int other = 0; other < 32; ++other)
-        SetLayerCollision(layer, other, (mask & (1u << other)) != 0);
+    if (m_layers.SetMask(layer, mask)) {
+        m_simulation.SetLayerMasks(m_layers.GetMasks());
+    }
 }
 void PhysicsWorld2D::Synchronize() {
     for (auto& [entity, body] : m_bodies)
@@ -189,89 +177,73 @@ std::vector<RaycastHit2D> PhysicsWorld2D::OverlapBox(Vector2 center, Vector2 siz
     m_simulation.OverlapBox(center, size, angle, native, m_hits);
     return ConvertHits();
 }
-void PhysicsWorld2D::Dispatch(const PairContact& contact, int phase) {
+void PhysicsWorld2D::SendContact(const Touching::Contact& contact, Detail::ContactPhase phase) {
+    using Detail::ContactPhase;
     for (bool first : {true, false}) {
-        const auto id = first ? contact.pair.first : contact.pair.second;
-        if (auto* entity = GetScene().GetEntity(id)) {
-            Collision2D collision = contact.collision;
-            collision.other = first ? contact.pair.second : contact.pair.first;
-            if (!first) {
-                collision.normal = -collision.normal;
-                collision.relativeVelocity = -collision.relativeVelocity;
-            }
-            const TriggerContact2D trigger{collision.other, first == contact.pair.firstTrigger};
-            entity->ForEachComponent<Component>([&](Component& component) {
-                if (!component.IsActiveAndEnabled())
-                    return;
-                if (contact.pair.trigger) {
-                    if (phase == 0)
-                        if (auto* listener = dynamic_cast<TriggerListener2D*>(&component)) {
-                            component.RunGuarded("OnTriggerEnter2D", [&] { listener->OnTriggerEnter2D(trigger); });
-                        }
-                    if (phase == 2)
-                        if (auto* listener = dynamic_cast<TriggerListener2D*>(&component)) {
-                            component.RunGuarded("OnTriggerExit2D", [&] { listener->OnTriggerExit2D(trigger); });
-                        }
-                } else {
-                    if (phase == 0)
-                        if (auto* listener = dynamic_cast<CollisionListener2D*>(&component)) {
-                            component.RunGuarded("OnCollisionEnter2D",
-                                                 [&] { listener->OnCollisionEnter2D(collision); });
-                        }
-                    if (phase == 1 && contact.active)
-                        if (auto* listener = dynamic_cast<CollisionListener2D*>(&component)) {
-                            component.RunGuarded("OnCollisionStay2D", [&] { listener->OnCollisionStay2D(collision); });
-                        }
-                    if (phase == 2)
-                        if (auto* listener = dynamic_cast<CollisionListener2D*>(&component)) {
-                            component.RunGuarded("OnCollisionExit2D", [&] { listener->OnCollisionExit2D(collision); });
-                        }
-                }
-            });
+        auto* entity = GetScene().GetEntity(first ? contact.pair.first : contact.pair.second);
+        if (!entity) {
+            continue;
         }
+        Collision2D collision = contact.collision;
+        collision.other = first ? contact.pair.second : contact.pair.first;
+        if (!first) {
+            collision.normal = -collision.normal;
+            collision.relativeVelocity = -collision.relativeVelocity;
+        }
+        const TriggerContact2D trigger{collision.other, first == contact.pair.firstIsTrigger};
+        entity->ForEachComponent<Component>([&](Component& component) {
+            if (!component.IsActiveAndEnabled()) {
+                return;
+            }
+            if (contact.pair.trigger) {
+                if (auto* listener = dynamic_cast<TriggerListener2D*>(&component)) {
+                    if (phase == ContactPhase::Enter) {
+                        component.RunGuarded("OnTriggerEnter2D", [&] { listener->OnTriggerEnter2D(trigger); });
+                    } else if (phase == ContactPhase::Exit) {
+                        component.RunGuarded("OnTriggerExit2D", [&] { listener->OnTriggerExit2D(trigger); });
+                    }
+                }
+                return;
+            }
+            if (auto* listener = dynamic_cast<CollisionListener2D*>(&component)) {
+                switch (phase) {
+                case ContactPhase::Enter:
+                    component.RunGuarded("OnCollisionEnter2D", [&] { listener->OnCollisionEnter2D(collision); });
+                    break;
+                case ContactPhase::Stay:
+                    component.RunGuarded("OnCollisionStay2D", [&] { listener->OnCollisionStay2D(collision); });
+                    break;
+                case ContactPhase::Exit:
+                    component.RunGuarded("OnCollisionExit2D", [&] { listener->OnCollisionExit2D(collision); });
+                    break;
+                }
+            }
+        });
     }
 }
+
 void PhysicsWorld2D::DispatchContacts() {
     m_simulation.GetContacts(m_contacts);
-    m_current.clear();
     for (const auto& contact : m_contacts) {
-        const auto a = m_owners.find(contact.first), b = m_owners.find(contact.second);
-        if (a == m_owners.end() || b == m_owners.end() || a->second == b->second)
+        const auto a = m_owners.find(contact.first);
+        const auto b = m_owners.find(contact.second);
+        if (a == m_owners.end() || b == m_owners.end() || a->second == b->second) {
             continue;
-        const bool swap = b->second < a->second;
-        Pair pair{swap ? b->second : a->second, swap ? a->second : b->second,
-                  contact.firstTrigger || contact.secondTrigger, swap ? contact.secondTrigger : contact.firstTrigger};
-        Collision2D collision{.other = pair.second,
-                              .points = contact.points,
-                              .pointCount = contact.pointCount,
-                              .normal = swap ? contact.normal : -contact.normal,
-                              .relativeVelocity = swap ? contact.relativeVelocity : -contact.relativeVelocity,
-                              .impulse = contact.impulse};
-        m_current.push_back({pair, collision, contact.active});
-    }
-    std::ranges::sort(m_current, [](const PairContact& a, const PairContact& b) {
-        return a.pair != b.pair ? a.pair < b.pair : a.collision.impulse > b.collision.impulse;
-    });
-    std::size_t kept = 0;
-    for (std::size_t i = 0; i < m_current.size(); ++i) {
-        if (kept > 0 && m_current[kept - 1].pair == m_current[i].pair)
-            m_current[kept - 1].active |= m_current[i].active;
-        else
-            m_current[kept++] = m_current[i];
-    }
-    m_current.resize(kept);
-    // Finish the snapshot before callbacks can query, edit or destroy the scene.
-    std::size_t old = 0, current = 0;
-    while (old < m_previous.size() || current < m_current.size()) {
-        if (old == m_previous.size() || (current < m_current.size() && m_current[current].pair < m_previous[old].pair))
-            Dispatch(m_current[current++], 0);
-        else if (current == m_current.size() || m_previous[old].pair < m_current[current].pair)
-            Dispatch(m_previous[old++], 2);
-        else {
-            Dispatch(m_current[current++], 1);
-            ++old;
         }
+        // As the lower entity sees it.
+        const bool swap = b->second < a->second;
+        const Collision2D collision{.other = swap ? a->second : b->second,
+                                    .points = contact.points,
+                                    .pointCount = contact.pointCount,
+                                    .normal = swap ? contact.normal : -contact.normal,
+                                    .relativeVelocity = swap ? contact.relativeVelocity : -contact.relativeVelocity,
+                                    .impulse = contact.impulse};
+        m_touching.Add({swap ? b->second : a->second, swap ? a->second : b->second,
+                        contact.firstTrigger || contact.secondTrigger,
+                        swap ? contact.secondTrigger : contact.firstTrigger},
+                       collision, contact.active);
     }
-    m_previous.swap(m_current);
+    m_touching.Finish(
+        [this](const Touching::Contact& contact, Detail::ContactPhase phase) { SendContact(contact, phase); });
 }
 } // namespace Spot

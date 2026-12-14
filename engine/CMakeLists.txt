@@ -330,6 +330,7 @@ add_library(spot_objects OBJECT
     spot/scene/physics/collider.cpp
     spot/scene/physics/collision.h
     spot/scene/physics/joint.h
+    spot/scene/physics/layer_matrix.h
     spot/scene/physics/joint.cpp
     spot/scene/physics/physics_debug.h
     spot/scene/physics/physics_debug.cpp
@@ -355,6 +356,7 @@ add_library(spot_objects OBJECT
     spot/scene/rendering/camera.h
     spot/scene/rendering/camera.cpp
     spot/scene/component.h
+    spot/scene/contact_pairs.h
     spot/scene/component_ref.h
     spot/scene/component.cpp
     spot/scene/component_type.h

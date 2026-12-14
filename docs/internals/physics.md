@@ -154,7 +154,8 @@ The backend records contacts as Jolt reports them from the workers of the engine
 [Job system](job_system.md)), and ends them itself after each step: Jolt
 reports contacts as removed when a body falls asleep, but resting bodies keep touching, so a contact ends only when
 Jolt no longer finds it and neither body sleeps. Pairs are compared with the step before through sorted lists that
-keep their memory, so events cost no allocation once warmed up. Hooks run under the component guard, and may destroy
+keep their memory, so events cost no allocation once warmed up; `scene/contact_pairs.h` does it for the 2D world
+too. Hooks run under the component guard, and may destroy
 entities or change colliders; changes show from the next step.
 
 ## Queries

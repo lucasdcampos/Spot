@@ -1,4 +1,6 @@
 #pragma once
+#include "spot/scene/contact_pairs.h"
+#include "spot/scene/physics/layer_matrix.h"
 #include "spot/scene/physics/physics_query.h"
 #include "spot/scene/physics2d/collider_2d.h"
 #include "spot/scene/physics2d/collision_2d.h"
@@ -23,9 +25,10 @@ public:
     Vector2 GetGravity() const { return m_gravity; }
     void SetGravity(Vector2 gravity);
     std::size_t GetBodyCount() const { return m_bodies.size(); }
-    bool GetLayerCollision(int first, int second) const;
+    // Which layers' bodies collide with which, kept symmetric, as PhysicsWorld's.
+    bool GetLayerCollision(int first, int second) const { return m_layers.Collides(first, second); }
     void SetLayerCollision(int first, int second, bool collides);
-    std::uint32_t GetLayerMask(int layer) const;
+    std::uint32_t GetLayerMask(int layer) const { return m_layers.GetMask(layer); }
     void SetLayerMask(int layer, std::uint32_t mask);
     std::optional<RaycastHit2D> Raycast(Vector2 origin, Vector2 direction, float distance,
                                         const QueryFilter& filter = {});
@@ -53,32 +56,20 @@ private:
         std::vector<ComponentId> colliders;
         bool seen = false;
     };
-    struct Pair {
-        EntityId first;
-        EntityId second;
-        bool trigger;
-        bool firstTrigger;
-        friend auto operator<=>(const Pair&, const Pair&) = default;
-    };
-    struct PairContact {
-        Pair pair;
-        Collision2D collision;
-        bool active;
-    };
+    using Touching = Detail::ContactPairs<Collision2D>;
     void Synchronize();
     BodyId2D FindBody(EntityId entity);
     QueryFilter2D MakeFilter(const QueryFilter& filter);
     std::vector<RaycastHit2D> ConvertHits();
     void DispatchContacts();
-    void Dispatch(const PairContact& contact, int phase);
+    void SendContact(const Touching::Contact& contact, Detail::ContactPhase phase);
     Physics2D m_simulation;
     Vector2 m_gravity = DefaultGravity;
-    std::array<std::uint32_t, 32> m_masks;
+    Detail::LayerMatrix m_layers;
     std::unordered_map<EntityId, Body> m_bodies;
     std::unordered_map<BodyId2D, EntityId> m_owners;
     std::vector<Contact2D> m_contacts;
-    std::vector<PairContact> m_previous;
-    std::vector<PairContact> m_current;
+    Touching m_touching;
     std::vector<QueryHit2D> m_hits;
 };
 } // namespace Spot

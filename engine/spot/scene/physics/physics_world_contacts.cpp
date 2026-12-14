@@ -94,19 +94,16 @@ void PhysicsWorld::AddCharacterContacts() {
             collision.relativeVelocity = velocity - contact.velocity;
             collision.impulse = std::max(-Dot(collision.relativeVelocity, contact.normal), 0.0f) * body.characterMass;
             const bool characterFirst = entity < other;
-            m_current.push_back({.pair = {characterFirst ? entity : other, characterFirst ? other : entity, trigger,
-                                          trigger && !characterFirst},
-                                 .collision = characterFirst ? collision : Flip(collision, entity),
-                                 .active = body.characterMoved});
+            m_touching.Add(
+                {characterFirst ? entity : other, characterFirst ? other : entity, trigger, trigger && !characterFirst},
+                characterFirst ? collision : Flip(collision, entity), body.characterMoved);
         }
         body.characterMoved = false;
     }
 }
 
 void PhysicsWorld::DispatchContacts() {
-    // The pairs touching now, from every contact between their bodies, sorted so the same pairs come together; the
-    // hardest hit describes a pair. The vectors keep their memory from step to step.
-    m_current.clear();
+    // Every contact between the bodies of two entities, of which the hardest hit describes the pair.
     m_contactBuffer.clear();
     if (m_simulation) {
         m_simulation->GetContacts(m_contactBuffer);
@@ -123,48 +120,15 @@ void PhysicsWorld::DispatchContacts() {
         const Owner& high = swap ? first->second : second->second;
         const bool trigger = low.sensor || high.sensor;
         // As the lower entity sees it, which is the contact's first body unless swapped.
-        m_current.push_back({.pair = {low.entity, high.entity, trigger, trigger && low.sensor},
-                             .collision = MakeCollision(contact, high.entity, !swap),
-                             .active = contact.active});
+        m_touching.Add({low.entity, high.entity, trigger, trigger && low.sensor},
+                       MakeCollision(contact, high.entity, !swap), contact.active);
     }
     AddCharacterContacts();
-    std::ranges::sort(m_current, [](const PairContact& a, const PairContact& b) {
-        return a.pair != b.pair ? a.pair < b.pair : a.collision.impulse > b.collision.impulse;
-    });
-    // Each pair once, keeping its hardest hit, and active when any of its contacts is.
-    std::size_t kept = 0;
-    for (std::size_t i = 0; i < m_current.size(); ++i) {
-        if (kept > 0 && m_current[kept - 1].pair == m_current[i].pair) {
-            m_current[kept - 1].active = m_current[kept - 1].active || m_current[i].active;
-        } else {
-            m_current[kept++] = m_current[i];
-        }
-    }
-    m_current.resize(kept);
-
-    // Both lists are sorted, so a walk through both finds the pairs that ended, began and went on. The events go out
-    // once the lists are known, so hooks that change bodies affect the next step only.
-    std::swap(m_current, m_previous);
-    const std::vector<PairContact>& now = m_previous;
-    const std::vector<PairContact>& before = m_current;
-    std::size_t i = 0;
-    std::size_t j = 0;
-    while (i < before.size() || j < now.size()) {
-        if (j == now.size() || (i < before.size() && before[i].pair < now[j].pair)) {
-            SendContact(before[i++], ContactPhase::Exit);
-        } else if (i == before.size() || now[j].pair < before[i].pair) {
-            SendContact(now[j++], ContactPhase::Enter);
-        } else {
-            if (now[j].active) {
-                SendContact(now[j], ContactPhase::Stay);
-            }
-            ++i;
-            ++j;
-        }
-    }
+    m_touching.Finish(
+        [this](const Touching::Contact& contact, Detail::ContactPhase phase) { SendContact(contact, phase); });
 }
 
-void PhysicsWorld::SendContact(const PairContact& contact, ContactPhase phase) {
+void PhysicsWorld::SendContact(const Touching::Contact& contact, Detail::ContactPhase phase) {
     const auto notify = [this](EntityId id, const char* hook, const auto& call) {
         Entity* entity = GetScene().GetEntity(id);
         if (!entity) {
@@ -176,11 +140,11 @@ void PhysicsWorld::SendContact(const PairContact& contact, ContactPhase phase) {
             }
         });
     };
-    const ContactPair& pair = contact.pair;
+    const Detail::ContactPair& pair = contact.pair;
     if (pair.trigger) {
         const TriggerContact forFirst{.other = pair.second, .isTrigger = pair.firstIsTrigger};
         const TriggerContact forSecond{.other = pair.first, .isTrigger = !pair.firstIsTrigger};
-        if (phase == ContactPhase::Enter) {
+        if (phase == Detail::ContactPhase::Enter) {
             notify(pair.first, "OnTriggerEnter", [&](Component& c) {
                 if (auto* listener = dynamic_cast<TriggerListener*>(&c))
                     listener->OnTriggerEnter(forFirst);
@@ -189,7 +153,7 @@ void PhysicsWorld::SendContact(const PairContact& contact, ContactPhase phase) {
                 if (auto* listener = dynamic_cast<TriggerListener*>(&c))
                     listener->OnTriggerEnter(forSecond);
             });
-        } else if (phase == ContactPhase::Exit) {
+        } else if (phase == Detail::ContactPhase::Exit) {
             notify(pair.first, "OnTriggerExit", [&](Component& c) {
                 if (auto* listener = dynamic_cast<TriggerListener*>(&c))
                     listener->OnTriggerExit(forFirst);
@@ -203,19 +167,19 @@ void PhysicsWorld::SendContact(const PairContact& contact, ContactPhase phase) {
     }
     const auto deliver = [&](EntityId id, const Collision& seen) {
         switch (phase) {
-        case ContactPhase::Enter:
+        case Detail::ContactPhase::Enter:
             notify(id, "OnCollisionEnter", [&](Component& c) {
                 if (auto* listener = dynamic_cast<CollisionListener*>(&c))
                     listener->OnCollisionEnter(seen);
             });
             break;
-        case ContactPhase::Stay:
+        case Detail::ContactPhase::Stay:
             notify(id, "OnCollisionStay", [&](Component& c) {
                 if (auto* listener = dynamic_cast<CollisionListener*>(&c))
                     listener->OnCollisionStay(seen);
             });
             break;
-        case ContactPhase::Exit:
+        case Detail::ContactPhase::Exit:
             notify(id, "OnCollisionExit", [&](Component& c) {
                 if (auto* listener = dynamic_cast<CollisionListener*>(&c))
                     listener->OnCollisionExit(seen);

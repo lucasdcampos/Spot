@@ -3,8 +3,10 @@
 #include "spot/core/math/quaternion.h"
 #include "spot/core/math/vector.h"
 #include "spot/physics/physics_3d.h"
+#include "spot/scene/contact_pairs.h"
 #include "spot/scene/entity.h"
 #include "spot/scene/physics/collision.h"
+#include "spot/scene/physics/layer_matrix.h"
 #include "spot/scene/physics/physics_debug.h"
 #include "spot/scene/physics/physics_query.h"
 #include "spot/scene/scene_system.h"
@@ -59,11 +61,12 @@ public:
     std::size_t GetBodyCount() const;
 
     // Which layers' bodies collide with which (see Entity::GetLayer()), as the game's physics settings say. The
-    // matrix stays symmetric: setting whether a collides with b also sets whether b collides with a.
-    bool GetLayerCollision(int a, int b) const;
+    // matrix stays symmetric: setting whether a collides with b also sets whether b collides with a. Layers out of
+    // range collide with nothing and cannot be changed.
+    bool GetLayerCollision(int a, int b) const { return m_layers.Collides(a, b); }
     void SetLayerCollision(int a, int b, bool collides);
     // A bit per layer that bodies of this layer collide with.
-    std::uint32_t GetLayerMask(int layer) const { return m_layerMasks[static_cast<std::size_t>(layer)]; }
+    std::uint32_t GetLayerMask(int layer) const { return m_layers.GetMask(layer); }
     void SetLayerMask(int layer, std::uint32_t mask);
 
     // Queries see the bodies of the last step, rebuilt first where their colliders or rigidbodies changed since; an
@@ -212,32 +215,14 @@ private:
     std::unordered_map<const Joint*, JointRecord> m_joints;
     std::vector<Joint*> m_pendingJoints;
     std::unordered_map<BodyId3D, Owner> m_owners;
-    // A pair of entities touching, the lower id first.
-    struct ContactPair {
-        EntityId first;
-        EntityId second;
-        bool trigger;
-        // Whose trigger it is, for trigger pairs: the first entity's or the second's.
-        bool firstIsTrigger;
+    using Touching = Detail::ContactPairs<Collision>;
+    void SendContact(const Touching::Contact& contact, Detail::ContactPhase phase);
 
-        friend auto operator<=>(const ContactPair&, const ContactPair&) = default;
-    };
-    // A pair touching, with its contact as the first entity sees it.
-    struct PairContact {
-        ContactPair pair;
-        Collision collision;
-        bool active;
-    };
-    enum class ContactPhase { Enter, Stay, Exit };
-    void SendContact(const PairContact& contact, ContactPhase phase);
-
-    // The pairs touching after the last step, sorted, and the list the next step fills.
-    std::vector<PairContact> m_previous;
-    std::vector<PairContact> m_current;
+    Touching m_touching;
     std::vector<Contact3D> m_contactBuffer;
     std::unordered_set<EntityId> m_changed;
     Vector3 m_gravity = DefaultGravity;
-    std::array<std::uint32_t, Entity::LayerCount> m_layerMasks;
+    Detail::LayerMatrix m_layers;
     std::array<std::string, Entity::LayerCount> m_layerNames;
     // The seconds the current step simulates.
     float m_stepTime = Scene::DefaultFixedTimeStep;
