@@ -38,15 +38,6 @@ std::vector<Entity*> GetTopmost(Scene& scene, const std::vector<EntityId>& ids) 
     return entities;
 }
 
-std::vector<EntityId> GetIds(const std::vector<Entity*>& entities) {
-    std::vector<EntityId> ids;
-    ids.reserve(entities.size());
-    for (const Entity* entity : entities) {
-        ids.push_back(entity->GetId());
-    }
-    return ids;
-}
-
 Component* FindComponent(Scene& scene, EntityId entityId, ComponentId componentId) {
     if (const Entity* entity = scene.GetEntity(entityId)) {
         for (Component* component : entity->GetComponents<Component>()) {
@@ -95,6 +86,15 @@ bool ReplayComponentEdit(Component& component, std::string_view before, std::str
 }
 
 } // namespace
+
+std::vector<EntityId> GetEntityIds(std::span<Entity* const> entities) {
+    std::vector<EntityId> ids;
+    ids.reserve(entities.size());
+    for (const Entity* entity : entities) {
+        ids.push_back(entity->GetId());
+    }
+    return ids;
+}
 
 SceneCommandGroup::SceneCommandGroup(SceneDocument& document, std::string name)
     : SceneCommand(document), m_name(std::move(name)) {
@@ -159,7 +159,7 @@ bool CreateEntitiesCommand::Execute() {
         if (!m_executed) {
             placement.text = scene.SaveEntitiesToString(roots);
         }
-        const std::vector<EntityId> ids = GetIds(roots);
+        const std::vector<EntityId> ids = GetEntityIds(roots);
         m_created.insert(m_created.end(), ids.begin(), ids.end());
     }
     m_executed = true;

@@ -118,14 +118,6 @@ std::vector<std::size_t> GetHierarchyPath(const Entity& entity) {
     return path;
 }
 
-std::vector<EntityId> GetIds(const std::vector<Entity*>& entities) {
-    std::vector<EntityId> ids;
-    for (const Entity* entity : entities) {
-        ids.push_back(entity->GetId());
-    }
-    return ids;
-}
-
 } // namespace
 
 std::span<const EntityTemplateInfo> GetEntityTemplates() {
@@ -398,7 +390,8 @@ bool CutSelection(SceneDocument& document) {
     if (!CopySelection(document)) {
         return false;
     }
-    return document.Execute(std::make_unique<DeleteEntitiesCommand>(document, GetIds(GetSelectedEntities(document))));
+    return document.Execute(
+        std::make_unique<DeleteEntitiesCommand>(document, GetEntityIds(GetSelectedEntities(document))));
 }
 
 bool PasteClipboard(SceneDocument& document, bool asChildren) {
@@ -439,7 +432,7 @@ bool DeleteSelection(SceneDocument& document) {
     if (selected.empty()) {
         return false;
     }
-    return document.Execute(std::make_unique<DeleteEntitiesCommand>(document, GetIds(selected)));
+    return document.Execute(std::make_unique<DeleteEntitiesCommand>(document, GetEntityIds(selected)));
 }
 
 void SelectAll(SceneDocument& document) {

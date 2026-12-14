@@ -5,6 +5,7 @@
 #include "app/editor_application.h"
 
 #include "app/editor_layout.h"
+#include "app/shortcuts.h"
 #include "code/script_editor.h"
 #include "core/editor_log.h"
 #include "imgui/editor_style.h"
@@ -491,10 +492,10 @@ void EditorApplication::DrawUi() {
     if (const auto created = m_newProjectDialog->Draw()) {
         RequestOpenProject(*created);
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Comma, ImGuiInputFlags_RouteGlobal)) {
+    if (ImGui::Shortcut(Shortcuts::Preferences, ImGuiInputFlags_RouteGlobal)) {
         m_preferences->Open();
     }
-    if (ImGui::Shortcut(ImGuiKey_F1, ImGuiInputFlags_RouteGlobal)) {
+    if (ImGui::Shortcut(Shortcuts::ShowShortcuts, ImGuiInputFlags_RouteGlobal)) {
         m_shortcuts.Open();
     }
     m_preferences->Draw();
@@ -526,56 +527,52 @@ void EditorApplication::DrawMainMenu() {
                                                                : std::string(ICON_FA_ROTATE_LEFT "  Undo");
         const std::string redo = history && history->CanRedo() ? ICON_FA_ROTATE_RIGHT "  Redo " + history->GetRedoName()
                                                                : std::string(ICON_FA_ROTATE_RIGHT "  Redo");
-        if (MenuItem(undo.c_str(), ImGuiMod_Ctrl | ImGuiKey_Z,
-                     code ? code->CanUndo() : history && history->CanUndo())) {
+        if (MenuItem(undo.c_str(), Shortcuts::Undo, code ? code->CanUndo() : history && history->CanUndo())) {
             Undo();
         }
-        if (MenuItem(redo.c_str(), ImGuiMod_Ctrl | ImGuiKey_Y,
-                     code ? code->CanRedo() : history && history->CanRedo())) {
+        if (MenuItem(redo.c_str(), Shortcuts::Redo, code ? code->CanRedo() : history && history->CanRedo())) {
             Redo();
         }
         ImGui::Separator();
         SceneDocument* document = m_workspace->GetActiveDocument();
         const bool hasSelection = document && !document->GetSelection().IsEmpty();
-        if (MenuItem(ICON_FA_SCISSORS "  Cut", ImGuiMod_Ctrl | ImGuiKey_X,
-                     code ? code->AnyCursorHasSelection() : hasSelection)) {
+        if (MenuItem(ICON_FA_SCISSORS "  Cut", Shortcuts::Cut, code ? code->AnyCursorHasSelection() : hasSelection)) {
             if (code)
                 code->Cut();
             else
                 CutSelection(*document);
         }
-        if (MenuItem(ICON_FA_COPY "  Copy", ImGuiMod_Ctrl | ImGuiKey_C,
-                     code ? code->AnyCursorHasSelection() : hasSelection)) {
+        if (MenuItem(ICON_FA_COPY "  Copy", Shortcuts::Copy, code ? code->AnyCursorHasSelection() : hasSelection)) {
             if (code)
                 code->Copy();
             else
                 CopySelection(*document);
         }
-        if (MenuItem(ICON_FA_PASTE "  Paste", ImGuiMod_Ctrl | ImGuiKey_V, code || document)) {
+        if (MenuItem(ICON_FA_PASTE "  Paste", Shortcuts::Paste, code || document)) {
             if (code)
                 code->Paste();
             else
                 PasteClipboard(*document);
         }
-        if (MenuItem(ICON_FA_CLONE "  Duplicate", ImGuiMod_Ctrl | ImGuiKey_D, !code && hasSelection)) {
+        if (MenuItem(ICON_FA_CLONE "  Duplicate", Shortcuts::Duplicate, !code && hasSelection)) {
             DuplicateSelection(*document);
         }
-        if (MenuItem(ICON_FA_TRASH_CAN "  Delete", ImGuiKey_Delete, !code && hasSelection)) {
+        if (MenuItem(ICON_FA_TRASH_CAN "  Delete", Shortcuts::Delete, !code && hasSelection)) {
             DeleteSelection(*document);
         }
-        if (MenuItem(ICON_FA_PEN "  Rename", ImGuiKey_F2, !code && hasSelection && m_hierarchy)) {
+        if (MenuItem(ICON_FA_PEN "  Rename", Shortcuts::Rename, !code && hasSelection && m_hierarchy)) {
             m_hierarchy->SetOpen(true);
             m_hierarchy->BeginRename(document->GetSelection().GetPrimary());
         }
         ImGui::Separator();
-        if (MenuItem("Select All", ImGuiMod_Ctrl | ImGuiKey_A, code || document)) {
+        if (MenuItem("Select All", Shortcuts::SelectAll, code || document)) {
             if (code)
                 code->SelectAll();
             else
                 SelectAll(*document);
         }
         ImGui::Separator();
-        if (MenuItem(ICON_FA_SLIDERS "  Preferences...", ImGuiMod_Ctrl | ImGuiKey_Comma)) {
+        if (MenuItem(ICON_FA_SLIDERS "  Preferences...", Shortcuts::Preferences)) {
             m_preferences->Open();
         }
         ImGui::EndMenu();
@@ -606,7 +603,7 @@ void EditorApplication::DrawMainMenu() {
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
-        if (MenuItem(ICON_FA_KEYBOARD "  Keyboard Shortcuts", ImGuiKey_F1)) {
+        if (MenuItem(ICON_FA_KEYBOARD "  Keyboard Shortcuts", Shortcuts::ShowShortcuts)) {
             m_shortcuts.Open();
         }
         ImGui::Separator();
@@ -648,28 +645,28 @@ void EditorApplication::DrawFileMenu() {
     ImGui::Separator();
     SceneDocument* document = m_workspace->GetActiveDocument();
     const bool editingCode = m_codeEditor->IsFocused() && m_codeEditor->GetActiveEditor();
-    if (MenuItem(ICON_FA_FILE "  New Scene", ImGuiMod_Ctrl | ImGuiKey_N, hasProject)) {
+    if (MenuItem(ICON_FA_FILE "  New Scene", Shortcuts::NewScene, hasProject)) {
         m_workspace->NewScene();
     }
-    if (MenuItem(ICON_FA_FILE_IMPORT "  Open Scene...", ImGuiMod_Ctrl | ImGuiKey_O, hasProject)) {
+    if (MenuItem(ICON_FA_FILE_IMPORT "  Open Scene...", Shortcuts::OpenScene, hasProject)) {
         m_workspace->BrowseForScene();
     }
     if (MenuItem(editingCode ? ICON_FA_FLOPPY_DISK "  Save Script" : ICON_FA_FLOPPY_DISK "  Save Scene",
-                 ImGuiMod_Ctrl | ImGuiKey_S, editingCode || document)) {
+                 Shortcuts::Save, editingCode || document)) {
         if (editingCode)
             m_codeEditor->SaveActive();
         else
             m_workspace->Save(*document);
     }
-    if (MenuItem("Save Scene As...", ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, !editingCode && document)) {
+    if (MenuItem("Save Scene As...", Shortcuts::SaveAs, !editingCode && document)) {
         m_workspace->SaveAs(*document);
     }
-    if (MenuItem("Save All", ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S,
+    if (MenuItem("Save All", Shortcuts::SaveAll,
                  m_workspace->GetDocumentCount() > 0 || m_codeEditor->GetDocumentCount() > 0)) {
         m_codeEditor->SaveAll();
         m_workspace->SaveAll();
     }
-    if (MenuItem(editingCode ? "Close Script" : "Close Scene", ImGuiMod_Ctrl | ImGuiKey_W, editingCode || document)) {
+    if (MenuItem(editingCode ? "Close Script" : "Close Scene", Shortcuts::Close, editingCode || document)) {
         if (editingCode)
             m_codeEditor->CloseActive();
         else
@@ -677,7 +674,7 @@ void EditorApplication::DrawFileMenu() {
     }
     ImGui::Separator();
     const bool hasCode = hasProject && m_context->GetProject()->GetModules().HasCode();
-    if (MenuItem(ICON_FA_HAMMER "  Build Game Code", ImGuiMod_Ctrl | ImGuiKey_B, hasCode)) {
+    if (MenuItem(ICON_FA_HAMMER "  Build Game Code", Shortcuts::BuildCode, hasCode)) {
         m_context->GetProject()->GetModules().Build(ModuleHost::BuildScope::Game);
     }
     if (MenuItem(ICON_FA_CODE "  Open in External Editor", 0, hasProject)) {
@@ -690,7 +687,7 @@ void EditorApplication::DrawFileMenu() {
         }
     }
     ImGui::Separator();
-    if (MenuItem("Exit", ImGuiMod_Alt | ImGuiKey_F4) && OnCloseRequested()) {
+    if (MenuItem("Exit", Shortcuts::Exit) && OnCloseRequested()) {
         Quit();
     }
 }
@@ -1011,12 +1008,12 @@ void EditorApplication::DrawDockSpace() {
 
 void EditorApplication::DrawEntityMenu(SceneDocument& document) {
     // New entities appear where the view looks.
-    const SceneView* view = m_workspace->GetActiveView();
-    const Vector3 position = view ? const_cast<SceneView*>(view)->GetCamera().GetFocus() : Vector3{};
+    SceneView* view = m_workspace->GetActiveView();
+    const Vector3 position = view ? view->GetCamera().GetFocus() : Vector3{};
     const auto item = [&](const EntityTemplateInfo& info) {
         const std::string label = std::format("{}  {}", info.icon, info.name);
         const bool empty = info.kind == EntityTemplate::Empty;
-        if (MenuItem(label.c_str(), empty ? ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N : 0)) {
+        if (MenuItem(label.c_str(), empty ? Shortcuts::CreateEmptyEntity : 0)) {
             CreateEntity(document, info.kind, EntityId::Invalid, position);
         }
     };
@@ -1037,10 +1034,10 @@ void EditorApplication::DrawEntityMenu(SceneDocument& document) {
     }
     ImGui::Separator();
     const bool hasSelection = !document.GetSelection().IsEmpty();
-    if (MenuItem(ICON_FA_CLONE "  Duplicate", ImGuiMod_Ctrl | ImGuiKey_D, hasSelection)) {
+    if (MenuItem(ICON_FA_CLONE "  Duplicate", Shortcuts::Duplicate, hasSelection)) {
         DuplicateSelection(document);
     }
-    if (MenuItem(ICON_FA_TRASH_CAN "  Delete", ImGuiKey_Delete, hasSelection)) {
+    if (MenuItem(ICON_FA_TRASH_CAN "  Delete", Shortcuts::Delete, hasSelection)) {
         DeleteSelection(document);
     }
 }
@@ -1080,34 +1077,34 @@ void EditorApplication::HandleShortcuts() {
     // Global, so they work from any window; a text field being edited takes the keys it uses first.
     constexpr ImGuiInputFlags Global = ImGuiInputFlags_RouteGlobal;
     PlaySession* play = m_workspace->GetPlaySession();
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_P, Global)) {
+    if (ImGui::Shortcut(Shortcuts::Play, Global)) {
         TogglePlaying();
         play = m_workspace->GetPlaySession();
     }
-    if (play && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, Global)) {
+    if (play && ImGui::Shortcut(Shortcuts::Pause, Global)) {
         play->SetPaused(!play->IsPaused());
     }
-    if (play && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P, Global)) {
+    if (play && ImGui::Shortcut(Shortcuts::Step, Global)) {
         play->Step();
     }
     // While the game's view has focus, the keys are the game's, Escape too; Shift+F1 hands them back to the editor.
     if (play && play->HasFocus()) {
-        if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_F1, Global)) {
+        if (ImGui::Shortcut(Shortcuts::LeaveGame, Global)) {
             ImGui::SetWindowFocus(nullptr);
         }
         return;
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_B, Global)) {
+    if (ImGui::Shortcut(Shortcuts::BuildCode, Global)) {
         m_context->GetProject()->GetModules().Build(ModuleHost::BuildScope::Game);
     }
-    if (ImGui::Shortcut(ImGuiKey_F5, Global)) {
+    if (ImGui::Shortcut(Shortcuts::RunGame, Global)) {
         RunGame();
     }
-    if (ImGui::Shortcut(ImGuiMod_Shift | ImGuiKey_F5, Global)) {
+    if (ImGui::Shortcut(Shortcuts::StopGame, Global)) {
         m_runPending = false;
         m_game->Stop();
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S, Global)) {
+    if (ImGui::Shortcut(Shortcuts::SaveAll, Global)) {
         m_codeEditor->SaveAll();
         m_workspace->SaveAll();
     }
@@ -1116,49 +1113,50 @@ void EditorApplication::HandleShortcuts() {
         return;
     }
     SceneDocument* document = m_workspace->GetActiveDocument();
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_N, Global)) {
+    if (ImGui::Shortcut(Shortcuts::NewScene, Global)) {
         m_workspace->NewScene();
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_O, Global)) {
+    if (ImGui::Shortcut(Shortcuts::OpenScene, Global)) {
         m_workspace->BrowseForScene();
     }
     // Single keys pick the gizmo's tool, unless they are typed, or move the camera while flying.
     if (!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
         GizmoSettings& gizmo = m_settings.GetGizmo();
-        constexpr std::array Tools{std::pair{ImGuiKey_Q, GizmoTool::Select}, std::pair{ImGuiKey_W, GizmoTool::Move},
-                                   std::pair{ImGuiKey_E, GizmoTool::Rotate}, std::pair{ImGuiKey_R, GizmoTool::Scale}};
+        constexpr std::array Tools{
+            std::pair{Shortcuts::SelectTool, GizmoTool::Select}, std::pair{Shortcuts::MoveTool, GizmoTool::Move},
+            std::pair{Shortcuts::RotateTool, GizmoTool::Rotate}, std::pair{Shortcuts::ScaleTool, GizmoTool::Scale}};
         for (const auto& [key, tool] : Tools) {
             if (ImGui::Shortcut(key, Global)) {
                 gizmo.tool = tool;
             }
         }
-        if (ImGui::Shortcut(ImGuiKey_X, Global)) {
+        if (ImGui::Shortcut(Shortcuts::LocalAxes, Global)) {
             gizmo.local = !gizmo.local;
         }
     }
     if (!document) {
         return;
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, Global | ImGuiInputFlags_Repeat)) {
+    if (ImGui::Shortcut(Shortcuts::Undo, Global | ImGuiInputFlags_Repeat)) {
         Undo();
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, Global | ImGuiInputFlags_Repeat) ||
-        ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, Global | ImGuiInputFlags_Repeat)) {
+    if (ImGui::Shortcut(Shortcuts::Redo, Global | ImGuiInputFlags_Repeat) ||
+        ImGui::Shortcut(Shortcuts::RedoToo, Global | ImGuiInputFlags_Repeat)) {
         Redo();
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, Global)) {
+    if (ImGui::Shortcut(Shortcuts::Save, Global)) {
         m_workspace->Save(*document);
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, Global)) {
+    if (ImGui::Shortcut(Shortcuts::SaveAs, Global)) {
         m_workspace->SaveAs(*document);
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_W, Global)) {
+    if (ImGui::Shortcut(Shortcuts::Close, Global)) {
         m_workspace->Close(*document);
     }
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N, Global)) {
-        const SceneView* view = m_workspace->GetActiveView();
+    if (ImGui::Shortcut(Shortcuts::CreateEmptyEntity, Global)) {
+        SceneView* view = m_workspace->GetActiveView();
         CreateEntity(*document, EntityTemplate::Empty, EntityId::Invalid,
-                     view ? const_cast<SceneView*>(view)->GetCamera().GetFocus() : Vector3{});
+                     view ? view->GetCamera().GetFocus() : Vector3{});
     }
 }
 

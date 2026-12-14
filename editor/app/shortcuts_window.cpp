@@ -1,5 +1,7 @@
 #include "app/shortcuts_window.h"
 
+#include "app/shortcuts.h"
+
 #include "core/text.h"
 #include "imgui/editor_style.h"
 #include "imgui/icons.h"
@@ -15,38 +17,38 @@ namespace Spot::Editor {
 namespace {
 
 constexpr std::array ScenesShortcuts{
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_N, nullptr, "New scene"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_O, nullptr, "Open a scene"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_S, nullptr, "Save the scene"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S, nullptr, "Save the scene as"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_S, nullptr, "Save all scenes and scripts"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_W, nullptr, "Close the scene"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_Comma, nullptr, "Preferences"},
-    ShortcutInfo{ImGuiKey_F1, nullptr, "Keyboard shortcuts"},
-    ShortcutInfo{ImGuiMod_Alt | ImGuiKey_F4, nullptr, "Exit"},
+    ShortcutInfo{Shortcuts::NewScene, nullptr, "New scene"},
+    ShortcutInfo{Shortcuts::OpenScene, nullptr, "Open a scene"},
+    ShortcutInfo{Shortcuts::Save, nullptr, "Save the scene"},
+    ShortcutInfo{Shortcuts::SaveAs, nullptr, "Save the scene as"},
+    ShortcutInfo{Shortcuts::SaveAll, nullptr, "Save all scenes and scripts"},
+    ShortcutInfo{Shortcuts::Close, nullptr, "Close the scene"},
+    ShortcutInfo{Shortcuts::Preferences, nullptr, "Preferences"},
+    ShortcutInfo{Shortcuts::ShowShortcuts, nullptr, "Keyboard shortcuts"},
+    ShortcutInfo{Shortcuts::Exit, nullptr, "Exit"},
 };
 
 constexpr std::array EditingShortcuts{
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_Z, nullptr, "Undo"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_Y, nullptr, "Redo"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, nullptr, "Redo"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_X, nullptr, "Cut"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_C, nullptr, "Copy"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_V, nullptr, "Paste"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_D, nullptr, "Duplicate"},
-    ShortcutInfo{ImGuiKey_Delete, nullptr, "Delete"},
-    ShortcutInfo{ImGuiKey_F2, nullptr, "Rename"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_A, nullptr, "Select all"},
+    ShortcutInfo{Shortcuts::Undo, nullptr, "Undo"},
+    ShortcutInfo{Shortcuts::Redo, nullptr, "Redo"},
+    ShortcutInfo{Shortcuts::RedoToo, nullptr, "Redo"},
+    ShortcutInfo{Shortcuts::Cut, nullptr, "Cut"},
+    ShortcutInfo{Shortcuts::Copy, nullptr, "Copy"},
+    ShortcutInfo{Shortcuts::Paste, nullptr, "Paste"},
+    ShortcutInfo{Shortcuts::Duplicate, nullptr, "Duplicate"},
+    ShortcutInfo{Shortcuts::Delete, nullptr, "Delete"},
+    ShortcutInfo{Shortcuts::Rename, nullptr, "Rename"},
+    ShortcutInfo{Shortcuts::SelectAll, nullptr, "Select all"},
     ShortcutInfo{ImGuiKey_Escape, nullptr, "Select nothing"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_N, nullptr, "Create an empty entity"},
+    ShortcutInfo{Shortcuts::CreateEmptyEntity, nullptr, "Create an empty entity"},
 };
 
 constexpr std::array ViewShortcuts{
-    ShortcutInfo{ImGuiKey_Q, nullptr, "Select tool"},
-    ShortcutInfo{ImGuiKey_W, nullptr, "Move tool"},
-    ShortcutInfo{ImGuiKey_E, nullptr, "Rotate tool"},
-    ShortcutInfo{ImGuiKey_R, nullptr, "Scale tool"},
-    ShortcutInfo{ImGuiKey_X, nullptr, "Switch between the entity's axes and the world's"},
+    ShortcutInfo{Shortcuts::SelectTool, nullptr, "Select tool"},
+    ShortcutInfo{Shortcuts::MoveTool, nullptr, "Move tool"},
+    ShortcutInfo{Shortcuts::RotateTool, nullptr, "Rotate tool"},
+    ShortcutInfo{Shortcuts::ScaleTool, nullptr, "Scale tool"},
+    ShortcutInfo{Shortcuts::LocalAxes, nullptr, "Switch between the entity's axes and the world's"},
     ShortcutInfo{ImGuiKey_F, nullptr, "Frame the selection"},
     ShortcutInfo{0, "Click", "Select what is under the mouse"},
     ShortcutInfo{0, "Ctrl + Click", "Add to the selection, or take out of it"},
@@ -59,14 +61,13 @@ constexpr std::array ViewShortcuts{
 };
 
 constexpr std::array PlayShortcuts{
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_P, nullptr, "Play the scene, or stop"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_P, nullptr, "Pause, or resume"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiMod_Alt | ImGuiKey_P, nullptr, "Run one frame"},
-    ShortcutInfo{ImGuiMod_Shift | ImGuiKey_F1, nullptr,
-                 "Give the keys and the mouse back to the editor, from the game"},
-    ShortcutInfo{ImGuiKey_F5, nullptr, "Run the game in its own window"},
-    ShortcutInfo{ImGuiMod_Shift | ImGuiKey_F5, nullptr, "Stop the game running in its own window"},
-    ShortcutInfo{ImGuiMod_Ctrl | ImGuiKey_B, nullptr, "Build the game's code"},
+    ShortcutInfo{Shortcuts::Play, nullptr, "Play the scene, or stop"},
+    ShortcutInfo{Shortcuts::Pause, nullptr, "Pause, or resume"},
+    ShortcutInfo{Shortcuts::Step, nullptr, "Run one frame"},
+    ShortcutInfo{Shortcuts::LeaveGame, nullptr, "Give the keys and the mouse back to the editor, from the game"},
+    ShortcutInfo{Shortcuts::RunGame, nullptr, "Run the game in its own window"},
+    ShortcutInfo{Shortcuts::StopGame, nullptr, "Stop the game running in its own window"},
+    ShortcutInfo{Shortcuts::BuildCode, nullptr, "Build the game's code"},
 };
 
 constexpr std::array AssetShortcuts{

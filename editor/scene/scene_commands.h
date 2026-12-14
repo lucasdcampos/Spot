@@ -8,11 +8,15 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace Spot::Editor {
+
+// The ids of the entities, in their order, as commands keep them.
+std::vector<EntityId> GetEntityIds(std::span<Entity* const> entities);
 
 // Several commands done as one step, such as the same change to each selected entity, and undone in reverse order.
 class SceneCommandGroup final : public SceneCommand {

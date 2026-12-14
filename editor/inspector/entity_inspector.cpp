@@ -10,6 +10,7 @@
 #include "inspector/inspector_clipboard.h"
 #include "inspector/multi_edit.h"
 #include "scene/entity_actions.h"
+#include "scene/scene_commands.h"
 #include "scene/scene_workspace.h"
 
 #include <imgui_internal.h>
@@ -59,14 +60,6 @@ unsigned GetMixedAxes(std::span<Entity* const> entities, Get get, float toleranc
         }
     }
     return mask;
-}
-
-std::vector<EntityId> GetIds(std::span<Entity* const> entities) {
-    std::vector<EntityId> ids;
-    for (const Entity* entity : entities) {
-        ids.push_back(entity->GetId());
-    }
-    return ids;
 }
 
 // The place of the entity's component of the type that comes after as many others of that type.
@@ -253,7 +246,7 @@ void EntityInspector::DrawHeader(SceneDocument& document, std::span<Entity* cons
     bool active = primary.IsActiveSelf() && !activeMixed;
     ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, activeMixed);
     if (ImGui::Checkbox("##active", &active)) {
-        document.Execute(std::make_unique<SetEntitiesActiveCommand>(document, GetIds(entities), active));
+        document.Execute(std::make_unique<SetEntitiesActiveCommand>(document, GetEntityIds(entities), active));
     }
     Record("Active");
     ImGui::PopItemFlag();
@@ -317,7 +310,7 @@ void EntityInspector::DrawLayer(SceneDocument& document, std::span<Entity* const
                 continue;
             }
             if (ImGui::Selectable(std::format("{}  {}", layer, name(layer)).c_str(), current)) {
-                document.Execute(std::make_unique<SetEntitiesLayerCommand>(document, GetIds(entities), layer));
+                document.Execute(std::make_unique<SetEntitiesLayerCommand>(document, GetEntityIds(entities), layer));
             }
         }
         ImGui::EndCombo();
@@ -336,7 +329,7 @@ void EntityInspector::DrawTags(SceneDocument& document, std::span<Entity* const>
         }
     }
     const auto change = [&](const std::string& tag, bool add) {
-        document.Execute(std::make_unique<SetEntitiesTagCommand>(document, GetIds(entities), tag, add));
+        document.Execute(std::make_unique<SetEntitiesTagCommand>(document, GetEntityIds(entities), tag, add));
     };
 
     const ImGuiStyle& style = ImGui::GetStyle();
