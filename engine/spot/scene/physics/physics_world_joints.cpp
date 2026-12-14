@@ -5,9 +5,21 @@
 #include "spot/scene/scene.h"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace Spot {
+
+namespace {
+
+// Joints are kept in a map whose order changes from run to run, so what is taken from it goes in the order of the
+// joints' entities, and of the joints on one entity, to keep runs reproducible.
+void SortJoints(std::vector<Joint*>& joints) {
+    std::ranges::sort(joints, {},
+                      [](const Joint* joint) { return std::pair(joint->GetEntity().GetId(), joint->GetId()); });
+}
+
+} // namespace
 
 void PhysicsWorld::MarkJointChanged(Joint& joint) {
     ForgetJoint(joint);
@@ -46,15 +58,18 @@ void PhysicsWorld::SetHingeMotor(const Joint& joint, bool enabled, float speed, 
 }
 
 void PhysicsWorld::ReleaseJoints(EntityId entity) {
+    std::vector<Joint*> released;
     for (auto it = m_joints.begin(); it != m_joints.end();) {
         if (it->second.owner == entity || it->second.connected == entity) {
             m_simulation->DestroyJoint(it->second.id);
-            m_pendingJoints.push_back(const_cast<Joint*>(it->first));
+            released.push_back(const_cast<Joint*>(it->first));
             it = m_joints.erase(it);
         } else {
             ++it;
         }
     }
+    SortJoints(released);
+    m_pendingJoints.insert(m_pendingJoints.end(), released.begin(), released.end());
 }
 
 void PhysicsWorld::CreatePendingJoints() {
@@ -101,9 +116,7 @@ void PhysicsWorld::BreakJoints() {
             broken.push_back(const_cast<Joint*>(joint));
         }
     }
-    // In the order of their entities, so runs are reproducible.
-    std::ranges::sort(broken,
-                      [](const Joint* a, const Joint* b) { return a->GetEntity().GetId() < b->GetEntity().GetId(); });
+    SortJoints(broken);
     for (Joint* joint : broken) {
         ForgetJoint(*joint);
         // Enabling it again mends it.
