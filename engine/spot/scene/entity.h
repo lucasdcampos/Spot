@@ -41,13 +41,8 @@ private:
 
 } // namespace Detail
 
-// An object in a scene: a name, tags, a layer, a transform, a place in the hierarchy and the components that give it
-// behavior. Entities are created by Scene::CreateEntity() or CreateChild(), and stay at the same address until they
-// are freed after Destroy().
 class Entity {
 public:
-    // Layers sort entities for systems that pick what they deal with by layer, such as which bodies physics lets
-    // collide (see PhysicsSettings) and what queries see. Games name them in their settings; 0 is the default one.
     static constexpr int LayerCount = 32;
 
     ~Entity() = default;
@@ -57,89 +52,64 @@ public:
 
     Scene& GetScene() const { return *m_scene; }
     EntityId GetId() const { return m_id; }
-    // The root of the prefab instance the entity belongs to, and its id in the prefab; invalid and zero for entities
-    // of no instance. An instance keeps nothing else: the tools work out its overrides from these.
     EntityId GetPrefabRootId() const { return m_prefabRoot; }
     std::uint64_t GetPrefabLocalId() const { return m_prefabLocalId; }
-    // On the root of a prefab instance, the prefab it was made from; empty elsewhere.
     const AssetRef<Prefab>& GetPrefabAsset() const { return m_prefabAsset; }
     AssetId GetPrefabAssetId() const { return m_prefabAsset.GetId(); }
-    // The id the entity was saved with in the scene file it was loaded from (Scene::LoadFromString()), the same on
-    // every machine that loads that file; 0 for entities made otherwise, by code or from prefabs.
+    // Stable id from the loaded scene file (0 for entities created in code or from prefabs).
     std::uint64_t GetSavedId() const { return m_savedId; }
 
     const std::string& GetName() const { return m_name; }
     void SetName(std::string name) { m_name = std::move(name); }
 
-    // Tags group entities so they can be found with Scene::FindEntitiesWithTag(). Adding a tag twice keeps one.
     void AddTag(std::string_view tag);
-    // Returns whether the entity had the tag.
     bool RemoveTag(std::string_view tag);
     bool HasTag(std::string_view tag) const;
     std::span<const std::string> GetTags() const { return m_tags; }
 
-    // From 0 to LayerCount - 1. The entity's own, which its children do not inherit.
+    // Per-entity layer [0, LayerCount - 1]; not inherited by children.
     int GetLayer() const { return m_layer; }
     void SetLayer(int layer);
 
-    // An inactive entity, and every entity below it, has no active components: they get neither OnStart() nor
-    // updates, and Scene::ForEachComponent() skips them.
     void SetActive(bool active);
     bool IsActiveSelf() const { return m_activeSelf; }
-    // Whether this entity and all its ancestors are active.
     bool IsActiveInHierarchy() const;
 
-    // Moves the entity under another one of the same scene, or to the root when null, after its new siblings. The
-    // local transform is kept by default, so the entity moves along with its new parent; keepWorldPose keeps its
-    // world position and rotation instead.
     void SetParent(Entity* parent, bool keepWorldPose = false);
     Entity* GetParent() const { return m_parent; }
     Entity& CreateChild(std::string name = {});
-    // The children that are not destroyed, in order. It is a copy, so the hierarchy may change while going through
-    // it.
     std::vector<Entity*> GetChildren() const;
-    // Visits live children without allocating a copy; callers must not reorder the hierarchy during traversal.
+    // Visits live children without allocating; callers must not reorder the hierarchy during traversal.
     template <typename F>
     void ForEachChild(F&& fn) const {
         const Detail::DeferRemovalsScope defer(*m_scene);
         for (std::size_t i = 0; i < m_children.size(); ++i) {
-            if (!m_children[i]->m_destroyed)
+            if (!m_children[i]->m_destroyed) {
                 fn(*m_children[i]);
+            }
         }
     }
-    // The entity's place among its parent's children, or among the scene's root entities, counting from 0.
-    // Destroyed siblings do not count. The order is the one hierarchies show and scenes save; it does not change the
-    // order entities update in.
     std::size_t GetSiblingIndex() const;
-    // Moves the entity to that place among its siblings, or after the last one when the index is past them.
     void SetSiblingIndex(std::size_t index);
-    // The first direct child with this name; null when there is none.
     Entity* FindChild(std::string_view name) const;
     bool IsDescendantOf(const Entity& ancestor) const;
 
     Transform& GetTransform() { return m_transform; }
     const Transform& GetTransform() const { return m_transform; }
 
-    // Moves the entity and all its descendants to another scene, keeping their ids, components and state. A child is
-    // first detached from its parent, keeping its world position and rotation. When the other scene is in the middle
-    // of an update, the moved components may run again in that update.
+    // Moves this subtree to another scene, detaching from any parent while keeping world pose.
     void MoveToScene(Scene& scene);
 
-    // Keeps this entity and its descendants when the application replaces its scene. A retained child of an
-    // ordinary entity detaches with its world pose. Explicit unloading and application shutdown destroy it.
+    // Persists this subtree across scene changes; explicit unload and shutdown still destroy it.
     void SetKeepOnSceneChange(bool keep = true) { m_keepOnSceneChange = keep; }
     bool IsKeptOnSceneChange() const { return m_keepOnSceneChange; }
 
-    // Saves the entity and its descendants in the format of Scene::SaveToString(). Loading the text into a scene
-    // creates a copy of them, so it also works as a template for entities made many times.
     std::string SaveToString(bool expandPrefabs = false) const;
 
-    // Destroys the entity and all its descendants; same as Scene::DestroyEntity(*this).
     void Destroy();
     bool IsDestroyed() const { return m_destroyed; }
 
-    // Constructs the component with the given arguments. An entity may hold several components of the same type.
-    // Components the type requires (see SPOT_REQUIRE_COMPONENTS()) that the entity lacks are added first.
+    // Automatically adds missing components declared via SPOT_REQUIRE_COMPONENTS().
     template <std::derived_from<Component> T, typename... Args>
     T& AddComponent(Args&&... args) {
         Detail::DeclareComponentRequirements<T>();
@@ -150,17 +120,11 @@ public:
         return added;
     }
 
-    // Adds a component made elsewhere, such as by CreateComponent() from a type's registered name, at that place
-    // among the entity's components, or last, after the components its type requires that the entity lacks.
     Component& AddComponent(std::unique_ptr<Component> component, std::optional<std::size_t> index = std::nullopt);
 
-    // The component's place among the entity's components that are not being removed, which is the order they update
-    // in and are saved in.
     std::size_t GetComponentIndex(const Component& component) const;
-    // Moves the component to that place, or last when the index is past the others.
     void MoveComponent(Component& component, std::size_t index);
 
-    // The first component that is a T, including types derived from T, enabled or not; null when there is none.
     template <std::derived_from<Component> T>
     T* GetComponent() const {
         for (const auto& component : m_components) {
@@ -187,7 +151,6 @@ public:
         return GetComponent<T>() != nullptr;
     }
 
-    // Looks in this entity first, then in its descendants, depth first.
     template <std::derived_from<Component> T>
     T* GetComponentInChildren() const {
         if (T* found = GetComponent<T>()) {
@@ -203,7 +166,6 @@ public:
         return nullptr;
     }
 
-    // Looks in this entity first, then in its ancestors, nearest first.
     template <std::derived_from<Component> T>
     T* GetComponentInParent() const {
         for (const Entity* entity = this; entity; entity = entity->m_parent) {
@@ -214,11 +176,9 @@ public:
         return nullptr;
     }
 
-    // The component leaves queries and gets OnDisable() at once; it gets OnDestroy() and is freed as Scene describes.
-    // A component another one of the entity requires, and the only one of its type, stays, with an error logged.
+    // Refuses removal (logging an error) if another component requires this and it is the only instance.
     void RemoveComponent(Component& component);
 
-    // Removes the first component that is a T; returns whether there was one.
     template <std::derived_from<Component> T>
     bool RemoveComponent() {
         if (T* component = GetComponent<T>()) {
@@ -228,7 +188,6 @@ public:
         return false;
     }
 
-    // Calls fn(T&) for each component that is a T, enabled or not. fn may add and remove components.
     template <std::derived_from<Component> T, typename F>
     void ForEachComponent(F&& fn) {
         const Detail::DeferRemovalsScope defer(*m_scene);
@@ -251,22 +210,15 @@ private:
 
     void Attach(std::unique_ptr<Component> component, std::optional<std::size_t> index = std::nullopt);
     void AddRequiredComponents(Detail::ComponentTypeIndex type);
-    // The type of a component of the entity that requires the given one, which is the only one of its kind; null
-    // when none does.
     const Component* FindDependent(const Component& required) const;
-    // The list the entity is ordered in: its parent's children, or the scene's roots.
     std::vector<Entity*>& GetSiblings() const;
     void MoveSubtree(Scene& scene);
     void MarkDestroyed();
-    // Brings OnEnable() and OnDisable() up to date for the components of this entity and its descendants.
     void RefreshActivity();
-    // Calls OnDestroy() on the started components being removed, or on all of them once the entity is destroyed, and
-    // frees the removed components that are done.
     void ProcessRemovals();
     bool CanBeFreed() const;
 
     Scene* m_scene;
-    // Its place among its scene's entities.
     std::size_t m_slot = 0;
     EntityId m_id;
     EntityId m_prefabRoot = EntityId::Invalid;

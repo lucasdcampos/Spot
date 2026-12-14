@@ -89,7 +89,7 @@ a header per shader with a ready-to-use `Spot::ShaderDesc`.
 of the engine's code. `docs/internals/` is for people working on Spot: how each system works, why, and where to
 start. A change to a system updates its internals page in the same commit, and the manual when it changes what games
 see; new systems get a page, linked from `docs/internals/index.md`. Tutorials have their finished project in
-`examples/`, played by the tests. Headers stay the reference for each function.
+`examples/`, played by the tests.
 
 ## Code style
 
@@ -102,4 +102,9 @@ see; new systems get a page, linked from `docs/internals/index.md`. Tutorials ha
   and parameters `camelCase`.
 - Constants and enum values `PascalCase`, always `enum class`; macros `SPOT_UPPER_SNAKE_CASE`; namespaces
   `PascalCase` (`Spot`).
-- Comment only when necessary, and explain why, not what.
+- **Comments:** Keep comments sparse, short, and high-signal. Only comment when the code cannot speak for itself:
+  explain *why* a non-obvious decision or workaround exists, document a subtle invariant, lifetime/threading contract,
+  unit, or sentinel value (e.g., `0 disables`), or briefly clarify a genuinely complex algorithm. Never add comments
+  that restate a type, field, enum, getter/setter, or function signature, narrate obvious control flow, or explain
+  standard concepts (PBR, MSAA, sRGB, rigidbodies, etc.) in multi-line prose; put architectural explanations and usage
+  examples in `docs/internals/` or `docs/manual/`, not in headers.
