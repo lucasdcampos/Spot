@@ -23,9 +23,9 @@ void Component::Destroy() {
     GetEntity().Destroy();
 }
 
-InvokeId Component::Invoke(float delay, std::function<void()> callback) {
+TimerQueue* Component::GetTimers() {
     if (m_removed || m_faulted || (m_entity && m_entity->m_destroyed)) {
-        return InvokeId::Invalid;
+        return nullptr;
     }
     if (!m_timers) {
         m_timers = std::make_unique<TimerQueue>();
@@ -33,20 +33,17 @@ InvokeId Component::Invoke(float delay, std::function<void()> callback) {
             m_entity->GetScene().ScheduleComponent(*this);
         }
     }
-    return m_timers->Invoke(delay, std::move(callback));
+    return m_timers.get();
+}
+
+InvokeId Component::Invoke(float delay, std::function<void()> callback) {
+    TimerQueue* timers = GetTimers();
+    return timers ? timers->Invoke(delay, std::move(callback)) : InvokeId::Invalid;
 }
 
 InvokeId Component::InvokeRepeating(float delay, float interval, std::function<void()> callback) {
-    if (m_removed || m_faulted || (m_entity && m_entity->m_destroyed)) {
-        return InvokeId::Invalid;
-    }
-    if (!m_timers) {
-        m_timers = std::make_unique<TimerQueue>();
-        if (m_entity) {
-            m_entity->GetScene().ScheduleComponent(*this);
-        }
-    }
-    return m_timers->InvokeRepeating(delay, interval, std::move(callback));
+    TimerQueue* timers = GetTimers();
+    return timers ? timers->InvokeRepeating(delay, interval, std::move(callback)) : InvokeId::Invalid;
 }
 
 bool Component::CancelInvoke(InvokeId id) {

@@ -147,6 +147,8 @@ private:
 
     // Calls OnEnable() or OnDisable() when the component started and its activity changed since the last call.
     void RefreshActivity();
+    // Its timers, made the first time they are asked for; null once it is removed or faulted, or its entity destroyed.
+    TimerQueue* GetTimers();
     void UpdateInvokes(float deltaTime);
     void UpdateCoroutines(float deltaTime);
 

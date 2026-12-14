@@ -378,6 +378,8 @@ bool Scene::StartComponents(double budgetMilliseconds) {
 template <typename F>
 void Scene::RunHook(HookList list, Detail::ComponentHook hook, std::string_view name, F&& call) {
     SPOT_PROFILE_SCOPE(name);
+    // The hook's name is the profiled name's last part, as "OnUpdate" of "Components::OnUpdate".
+    const std::string_view hookName = name.substr(name.rfind(':') + 1);
     ComponentList& components = m_hookLists[static_cast<std::size_t>(list)];
     // Components added meanwhile wait for the next update.
     for (std::size_t i = 0, end = components.components.size(); i < end; ++i) {
@@ -390,7 +392,7 @@ void Scene::RunHook(HookList list, Detail::ComponentHook hook, std::string_view 
             continue;
         }
         if (component->m_active) {
-            component->InvokeHook(name.substr(name.find("::") + 2), [&call, component] { call(*component); });
+            component->InvokeHook(hookName, [&call, component] { call(*component); });
         }
     }
 }

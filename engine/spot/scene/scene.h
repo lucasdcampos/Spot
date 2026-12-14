@@ -296,80 +296,59 @@ public:
         const auto at = [this](const Cursor& cursor, std::size_t i) {
             return m_componentsByType[cursor.type].components[i];
         };
-        Cursor cursors[8];
-        std::vector<Cursor> moreCursors;
-        std::size_t cursorCount = 0;
+        // Most queries span a few types, whose cursors fit here; only broad base types allocate.
+        Cursor inlineCursors[8];
+        std::vector<Cursor> manyCursors;
+        std::size_t count = 0;
         for (std::size_t type = 0; type < m_componentsByType.size(); ++type) {
             const std::vector<Component*>& list = m_componentsByType[type].components;
             const auto found = std::ranges::find_if(list, [](const Component* c) { return c != nullptr; });
             if (found == list.end() || !Detail::IsComponentOf<T>(**found)) {
                 continue;
             }
-            const Cursor cursor{type, 0, list.size()};
-            if (cursorCount < std::size(cursors)) {
-                cursors[cursorCount++] = cursor;
-            } else {
-                moreCursors.push_back(cursor);
+            const Cursor cursor{type, static_cast<std::size_t>(found - list.begin()), list.size(),
+                                (*found)->m_sequence};
+            if (count == std::size(inlineCursors)) {
+                manyCursors.assign(inlineCursors, inlineCursors + count);
             }
+            if (count < std::size(inlineCursors)) {
+                inlineCursors[count] = cursor;
+            } else {
+                manyCursors.push_back(cursor);
+            }
+            ++count;
         }
-        if (cursorCount == 1) {
+        const std::span<Cursor> cursors = count <= std::size(inlineCursors) ? std::span<Cursor>(inlineCursors, count)
+                                                                            : std::span<Cursor>(manyCursors);
+        if (cursors.size() == 1) {
             const Cursor& only = cursors[0];
-            for (std::size_t i = 0; i < only.end; ++i) {
+            for (std::size_t i = only.next; i < only.end; ++i) {
                 if (Component* component = at(only, i); component && IsIncluded(*component)) {
                     fn(static_cast<T&>(*component));
                 }
             }
             return;
         }
-        // Several types: their lists are merged by when each component was added.
-        std::vector<Cursor> all(cursors, cursors + cursorCount);
-        all.insert(all.end(), moreCursors.begin(), moreCursors.end());
-        // A broad base type may span dozens of lists. Keep small merges linear, but avoid scanning every type
-        // for every component in a large merge. Sequence keys survive callbacks removing a queued component.
-        if (all.size() > std::size(cursors)) {
-            const auto later = [](const Cursor& a, const Cursor& b) { return a.sequence > b.sequence; };
-            for (Cursor& cursor : all) {
-                while (cursor.next < cursor.end && !at(cursor, cursor.next)) {
-                    ++cursor.next;
-                }
+        // Several types: their lists are merged by when each component was added, the earliest next component on top
+        // of a heap. Each cursor keeps the sequence it was ordered by, so a callback removing the component it points
+        // at leaves the heap whole.
+        const auto later = [](const Cursor& a, const Cursor& b) { return a.sequence > b.sequence; };
+        auto end = cursors.end();
+        std::make_heap(cursors.begin(), end, later);
+        while (end != cursors.begin()) {
+            std::pop_heap(cursors.begin(), end, later);
+            Cursor& cursor = *(end - 1);
+            Component* component = at(cursor, cursor.next++);
+            while (cursor.next < cursor.end && !at(cursor, cursor.next)) {
+                ++cursor.next;
+            }
+            if (cursor.next < cursor.end) {
                 cursor.sequence = at(cursor, cursor.next)->m_sequence;
+                std::push_heap(cursors.begin(), end, later);
+            } else {
+                --end;
             }
-            std::make_heap(all.begin(), all.end(), later);
-            while (!all.empty()) {
-                std::pop_heap(all.begin(), all.end(), later);
-                Cursor cursor = all.back();
-                all.pop_back();
-                Component* component = at(cursor, cursor.next++);
-                while (cursor.next < cursor.end && !at(cursor, cursor.next)) {
-                    ++cursor.next;
-                }
-                if (cursor.next < cursor.end) {
-                    cursor.sequence = at(cursor, cursor.next)->m_sequence;
-                    all.push_back(cursor);
-                    std::push_heap(all.begin(), all.end(), later);
-                }
-                if (component && IsIncluded(*component)) {
-                    fn(static_cast<T&>(*component));
-                }
-            }
-            return;
-        }
-        while (true) {
-            Cursor* earliest = nullptr;
-            for (Cursor& cursor : all) {
-                while (cursor.next < cursor.end && !at(cursor, cursor.next)) {
-                    ++cursor.next;
-                }
-                if (cursor.next < cursor.end &&
-                    (!earliest || at(cursor, cursor.next)->m_sequence < at(*earliest, earliest->next)->m_sequence)) {
-                    earliest = &cursor;
-                }
-            }
-            if (!earliest) {
-                return;
-            }
-            Component* component = at(*earliest, earliest->next++);
-            if (IsIncluded(*component)) {
+            if (component && IsIncluded(*component)) {
                 fn(static_cast<T&>(*component));
             }
         }
