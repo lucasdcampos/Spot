@@ -4,7 +4,6 @@
 #include "imgui.vert.h"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,11 +22,6 @@ struct FragmentSettings {
 
 ImGuiRenderer& GetRenderer() {
     return *static_cast<ImGuiRenderer*>(ImGui::GetIO().BackendRendererUserData);
-}
-
-// Grows buffers to the next power of two, so a frame slightly larger than the last does not recreate them.
-std::uint32_t GetGrownSize(std::size_t needed) {
-    return std::bit_ceil(static_cast<std::uint32_t>(std::max<std::size_t>(needed, 4096)));
 }
 
 } // namespace
@@ -101,7 +95,9 @@ void ImGuiRenderer::Render(RenderPass& pass, const ImDrawData& drawData) {
     if (drawData.TotalVtxCount <= 0) {
         return;
     }
-    UploadGeometry(drawData);
+    if (!UploadGeometry(drawData)) {
+        return;
+    }
     SetUpRenderState(pass, drawData);
 
     const ImVec2 clipOffset = drawData.DisplayPos;
@@ -189,7 +185,7 @@ void ImGuiRenderer::DestroyTexture(ImTextureData& texture) {
     texture.SetStatus(ImTextureStatus_Destroyed);
 }
 
-void ImGuiRenderer::UploadGeometry(const ImDrawData& drawData) {
+bool ImGuiRenderer::UploadGeometry(const ImDrawData& drawData) {
     m_vertices.clear();
     m_indices.clear();
     m_vertices.reserve(static_cast<std::size_t>(drawData.TotalVtxCount));
@@ -199,16 +195,15 @@ void ImGuiRenderer::UploadGeometry(const ImDrawData& drawData) {
         m_indices.insert(m_indices.end(), list->IdxBuffer.begin(), list->IdxBuffer.end());
     }
 
-    const std::size_t vertexBytes = m_vertices.size() * sizeof(ImDrawVert);
-    const std::size_t indexBytes = m_indices.size() * sizeof(ImDrawIdx);
-    if (!m_vertexBuffer || m_vertexBuffer->GetSize() < vertexBytes) {
-        m_vertexBuffer = m_device.CreateBuffer({.usage = BufferUsage::Vertex, .size = GetGrownSize(vertexBytes)});
-    }
-    if (!m_indexBuffer || m_indexBuffer->GetSize() < indexBytes) {
-        m_indexBuffer = m_device.CreateBuffer({.usage = BufferUsage::Index, .size = GetGrownSize(indexBytes)});
+    const auto vertexBytes = static_cast<std::uint32_t>(m_vertices.size() * sizeof(ImDrawVert));
+    const auto indexBytes = static_cast<std::uint32_t>(m_indices.size() * sizeof(ImDrawIdx));
+    if (!m_device.ReserveBuffer(m_vertexBuffer, BufferUsage::Vertex, vertexBytes) ||
+        !m_device.ReserveBuffer(m_indexBuffer, BufferUsage::Index, indexBytes)) {
+        return false;
     }
     m_device.UploadToBuffer(*m_vertexBuffer, m_vertices, 0, UploadMode::Discard);
     m_device.UploadToBuffer(*m_indexBuffer, m_indices, 0, UploadMode::Discard);
+    return true;
 }
 
 void ImGuiRenderer::SetUpRenderState(RenderPass& pass, const ImDrawData& drawData) {

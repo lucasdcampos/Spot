@@ -186,14 +186,7 @@ WorldCache* WorldCuller::Update(const RenderWorld& world) {
 
         const auto size =
             static_cast<std::uint32_t>(std::max<std::size_t>(cache.instanceData.size(), 1) * sizeof(InstanceData));
-        if (!cache.instances || cache.instances->GetSize() < size) {
-            std::uint32_t capacity = 64 * sizeof(InstanceData);
-            while (capacity < size) {
-                capacity *= 2;
-            }
-            cache.instances = m_state.device->CreateBuffer({.usage = BufferUsage::Storage, .size = capacity});
-        }
-        if (!cache.instances) {
+        if (!m_state.device->ReserveBuffer(cache.instances, BufferUsage::Storage, size)) {
             cache.built = false;
             return nullptr;
         }
@@ -286,12 +279,6 @@ void WorldCuller::Cull() {
         }
         const auto batches = static_cast<std::uint32_t>(cache->batches.size());
         const auto instances = static_cast<std::uint32_t>(cache->instanceData.size());
-        const auto ensure = [this](std::unique_ptr<Buffer>& buffer, BufferUsage usage, std::uint32_t size) {
-            if (!buffer || buffer->GetSize() < size) {
-                buffer = m_state.device->CreateBuffer({.usage = usage, .size = size});
-            }
-            return buffer != nullptr;
-        };
         if (!cache->batchTable || cache->batchTable->GetSize() < batches * sizeof(std::array<std::uint32_t, 4>)) {
             std::vector<std::array<std::uint32_t, 4>> table;
             table.reserve(batches);
@@ -300,8 +287,10 @@ void WorldCuller::Cull() {
             }
             cache->batchTable = m_state.device->CreateBuffer(BufferUsage::Storage, table);
         }
-        if (!cache->batchTable || !ensure(cache->visible, BufferUsage::Storage, instances * 4) ||
-            !ensure(cache->arguments, BufferUsage::Indirect, batches * sizeof(DrawIndexedIndirectArguments))) {
+        GraphicsDevice& device = *m_state.device;
+        if (!cache->batchTable || !device.ReserveBuffer(cache->visible, BufferUsage::Storage, instances * 4) ||
+            !device.ReserveBuffer(cache->arguments, BufferUsage::Indirect,
+                                  batches * sizeof(DrawIndexedIndirectArguments))) {
             continue;
         }
         {

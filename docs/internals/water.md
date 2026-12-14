@@ -7,6 +7,7 @@ spectrum, a simulation of what stirs it, and a component that ties them to a sce
   waves made from it, evaluated on the CPU for what floats or splashes in it and by the shaders for what is drawn.
 - `render/water_ripples.h` — `WaterRipples`, the simulation of what stirs the surface, on the CPU.
 - `render/water_surface.h` — `WaterSurface`, the custom surface: the quadtree of patches, the uniforms, the textures.
+- `render/surface_patches.h` — what its quadtree shares with the terrain's: levels, view tests, pipelines per pass.
 - `render/shaders/water.vert.hlsl`, `water.frag.hlsl`, `water_underwater.frag.hlsl`, `include/water_common.hlsl`.
 - `scene/rendering/water_body.h` — `WaterBody`, the component, which `DrawScene()` draws and which games stir.
 

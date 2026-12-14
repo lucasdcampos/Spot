@@ -6,6 +6,7 @@
 #include "spot/platform/process.h"
 
 #include <algorithm>
+#include <bit>
 #include <utility>
 
 namespace Spot {
@@ -130,6 +131,15 @@ std::unique_ptr<Buffer> GraphicsDevice::CreateBuffer(const BufferDesc& desc) {
     return m_impl->CreateBuffer(desc);
 }
 
+bool GraphicsDevice::ReserveBuffer(std::unique_ptr<Buffer>& buffer, BufferUsage usage, std::uint32_t size) {
+    if (!buffer || buffer->GetSize() < size || buffer->GetUsage() != usage) {
+        // Small buffers are not worth making again for every few bytes they grow.
+        constexpr std::uint32_t SmallestSize = 256;
+        buffer = CreateBuffer({.usage = usage, .size = std::bit_ceil(std::max(size, SmallestSize))});
+    }
+    return buffer != nullptr;
+}
+
 void GraphicsDevice::UploadToBuffer(Buffer& buffer, std::span<const std::byte> data, std::uint32_t offset,
                                     UploadMode mode) {
     SPOT_ASSERT(offset + data.size() <= buffer.GetSize(), "Upload of {} bytes at offset {} overflows a {}-byte buffer",
@@ -218,8 +228,8 @@ void GraphicsDevice::UploadToTextureLevel(Texture& texture, std::uint32_t mipLev
     SPOT_ASSERT(!IsDepthFormat(texture.GetFormat()), "Depth textures cannot be uploaded to");
     SPOT_ASSERT(texture.GetSampleCount() == 1, "Multisampled textures cannot be uploaded to");
     SPOT_ASSERT(mipLevel < texture.GetMipLevelCount(), "The texture has no mip level {}", mipLevel);
-    const std::uint32_t width = std::max(texture.GetWidth() >> mipLevel, 1u);
-    const std::uint32_t height = std::max(texture.GetHeight() >> mipLevel, 1u);
+    const std::uint32_t width = GetMipSize(texture.GetWidth(), mipLevel);
+    const std::uint32_t height = GetMipSize(texture.GetHeight(), mipLevel);
     const std::uint32_t size = GetTextureDataSize(texture.GetFormat(), width, height) * texture.GetLayerCount();
     SPOT_ASSERT(pixels.size() == size, "Mip level {} of the texture takes {} bytes, not {}", mipLevel, size,
                 pixels.size());

@@ -36,9 +36,9 @@ void RegisterGraphicsAssets(AssetManager& assets, GraphicsDevice* device) {
                         (format == TextureFormat::Bc3 && bc3) || (format == TextureFormat::Bc3Srgb && bc3Srgb);
                     if (!supported) {
                         for (std::uint32_t level = 0; level < texture->levels.size(); ++level) {
-                            texture->levels[level] = Detail::DecompressBlocks(
-                                format, std::max(texture->width >> level, 1u), std::max(texture->height >> level, 1u),
-                                texture->levels[level]);
+                            texture->levels[level] =
+                                Detail::DecompressBlocks(format, GetMipSize(texture->width, level),
+                                                         GetMipSize(texture->height, level), texture->levels[level]);
                         }
                         texture->compressedFormat = texture->srgb ? TextureFormat::Rgba8Srgb : TextureFormat::Rgba8;
                     }

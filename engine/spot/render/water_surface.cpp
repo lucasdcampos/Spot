@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -64,17 +63,9 @@ constexpr std::uint32_t NearRipplesSlot = 4;
 constexpr std::uint32_t WideRipplesSlot = 5;
 constexpr std::uint32_t NoiseSlot = 6;
 
-// The share of each level's range over which its vertices slide to the next level's grid.
-constexpr float MorphShare = 0.3f;
-constexpr float Far = std::numeric_limits<float>::max();
 constexpr std::uint32_t NoiseSize = 256;
 // The waves' positions are kept relative to a point on a grid of this many meters, so their phases stay precise.
 constexpr float WaveOriginGrid = 128.0f;
-
-bool HaveSameDepth(const DepthState& a, const DepthState& b) {
-    return a.format == b.format && a.test == b.test && a.write == b.write && a.compare == b.compare &&
-           a.biasConstant == b.biasConstant && a.biasSlope == b.biasSlope && a.clamp == b.clamp;
-}
 
 std::uint32_t Hash(std::int32_t x, std::int32_t y, std::uint32_t seed) {
     std::uint32_t h =
@@ -182,14 +173,6 @@ struct WaterSurface::View {
     std::uint32_t count = 0;
 };
 
-struct WaterSurface::CachedPipeline {
-    bool underwater;
-    std::optional<TextureFormat> colorFormat;
-    std::uint32_t sampleCount;
-    DepthState depth;
-    std::unique_ptr<Pipeline> pipeline;
-};
-
 WaterSurface::WaterSurface(WaterDesc desc) : m_desc(std::move(desc)), m_waves(m_desc.look) {
     m_valid =
         m_desc.size.x > 0.0f && m_desc.size.y > 0.0f && std::isfinite(m_desc.size.x) && std::isfinite(m_desc.size.y);
@@ -201,7 +184,7 @@ WaterSurface::WaterSurface(WaterDesc desc) : m_desc(std::move(desc)), m_waves(m_
     m_patchSize = {m_desc.cellSize * PatchCells, m_desc.cellSize * PatchCells};
     m_patchesX = std::max(static_cast<std::uint32_t>(std::ceil(m_desc.size.x / m_patchSize.x)), 1u);
     m_patchesZ = std::max(static_cast<std::uint32_t>(std::ceil(m_desc.size.y / m_patchSize.y)), 1u);
-    m_levels = static_cast<std::uint32_t>(std::bit_width(std::bit_ceil(std::max(m_patchesX, m_patchesZ)) - 1)) + 1;
+    m_levels = Detail::GetPatchLevelCount(m_patchesX, m_patchesZ);
     SetLook(m_desc.look);
 }
 
@@ -341,17 +324,10 @@ void WaterSurface::SelectNode(const SurfacePrepareContext& context, std::uint32_
         boxHigh.x = std::max(boxHigh.x, world.x + m_waveReach);
         boxHigh.z = std::max(boxHigh.z, world.y + m_waveReach);
     }
-    for (const Vector4& plane : context.planes) {
-        const Vector3 farthest{plane.x >= 0.0f ? boxHigh.x : boxLow.x, plane.y >= 0.0f ? boxHigh.y : boxLow.y,
-                               plane.z >= 0.0f ? boxHigh.z : boxLow.z};
-        if (plane.x * farthest.x + plane.y * farthest.y + plane.z * farthest.z + plane.w < 0.0f) {
-            return;
-        }
+    if (!Detail::IsBoxInView(context.planes, boxLow, boxHigh)) {
+        return;
     }
-    const Vector3 camera = context.camera.position;
-    const Vector3 nearest{std::clamp(camera.x, boxLow.x, boxHigh.x), std::clamp(camera.y, boxLow.y, boxHigh.y),
-                          std::clamp(camera.z, boxLow.z, boxHigh.z)};
-    const float distance = Length(camera - nearest);
+    const float distance = Detail::GetDistanceToBox(context.camera.position, boxLow, boxHigh);
     const float baseRange = m_desc.detailDistance * std::max(m_patchSize.x, m_patchSize.y);
     const auto range = [&](std::uint32_t of) { return baseRange * static_cast<float>(1u << of); };
     if (level > 0 && distance < range(level - 1)) {
@@ -363,10 +339,10 @@ void WaterSurface::SelectNode(const SurfacePrepareContext& context, std::uint32_
         return;
     }
     const bool top = level + 1 >= m_levels;
-    const float end = top ? Far : range(level);
+    const float end = top ? Detail::PatchFar : range(level);
     patches.push_back(
         {{low.x, low.y, static_cast<float>(span) * m_patchSize.x, static_cast<float>(span) * m_patchSize.y},
-         {top ? Far : end * (1.0f - MorphShare), end, 0.0f, 0.0f}});
+         {top ? Detail::PatchFar : end * (1.0f - Detail::PatchMorphShare), end, 0.0f, 0.0f}});
 }
 
 void WaterSurface::Prepare(const SurfacePrepareContext& context) {
@@ -377,7 +353,7 @@ void WaterSurface::Prepare(const SurfacePrepareContext& context) {
         m_nearTexture.reset();
         m_wideTexture.reset();
         m_views.clear();
-        m_pipelines.clear();
+        m_pipelines.Clear();
     }
     if (m_views.size() <= context.viewIndex) {
         m_views.resize(static_cast<std::size_t>(context.viewIndex) + 1);
@@ -400,8 +376,8 @@ void WaterSurface::Prepare(const SurfacePrepareContext& context) {
     m_waveOrigin = {std::round(camera.x / WaveOriginGrid) * WaveOriginGrid,
                     std::round(camera.z / WaveOriginGrid) * WaveOriginGrid};
 
-    std::vector<Patch> patches;
-    patches.reserve(128);
+    std::vector<Patch>& patches = m_selected;
+    patches.clear();
     SelectNode(context, m_levels - 1, 0, 0, patches);
     m_lastPatches = static_cast<std::uint32_t>(patches.size());
     Profiler::Count("Water patches", static_cast<double>(patches.size()));
@@ -409,11 +385,8 @@ void WaterSurface::Prepare(const SurfacePrepareContext& context) {
         return;
     }
     const auto bytes = static_cast<std::uint32_t>(patches.size() * sizeof(Patch));
-    if (!view.patches || view.patches->GetSize() < bytes) {
-        view.patches = context.device.CreateBuffer({.usage = BufferUsage::Vertex, .size = std::bit_ceil(bytes)});
-        if (!view.patches) {
-            return;
-        }
+    if (!context.device.ReserveBuffer(view.patches, BufferUsage::Vertex, bytes)) {
+        return;
     }
     context.device.UploadToBuffer(*view.patches, patches, 0, UploadMode::Discard);
     view.count = static_cast<std::uint32_t>(patches.size());
@@ -426,11 +399,9 @@ const Pipeline* WaterSurface::GetPipeline(const SurfaceDrawContext& context, boo
     depth.test = !underwater;
     depth.write = !underwater;
     depth.compare = CompareOp::LessOrEqual;
-    for (const CachedPipeline& cached : m_pipelines) {
-        if (cached.underwater == underwater && cached.colorFormat == context.colorFormat &&
-            cached.sampleCount == context.sampleCount && HaveSameDepth(cached.depth, depth)) {
-            return cached.pipeline.get();
-        }
+    const Detail::SurfacePipelines::Key key{underwater ? 1 : 0, context.colorFormat, context.sampleCount, depth};
+    if (const Pipeline* pipeline = m_pipelines.Find(key)) {
+        return pipeline;
     }
     std::unique_ptr<Pipeline> pipeline;
     if (underwater) {
@@ -460,8 +431,7 @@ const Pipeline* WaterSurface::GetPipeline(const SurfaceDrawContext& context, boo
         Log::GetEngineLogger().Error("The water's pipeline could not be created");
         return nullptr;
     }
-    m_pipelines.push_back({underwater, context.colorFormat, context.sampleCount, depth, std::move(pipeline)});
-    return m_pipelines.back().pipeline.get();
+    return m_pipelines.Add(key, std::move(pipeline));
 }
 
 void WaterSurface::DrawLit(const SurfaceDrawContext& context) {

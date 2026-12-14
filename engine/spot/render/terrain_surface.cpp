@@ -9,6 +9,7 @@
 #include "spot/graphics/render_context.h"
 #include "spot/graphics/shader.h"
 #include "spot/graphics/texture.h"
+#include "spot/render/surface_patches.h"
 
 #include "shadow.frag.h"
 #include "terrain.frag.h"
@@ -16,9 +17,7 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
-#include <limits>
 #include <utility>
 
 namespace Spot {
@@ -65,20 +64,6 @@ struct LookUniforms {
 // The fragment texture slot of the third layer's color, which terrain.frag.hlsl declares.
 constexpr std::uint32_t LowLayerSlot = 15;
 
-// The share of each level's range over which its vertices slide to the next level's grid.
-constexpr float MorphShare = 0.3f;
-constexpr float Far = std::numeric_limits<float>::max();
-
-float Smoothstep01(float from, float to, float value) {
-    const float t = std::clamp((value - from) / std::max(to - from, 1e-4f), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-bool HaveSameDepth(const DepthState& a, const DepthState& b) {
-    return a.format == b.format && a.test == b.test && a.write == b.write && a.compare == b.compare &&
-           a.biasConstant == b.biasConstant && a.biasSlope == b.biasSlope && a.clamp == b.clamp;
-}
-
 } // namespace
 
 struct TerrainSurface::Patch {
@@ -93,14 +78,6 @@ struct TerrainSurface::View {
     std::uint32_t count = 0;
 };
 
-struct TerrainSurface::CachedPipeline {
-    SurfacePass kind;
-    std::optional<TextureFormat> colorFormat;
-    std::uint32_t sampleCount;
-    DepthState depth;
-    std::unique_ptr<Pipeline> pipeline;
-};
-
 TerrainSurface::TerrainSurface(TerrainDesc desc) : m_desc(std::move(desc)) {
     const Heightmap* heights = m_desc.heightmap.get();
     m_valid = heights && heights->IsValid() && m_desc.size.x > 0.0f && m_desc.size.z > 0.0f;
@@ -110,7 +87,7 @@ TerrainSurface::TerrainSurface(TerrainDesc desc) : m_desc(std::move(desc)) {
     }
     m_patchesX = (heights->columns - 2) / PatchCells + 1;
     m_patchesZ = (heights->rows - 2) / PatchCells + 1;
-    m_levels = static_cast<std::uint32_t>(std::bit_width(std::bit_ceil(std::max(m_patchesX, m_patchesZ)) - 1)) + 1;
+    m_levels = Detail::GetPatchLevelCount(m_patchesX, m_patchesZ);
     m_patchSize = {m_desc.size.x / static_cast<float>(heights->columns - 1) * PatchCells,
                    m_desc.size.z / static_cast<float>(heights->rows - 1) * PatchCells};
 
@@ -138,7 +115,7 @@ TerrainSurface::TerrainSurface(TerrainDesc desc) : m_desc(std::move(desc)) {
         const std::uint32_t depth = (m_patchesZ + (1u << level) - 1) >> level;
         const std::uint32_t below = (m_patchesX + (1u << (level - 1)) - 1) >> (level - 1);
         const std::uint32_t belowDepth = (m_patchesZ + (1u << (level - 1)) - 1) >> (level - 1);
-        m_heightRanges[level].assign(static_cast<std::size_t>(width) * depth, {Far, -Far});
+        m_heightRanges[level].assign(static_cast<std::size_t>(width) * depth, {Detail::PatchFar, -Detail::PatchFar});
         for (std::uint32_t z = 0; z < belowDepth; ++z) {
             for (std::uint32_t x = 0; x < below; ++x) {
                 const Vector2 child = m_heightRanges[level - 1][z * below + x];
@@ -250,7 +227,7 @@ bool TerrainSurface::CreateResources(GraphicsDevice& device) {
 
 Vector2 TerrainLook::GetCover(Vector3 normal, float height) const {
     const float slope = std::acos(std::clamp(normal.y, -1.0f, 1.0f)) * 57.2957795f;
-    return {Smoothstep01(slopeStart, slopeEnd, slope),
+    return {Smoothstep(slopeStart, std::max(slopeEnd, slopeStart + 1e-4f), slope),
             std::clamp((lowHeight - height) / std::max(lowBlend, 1e-3f), 0.0f, 1.0f)};
 }
 
@@ -333,18 +310,10 @@ void TerrainSurface::SelectNode(const SurfacePrepareContext& context, std::uint3
     const Vector3 high{std::min(low.x + static_cast<float>(span) * m_patchSize.x, m_desc.position.x + m_desc.size.x),
                        heights.y,
                        std::min(low.z + static_cast<float>(span) * m_patchSize.y, m_desc.position.z + m_desc.size.z)};
-    // Out of view when wholly behind any of the view's planes.
-    for (const Vector4& plane : context.planes) {
-        const Vector3 farthest{plane.x >= 0.0f ? high.x : low.x, plane.y >= 0.0f ? high.y : low.y,
-                               plane.z >= 0.0f ? high.z : low.z};
-        if (plane.x * farthest.x + plane.y * farthest.y + plane.z * farthest.z + plane.w < 0.0f) {
-            return;
-        }
+    if (!Detail::IsBoxInView(context.planes, low, high)) {
+        return;
     }
-    const Vector3 camera = context.camera.position;
-    const Vector3 nearest{std::clamp(camera.x, low.x, high.x), std::clamp(camera.y, low.y, high.y),
-                          std::clamp(camera.z, low.z, high.z)};
-    const float distance = Length(camera - nearest);
+    const float distance = Detail::GetDistanceToBox(context.camera.position, low, high);
     const float baseRange = m_desc.detailDistance * std::max(m_patchSize.x, m_patchSize.y);
     const auto range = [&](std::uint32_t of) { return baseRange * static_cast<float>(1u << of); };
     if (level > 0 && (partial || distance < range(level - 1))) {
@@ -357,14 +326,10 @@ void TerrainSurface::SelectNode(const SurfacePrepareContext& context, std::uint3
     }
     const Vector2 nodeSize = m_patchSize * static_cast<float>(span);
     const bool top = level + 1 >= m_levels;
-    const float end = top ? Far : range(level);
-    patches.push_back(
-        {{low.x, low.z, nodeSize.x, nodeSize.y},
-         {top ? Far : end * (1.0f - MorphShare), end, std::max(nodeSize.x, nodeSize.y) * 0.05f + 0.5f, 0.0f}});
-}
-
-void TerrainSurface::Select(const SurfacePrepareContext& context, std::vector<Patch>& patches) const {
-    SelectNode(context, m_levels - 1, 0, 0, patches);
+    const float end = top ? Detail::PatchFar : range(level);
+    patches.push_back({{low.x, low.z, nodeSize.x, nodeSize.y},
+                       {top ? Detail::PatchFar : end * (1.0f - Detail::PatchMorphShare), end,
+                        std::max(nodeSize.x, nodeSize.y) * 0.05f + 0.5f, 0.0f}});
 }
 
 void TerrainSurface::Prepare(const SurfacePrepareContext& context) {
@@ -372,7 +337,7 @@ void TerrainSurface::Prepare(const SurfacePrepareContext& context) {
         m_device = &context.device;
         m_vertices.reset();
         m_views.clear();
-        m_pipelines.clear();
+        m_pipelines.Clear();
         m_mapDirty = true;
     }
     if (!m_valid || (!m_vertices && !CreateResources(context.device))) {
@@ -389,9 +354,9 @@ void TerrainSurface::Prepare(const SurfacePrepareContext& context) {
     if (context.kind == SurfacePass::Shadow && !m_desc.castsShadows) {
         return;
     }
-    std::vector<Patch> patches;
-    patches.reserve(256);
-    Select(context, patches);
+    std::vector<Patch>& patches = m_selected;
+    patches.clear();
+    SelectNode(context, m_levels - 1, 0, 0, patches);
     if (context.kind == SurfacePass::Lit) {
         m_lastPatches = static_cast<std::uint32_t>(patches.size());
         Profiler::Count("Terrain patches", static_cast<double>(patches.size()));
@@ -405,22 +370,18 @@ void TerrainSurface::Prepare(const SurfacePrepareContext& context) {
         return;
     }
     const auto bytes = static_cast<std::uint32_t>(patches.size() * sizeof(Patch));
-    if (!view.patches || view.patches->GetSize() < bytes) {
-        view.patches = context.device.CreateBuffer({.usage = BufferUsage::Vertex, .size = std::bit_ceil(bytes)});
-        if (!view.patches) {
-            return;
-        }
+    if (!context.device.ReserveBuffer(view.patches, BufferUsage::Vertex, bytes)) {
+        return;
     }
     context.device.UploadToBuffer(*view.patches, patches, 0, UploadMode::Discard);
     view.count = static_cast<std::uint32_t>(patches.size());
 }
 
 const Pipeline* TerrainSurface::GetPipeline(const SurfaceDrawContext& context) {
-    for (const CachedPipeline& cached : m_pipelines) {
-        if (cached.kind == context.kind && cached.colorFormat == context.colorFormat &&
-            cached.sampleCount == context.sampleCount && HaveSameDepth(cached.depth, context.depth)) {
-            return cached.pipeline.get();
-        }
+    const Detail::SurfacePipelines::Key key{static_cast<int>(context.kind), context.colorFormat, context.sampleCount,
+                                            context.depth};
+    if (const Pipeline* pipeline = m_pipelines.Find(key)) {
+        return pipeline;
     }
     const bool lit = context.kind == SurfacePass::Lit;
     auto pipeline = context.device.CreatePipeline(
@@ -441,8 +402,7 @@ const Pipeline* TerrainSurface::GetPipeline(const SurfaceDrawContext& context) {
         Log::GetEngineLogger().Error("The terrain's pipeline could not be created");
         return nullptr;
     }
-    m_pipelines.push_back({context.kind, context.colorFormat, context.sampleCount, context.depth, std::move(pipeline)});
-    return m_pipelines.back().pipeline.get();
+    return m_pipelines.Add(key, std::move(pipeline));
 }
 
 void TerrainSurface::Draw(const SurfaceDrawContext& context) {

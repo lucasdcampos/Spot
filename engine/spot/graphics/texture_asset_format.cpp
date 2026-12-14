@@ -172,8 +172,7 @@ std::optional<TextureFile> DecodeTexture(std::span<const std::byte> data) {
                          .normalVariance = (flags & 2u) != 0};
         for (std::uint32_t i = 0; i < levelCount; ++i) {
             auto level = ReadArray<std::uint8_t>(reader);
-            if (!level ||
-                level->size() != GetTextureDataSize(format, std::max(width >> i, 1u), std::max(height >> i, 1u))) {
+            if (!level || level->size() != GetTextureDataSize(format, GetMipSize(width, i), GetMipSize(height, i))) {
                 return std::nullopt;
             }
             file.levels.push_back(std::move(*level));

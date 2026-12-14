@@ -33,24 +33,7 @@ cbuffer Batch : register(b1, space1) {
     uint4 firstInstance;
 };
 
-// Whether the sphere may show in the view; the instances of a culled batch that do not are drawn as nothing.
-// Whether the instance shows at its screen size: the level of detail it is of is in skin.zw, which world instances
-// keep no skin in. The size is the radius times w over the distance, or times -w for orthographic cameras.
-bool InSizeRange(float4 bounds, uint4 skin) {
-    const float distance = length(bounds.xyz - lodView.xyz);
-    const float size = lodView.w < 0.0 ? bounds.w * -lodView.w
-                                       : (distance <= bounds.w ? 1.0 : bounds.w * lodView.w / distance);
-    return size >= asfloat(skin.z) && size < asfloat(skin.w);
-}
-
-bool IsInView(float4 bounds) {
-    [unroll] for (int i = 0; i < 6; ++i) {
-        if (dot(cullPlanes[i].xyz, bounds.xyz) + cullPlanes[i].w < -bounds.w) {
-            return false;
-        }
-    }
-    return true;
-}
+#include "instance_culling.hlsl"
 
 struct Input {
     float3 position : TEXCOORD0;

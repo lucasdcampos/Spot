@@ -118,6 +118,10 @@ public:
         }
         return buffer;
     }
+    // Makes sure the buffer holds at least size bytes, as buffers that are filled anew each frame need: a missing or
+    // smaller one is replaced by a new buffer of the usage, grown to a power of two so that it is rarely replaced.
+    // What a replaced buffer held is gone. False, after logging why, when no buffer could be made.
+    bool ReserveBuffer(std::unique_ptr<Buffer>& buffer, BufferUsage usage, std::uint32_t size);
 
     // Copies data into the buffer at the given byte offset. It can be called at any time, including during a frame:
     // the copy reaches the GPU before the frame's draws.

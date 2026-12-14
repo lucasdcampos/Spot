@@ -13,13 +13,7 @@
 
 namespace Spot::Detail {
 
-namespace {
-
-std::uint32_t GetLevelSize(std::uint32_t size, std::uint32_t mipLevel) {
-    return std::max(size >> mipLevel, 1u);
-}
-
-} // namespace
+namespace {} // namespace
 
 nvrhi::Format ToNvrhi(TextureFormat format) {
     switch (format) {
@@ -241,8 +235,8 @@ std::unique_ptr<Texture> NvrhiDevice::CreateTexture(const TextureDesc& desc) {
 void NvrhiDevice::UploadToTexture(Texture& texture, std::uint32_t mipLevel, std::span<const std::byte> pixels,
                                   bool generateMipmaps) {
     const TextureFormat format = texture.GetFormat();
-    const std::uint32_t width = GetLevelSize(texture.GetWidth(), mipLevel);
-    const std::uint32_t height = GetLevelSize(texture.GetHeight(), mipLevel);
+    const std::uint32_t width = GetMipSize(texture.GetWidth(), mipLevel);
+    const std::uint32_t height = GetMipSize(texture.GetHeight(), mipLevel);
     // A row of pixels, or of 4x4 blocks for compressed formats.
     const std::uint32_t rowPitch = GetTextureDataSize(format, width, 1);
     const std::size_t layerSize = GetTextureDataSize(format, width, height);
@@ -263,8 +257,8 @@ void NvrhiDevice::UploadToTexture(Texture& texture, std::uint32_t mipLevel, std:
 }
 
 std::vector<std::uint8_t> NvrhiDevice::DownloadTexture(const Texture& texture, std::uint32_t mipLevel) {
-    const std::uint32_t width = GetLevelSize(texture.GetWidth(), mipLevel);
-    const std::uint32_t height = GetLevelSize(texture.GetHeight(), mipLevel);
+    const std::uint32_t width = GetMipSize(texture.GetWidth(), mipLevel);
+    const std::uint32_t height = GetMipSize(texture.GetHeight(), mipLevel);
     const std::uint32_t layers = texture.GetLayerCount();
 
     nvrhi::TextureDesc stagingDesc;

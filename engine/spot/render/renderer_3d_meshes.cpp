@@ -576,11 +576,8 @@ bool MeshBatcher::DrawDepthPrepass(RenderContext& context) {
         return false;
     }
     const auto bytes = static_cast<std::uint32_t>(m_prepassOrder.size() * sizeof(std::uint32_t));
-    if (!m_prepassIndices || m_prepassIndices->GetSize() < bytes) {
-        m_prepassIndices = m_state.device->CreateBuffer({.usage = BufferUsage::Storage, .size = bytes});
-        if (!m_prepassIndices) {
-            return false;
-        }
+    if (!m_state.device->ReserveBuffer(m_prepassIndices, BufferUsage::Storage, bytes)) {
+        return false;
     }
     m_state.device->UploadToBuffer(*m_prepassIndices, m_prepassOrder, 0, UploadMode::Discard);
 
@@ -718,10 +715,9 @@ const Texture* MeshBatcher::RenderCameraDepth(RenderContext& context, Texture* i
     }
     if (!m_cameraDepthOrder.empty()) {
         const auto bytes = static_cast<std::uint32_t>(m_cameraDepthOrder.size() * sizeof(std::uint32_t));
-        if (!m_cameraDepthIndices || m_cameraDepthIndices->GetSize() < bytes)
-            m_cameraDepthIndices = m_state.device->CreateBuffer({.usage = BufferUsage::Storage, .size = bytes});
-        if (!m_cameraDepthIndices)
+        if (!m_state.device->ReserveBuffer(m_cameraDepthIndices, BufferUsage::Storage, bytes)) {
             return nullptr;
+        }
         m_state.device->UploadToBuffer(*m_cameraDepthIndices, m_cameraDepthOrder, 0, UploadMode::Discard);
     }
     const std::uint32_t surfaceView =

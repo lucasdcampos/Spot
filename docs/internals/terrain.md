@@ -33,7 +33,9 @@ meshes are, built on the public graphics API alone.
   its own lowest and highest heights (kept per node and level, so culling is tight), and split while the camera is
   nearer than its children's range, `detailDistance` patches of their size. A view of a large terrain draws a few
   hundred thousand triangles, wherever the camera is, and a shadow cascade or a probe's face only the patches it sees.
-  Each view keeps its patches in an instance buffer of its own, by view index, as `Prepare()`'s contract asks.
+  Each view keeps its patches in an instance buffer of its own, by view index, as `Prepare()`'s contract asks. What
+  the water's quadtree shares with it, the level count, the tests against the view and the pipelines kept per pass,
+  is in `render/surface_patches.h`.
 - **Geomorphing.** Over the last 30% of its range, a level's vertices slide toward the next level's grid, every other
   one onto its neighbor (CDLOD), so a patch meets a coarser neighbor without cracks and levels change without popping;
   skirts hide what is left where a level's neighbor is two levels coarser. Levels follow the camera the frame is seen

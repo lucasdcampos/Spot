@@ -371,10 +371,7 @@ bool ViewportRenderer::UploadSkinPalettes(std::span<const MeshInstance> meshes) 
         return true;
     }
     const auto bytes = static_cast<std::uint32_t>(m_skinPaletteData.size() * sizeof(Matrix4));
-    if (!m_skinPalettes || m_skinPalettes->GetSize() < bytes) {
-        m_skinPalettes = m_device.CreateBuffer({.usage = BufferUsage::Storage, .size = bytes});
-    }
-    if (!m_skinPalettes) {
+    if (!m_device.ReserveBuffer(m_skinPalettes, BufferUsage::Storage, bytes)) {
         return false;
     }
     m_device.UploadToBuffer(*m_skinPalettes, m_skinPaletteData, 0, UploadMode::Discard);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -115,6 +116,11 @@ constexpr std::uint32_t GetBytesPerPixel(TextureFormat format) {
     default:
         return 4;
     }
+}
+
+// The width or height of a mip level of a texture of that size: halved at each level, down to 1.
+constexpr std::uint32_t GetMipSize(std::uint32_t size, std::uint32_t mipLevel) {
+    return std::max(size >> mipLevel, 1u);
 }
 
 // The bytes of one layer of a width x height image of the format, as uploads and downloads hold it: rows of pixels,

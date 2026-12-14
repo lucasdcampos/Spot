@@ -189,20 +189,13 @@ inline constexpr std::array<std::array<Vector3, 3>, 6> CubeFaces{{
     {{{0.0f, 0.0f, -1.0f}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}}},
 }};
 
-// Uploads the elements, growing the buffer to the next power of two when they do not fit. Buffers are never empty,
-// so they can be bound when there is nothing to put in them.
+// Uploads the elements, growing the buffer when they do not fit. Buffers are never empty, so they can be bound when
+// there is nothing to put in them.
 template <typename T>
 bool UploadStorage(GraphicsDevice& device, std::unique_ptr<Buffer>& buffer, const std::vector<T>& elements) {
     const auto size = static_cast<std::uint32_t>(std::max<std::size_t>(elements.size(), 1) * sizeof(T));
-    if (!buffer || buffer->GetSize() < size) {
-        std::uint32_t capacity = 64 * sizeof(T);
-        while (capacity < size) {
-            capacity *= 2;
-        }
-        buffer = device.CreateBuffer({.usage = BufferUsage::Storage, .size = capacity});
-        if (!buffer) {
-            return false;
-        }
+    if (!device.ReserveBuffer(buffer, BufferUsage::Storage, size)) {
+        return false;
     }
     // Discarded, so views drawn earlier in the frame keep what they were drawn with.
     if (!elements.empty()) {

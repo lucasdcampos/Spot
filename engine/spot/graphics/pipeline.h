@@ -57,6 +57,8 @@ struct DepthState {
     // directional lights need: what lies between the light and the slice of the scene they cover still casts its
     // shadow, flattened onto the near plane.
     bool clamp = false;
+
+    friend bool operator==(const DepthState&, const DepthState&) = default;
 };
 
 enum class VertexFormat {

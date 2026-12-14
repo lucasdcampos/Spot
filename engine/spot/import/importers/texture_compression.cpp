@@ -154,9 +154,9 @@ TextureFile CompressTexture(const Image& image, bool srgb, bool keepAlphaCoverag
 
 TextureFile CompressMipChain(TextureFile texture) {
     texture.compressedFormat = texture.srgb ? TextureFormat::Bc3Srgb : TextureFormat::Bc3;
-    for (std::size_t level = 0; level < texture.levels.size(); ++level) {
-        texture.levels[level] = CompressLevel(texture.levels[level], std::max(texture.width >> level, 1u),
-                                              std::max(texture.height >> level, 1u), true);
+    for (std::uint32_t level = 0; level < texture.levels.size(); ++level) {
+        texture.levels[level] = CompressLevel(texture.levels[level], GetMipSize(texture.width, level),
+                                              GetMipSize(texture.height, level), true);
     }
     return texture;
 }

@@ -281,6 +281,8 @@ add_library(spot_objects OBJECT
     spot/render/text_layout.h
     spot/render/text_layout.cpp
     spot/render/mesh_instance.h
+    spot/render/surface_patches.h
+    spot/render/surface_patches.cpp
     spot/render/terrain_surface.h
     spot/render/terrain_surface.cpp
     spot/render/water_ripples.h

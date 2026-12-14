@@ -5,6 +5,7 @@
 #include "spot/core/math/color.h"
 #include "spot/core/math/vector.h"
 #include "spot/render/custom_surface.h"
+#include "spot/render/surface_patches.h"
 
 #include <array>
 #include <cstddef>
@@ -138,11 +139,9 @@ public:
 private:
     struct Patch;
     struct View;
-    struct CachedPipeline;
 
     bool CreateResources(GraphicsDevice& device);
     void UpdateMap(GraphicsDevice& device);
-    void Select(const SurfacePrepareContext& context, std::vector<Patch>& patches) const;
     void SelectNode(const SurfacePrepareContext& context, std::uint32_t level, std::uint32_t x, std::uint32_t z,
                     std::vector<Patch>& patches) const;
     const Pipeline* GetPipeline(const SurfaceDrawContext& context);
@@ -175,7 +174,9 @@ private:
     std::unique_ptr<Sampler> m_repeating;
     std::unique_ptr<Sampler> m_clamped;
     std::vector<View> m_views;
-    std::vector<CachedPipeline> m_pipelines;
+    // The patches the last view kept, whose memory the next one reuses.
+    std::vector<Patch> m_selected;
+    Detail::SurfacePipelines m_pipelines;
     std::uint32_t m_lastPatches = 0;
     // Where the camera was when the shadow revision last changed: levels follow it, so shadows kept of the ground are
     // drawn again once it has moved a good part of a patch.

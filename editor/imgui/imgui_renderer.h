@@ -35,7 +35,8 @@ public:
 private:
     void UpdateTexture(ImTextureData& texture);
     void DestroyTexture(ImTextureData& texture);
-    void UploadGeometry(const ImDrawData& drawData);
+    // False when its buffers could not be made, and nothing can be drawn.
+    bool UploadGeometry(const ImDrawData& drawData);
     void SetUpRenderState(RenderPass& pass, const ImDrawData& drawData);
 
     GraphicsDevice& m_device;

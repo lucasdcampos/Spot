@@ -2,6 +2,7 @@
 
 #include "spot/core/math/vector.h"
 #include "spot/render/custom_surface.h"
+#include "spot/render/surface_patches.h"
 #include "spot/render/water_ripples.h"
 #include "spot/render/water_waves.h"
 
@@ -94,7 +95,6 @@ public:
 private:
     struct Patch;
     struct View;
-    struct CachedPipeline;
 
     bool CreateResources(GraphicsDevice& device);
     void UploadRipples(GraphicsDevice& device, const std::shared_ptr<WaterRipples>& grid,
@@ -141,7 +141,9 @@ private:
     std::unique_ptr<Sampler> m_clamped;
     std::unique_ptr<Sampler> m_exact;
     std::vector<View> m_views;
-    std::vector<CachedPipeline> m_pipelines;
+    // The patches the last view kept, whose memory the next one reuses.
+    std::vector<Patch> m_selected;
+    Detail::SurfacePipelines m_pipelines;
 };
 
 } // namespace Spot

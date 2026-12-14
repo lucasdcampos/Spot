@@ -18,10 +18,6 @@ namespace {
 // Frames a binding set or framebuffer is kept after its last use: past every frame in flight that may still use it.
 constexpr std::uint64_t CacheFrames = 4;
 
-std::uint32_t GetLevelSize(std::uint32_t size, std::uint32_t mipLevel) {
-    return std::max(size >> mipLevel, 1u);
-}
-
 bool SameAttachment(const nvrhi::FramebufferAttachment& a, const nvrhi::FramebufferAttachment& b) {
     return a.texture == b.texture && a.subresources == b.subresources;
 }
@@ -543,8 +539,8 @@ std::unique_ptr<RenderPass::Impl> NvrhiContext::BeginRenderPass(const RenderPass
             framebuffer.addColorAttachment(texture, levels);
         }
         if (desc.target) {
-            passWidth = GetLevelSize(desc.target->GetWidth(), desc.targetMipLevel);
-            passHeight = GetLevelSize(desc.target->GetHeight(), desc.targetMipLevel);
+            passWidth = GetMipSize(desc.target->GetWidth(), desc.targetMipLevel);
+            passHeight = GetMipSize(desc.target->GetHeight(), desc.targetMipLevel);
         }
     }
     if (desc.depthTarget) {
@@ -672,8 +668,8 @@ void NvrhiContext::RecordMipmaps(nvrhi::ICommandList& commands, Texture& texture
             if (!framebuffer || !source || !empty[0] || !empty[1]) {
                 return;
             }
-            const auto levelWidth = static_cast<float>(GetLevelSize(texture.GetWidth(), level));
-            const auto levelHeight = static_cast<float>(GetLevelSize(texture.GetHeight(), level));
+            const auto levelWidth = static_cast<float>(GetMipSize(texture.GetWidth(), level));
+            const auto levelHeight = static_cast<float>(GetMipSize(texture.GetHeight(), level));
             nvrhi::GraphicsState state;
             state.pipeline = pipeline;
             state.framebuffer = framebuffer;

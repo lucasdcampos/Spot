@@ -139,20 +139,16 @@ SDL_GPUSamplerAddressMode ToSdl(TextureAddressMode mode) {
     return SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 }
 
-std::uint32_t GetLevelSize(std::uint32_t size, std::uint32_t mipLevel) {
-    return std::max(size >> mipLevel, 1u);
-}
-
 // The bytes of one layer of a mip level.
 std::uint32_t GetLayerDataSize(const Texture& texture, std::uint32_t mipLevel = 0) {
-    return GetTextureDataSize(texture.GetFormat(), GetLevelSize(texture.GetWidth(), mipLevel),
-                              GetLevelSize(texture.GetHeight(), mipLevel));
+    return GetTextureDataSize(texture.GetFormat(), GetMipSize(texture.GetWidth(), mipLevel),
+                              GetMipSize(texture.GetHeight(), mipLevel));
 }
 
 // The size of a copy of a mip level: compressed levels smaller than a block are still copied whole blocks, as
 // Direct3D 12 requires.
 std::uint32_t GetCopySize(TextureFormat format, std::uint32_t size, std::uint32_t mipLevel) {
-    const std::uint32_t level = GetLevelSize(size, mipLevel);
+    const std::uint32_t level = GetMipSize(size, mipLevel);
     return IsCompressedFormat(format) ? (level + 3) / 4 * 4 : level;
 }
 

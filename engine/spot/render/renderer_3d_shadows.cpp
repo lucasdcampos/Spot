@@ -208,11 +208,8 @@ void ShadowRenderer::Draw(SelectedLights& lights, ShadowUniforms& shadows, bool 
     }
     // The sky's occlusion is one more view.
     const std::size_t maxCasters = (MaxShadowCascades + Renderer3D::MaxShadowTiles + 1) * shadowInstances + 1;
-    if (!m_casters || m_casters->GetSize() < maxCasters * sizeof(std::uint32_t)) {
-        m_casters = m_state.device->CreateBuffer(
-            {.usage = BufferUsage::Storage, .size = static_cast<std::uint32_t>(maxCasters * sizeof(std::uint32_t))});
-    }
-    if (!m_casters) {
+    if (!m_state.device->ReserveBuffer(m_casters, BufferUsage::Storage,
+                                       static_cast<std::uint32_t>(maxCasters * sizeof(std::uint32_t)))) {
         return;
     }
     m_state.device->UploadToBuffer(*m_casters, std::array<std::uint32_t, 1>{}, 0, UploadMode::Discard);

@@ -34,22 +34,7 @@ static const int MaxTiles = 4;
 groupshared uint kept[BatchSize];
 groupshared uint offsets[BatchSize];
 
-bool IsInView(float4 bounds) {
-    [unroll] for (int i = 0; i < 6; ++i) {
-        if (dot(cullPlanes[i].xyz, bounds.xyz) + cullPlanes[i].w < -bounds.w) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// The level of detail an instance is of is in skin.zw, which world instances keep no skin in.
-bool InSizeRange(float4 bounds, uint4 skin) {
-    const float distance = length(bounds.xyz - lodView.xyz);
-    const float size = lodView.w < 0.0 ? bounds.w * -lodView.w
-                                       : (distance <= bounds.w ? 1.0 : bounds.w * lodView.w / distance);
-    return size >= asfloat(skin.z) && size < asfloat(skin.w);
-}
+#include "instance_culling.hlsl"
 
 // Whether the sphere, as the last frame's view saw it, is behind the farthest depth of every tile it covers.
 bool IsHidden(float4 bounds) {
